@@ -278,6 +278,18 @@ export function WebsiteList() {
                   >
                     {t("websites.goToData")}
                   </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() =>
+                      navigate({
+                        to: "/websites/$websiteId/audits",
+                        params: { websiteId: website.id },
+                      })
+                    }
+                  >
+                    {t("websites.goToAudits")}
+                  </Button>
                 </div>
 
                 {website.status !== "archived" ? (
