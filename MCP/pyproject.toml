@@ -1,0 +1,24 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "trustcheckout-mcp-server"
+version = "0.1.0"
+description = "TrustCheckout MCP Server (Phase 1 skeleton — stub only)"
+requires-python = ">=3.12,<3.14"
+# No MCP SDK dependency is declared in Phase 1. The SDK (and its
+# exact version/API) is verified and added in Phase 12, when the
+# server is actually implemented. Declaring it now would be fake.
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0,<9",
+]
+
+[project.scripts]
+trustcheckout-mcp = "server.main:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

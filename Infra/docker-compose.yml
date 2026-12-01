@@ -1,0 +1,96 @@
+# TrustCheckout — Docker Compose (Phase 1 skeleton)
+#
+# Services: PostgreSQL, Redis, Backend (FastAPI), Frontend (Vite dev).
+# This is the minimal local-dev topology from Phase 0. No worker,
+# no Nginx, no object storage, no payment provider, no MCP service
+# yet — those are added in later phases.
+#
+# Usage (from the repository root):
+#   cp Infra/.env.example Infra/.env   # optional; defaults below work as-is
+#   docker compose -f Infra/docker-compose.yml up --build
+#
+# Verification status (honest): this file was written from the
+# Phase 0 spec and YAML-validated locally, but `docker compose up`
+# was NOT run against this repository in this environment, so a
+# successful boot is NOT claimed. See docs/phase1-local-dev.md.
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: trustcheckout-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-trustcheckout}
+      POSTGRES_USER: ${POSTGRES_USER:-trustcheckout}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-trustcheckout}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - trustcheckout-db-data:/var/lib/postgresql/data
+      - ./database/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-trustcheckout} -d ${POSTGRES_DB:-trustcheckout}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: trustcheckout-redis
+    restart: unless-stopped
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - trustcheckout-redis-data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  backend:
+    build:
+      context: ../Backend
+      dockerfile: Dockerfile
+    container_name: trustcheckout-backend
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-trustcheckout}:${POSTGRES_PASSWORD:-trustcheckout}@db:5432/${POSTGRES_DB:-trustcheckout}
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=5)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  frontend:
+    build:
+      context: ../Frontend
+      dockerfile: Dockerfile
+    container_name: trustcheckout-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-http://localhost:8000}
+    ports:
+      - "${FRONTEND_PORT:-5173}:5173"
+    volumes:
+      # Live-reload for local development; node_modules stays in the image.
+      - ../Frontend/src:/app/src:ro
+      - ../Frontend/index.html:/app/index.html:ro
+
+volumes:
+  trustcheckout-db-data:
+  trustcheckout-redis-data:
