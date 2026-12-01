@@ -14,6 +14,7 @@ skeleton (health endpoints, Docker Compose, PostgreSQL + Redis).
 | `app/api/v1/auth.py` | Register / login / refresh / logout / me / verify-email / resend-verification |
 | `app/api/v1/organizations.py` | Organization CRUD + member list / role update / removal |
 | `app/api/v1/websites.py` | Website CRUD, archive/restore, verification start/check/get |
+| `app/api/v1/overview.py` | Business Overview (Phase 3): `GET /websites/{id}/overview`, `GET /organizations/{id}/overview` — real counts + recent activity only, no future-module metrics |
 | `app/api/v1/deps.py` | `get_db`, `get_current_user` (cookie or Bearer), org membership/role deps, auth cookies |
 | `app/core/config.py` | Settings incl. `JWT_SECRET` (dev-only default), token expiries, `FRONTEND_URL` |
 | `app/core/database.py` | SQLAlchemy 2 engine/session, `get_db`, `Base`, `TimestampMixin` |

@@ -7,6 +7,7 @@ import i18n from "./i18n";
 import type {
   Member,
   Organization,
+  OrganizationOverview,
   PaginatedResponse,
   Role,
   User,
@@ -14,6 +15,7 @@ import type {
   VerificationRecord,
   VerificationStart,
   Website,
+  WebsiteOverview,
   WebsiteStatus,
 } from "../types";
 
@@ -494,6 +496,35 @@ export async function getVerification(
 ): Promise<VerificationRecord> {
   const response = await api.get<VerificationRecord>(
     `/api/v1/websites/${websiteId}/verification`,
+  );
+  return response.data;
+}
+
+/* ------------------------------------------------------------------ */
+/* Business Overview (Phase 3)                                         */
+/*                                                                     */
+/* Both endpoints return ONLY real data: website/verification state,  */
+/* member counts and ActivityLog rows. Future modules (audits, dark   */
+/* patterns, journeys, datasets, billing) come back as                */
+/* `not_available` — never as invented numbers.                        */
+/* ------------------------------------------------------------------ */
+
+/** GET /api/v1/websites/{website_id}/overview -> website overview */
+export async function getWebsiteOverview(
+  websiteId: string,
+): Promise<WebsiteOverview> {
+  const response = await api.get<WebsiteOverview>(
+    `/api/v1/websites/${websiteId}/overview`,
+  );
+  return response.data;
+}
+
+/** GET /api/v1/organizations/{org_id}/overview -> org overview */
+export async function getOrganizationOverview(
+  orgId: string,
+): Promise<OrganizationOverview> {
+  const response = await api.get<OrganizationOverview>(
+    `/api/v1/organizations/${orgId}/overview`,
   );
   return response.data;
 }
