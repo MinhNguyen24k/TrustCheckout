@@ -7,9 +7,9 @@ SQLite session instead of touching this engine.
 """
 
 from collections.abc import Generator
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, func
+from sqlalchemy import DateTime, create_engine, func
 from sqlalchemy.orm import DeclarativeBase, Session, mapped_column, sessionmaker
 
 from app.core.config import get_settings
@@ -22,7 +22,7 @@ def ensure_aware(value: datetime) -> datetime:
     has no timestamptz), while PostgreSQL returns aware ones; expiry
     comparisons must work on both, so naive values are read as UTC."""
     if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
+        return value.replace(tzinfo=UTC)
     return value
 
 engine = create_engine(settings.database_url, pool_pre_ping=True)
