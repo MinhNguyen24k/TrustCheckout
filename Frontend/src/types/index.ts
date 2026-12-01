@@ -96,3 +96,72 @@ export interface PaginatedResponse<T> {
   skip: number;
   limit: number;
 }
+
+/* ------------------------------------------------------------------ */
+/* Business Overview (Phase 3)                                         */
+/* ------------------------------------------------------------------ */
+
+/** One row of the organisation's ActivityLog, as returned by the
+ * overview endpoints. `actor_email` is null when the actor's
+ * account no longer exists. */
+export interface ActivityItem {
+  id: string;
+  action: string;
+  entity_type: string | null;
+  entity_id: string | null;
+  user_id: string | null;
+  actor_email: string | null;
+  created_at: string;
+}
+
+/** Current verification record for a website (no token). Null
+ * when verification has never been started. */
+export interface VerificationSummary {
+  method: VerificationMethod;
+  status: VerificationStatus;
+  attempts: number;
+  last_error: string | null;
+  verified_at: string | null;
+  expires_at: string | null;
+}
+
+/** Future modules, reported by the API as "not yet available" —
+ * never as zero-valued metrics. */
+export type NotAvailableModule =
+  | "audits"
+  | "dark_patterns"
+  | "journeys"
+  | "datasets"
+  | "billing";
+
+/** GET /api/v1/websites/{id}/overview */
+export interface WebsiteOverview {
+  website: Website;
+  verification: VerificationSummary | null;
+  pages_count: number;
+  recent_activity: ActivityItem[];
+  not_available: NotAvailableModule[];
+}
+
+/** GET /api/v1/organizations/{id}/overview */
+export interface OrganizationOverview {
+  organization_id: string;
+  organization_name: string;
+  websites: {
+    total: number;
+    pending_verification: number;
+    verified: number;
+    verification_failed: number;
+    suspended: number;
+    archived: number;
+  };
+  members_total: number;
+  members_by_role: {
+    owner: number;
+    admin: number;
+    analyst: number;
+    viewer: number;
+  };
+  recent_activity: ActivityItem[];
+  not_available: NotAvailableModule[];
+}
