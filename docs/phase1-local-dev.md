@@ -1,9 +1,19 @@
 # TrustCheckout — Local Development (Phase 1)
 
 This guide covers the Phase 1 skeleton only: monorepo folders,
-FastAPI health endpoints, PostgreSQL + Redis via Docker Compose,
-and the new CI workflow. It does **not** cover any business
-feature — none exists yet.
+FastAPI health endpoints, PostgreSQL + Redis via Docker Compose.
+It does **not** cover any business feature — none exists yet.
+
+> **CI workflow not in this branch (known gap).** The file
+> `.github/workflows/trustcheckout-ci.yml` was prepared in Phase 1
+> but could **not** be pushed: the GitHub App installation used by
+> this agent returns 403 ("Resource not accessible by integration")
+> for every write under `.github/workflows/` — a GitHub App
+> workflows-permission restriction, not a problem with the file
+> itself (it was YAML-validated locally). Until Alan or someone
+> with direct repo access adds that file (by `git push` or via
+> the GitHub web UI), CI will not run for this branch. The file
+> content is kept with the Phase 1 working files for that step.
 
 > **Important — the repository root README is still OpenReplay's.**
 > The root `README.md` in this repo describes OpenReplay, not
@@ -111,7 +121,10 @@ cd ../Frontend && npm run typecheck && npm run lint && npm run build
 
 **Does:** monorepo skeleton (`Backend/`, `Frontend/`, `Infra/`,
 `MCP/`), FastAPI health endpoints, Docker Compose with PostgreSQL
-+ Redis + healthchecks, `.env.example` files, basic CI, this guide.
++ Redis + healthchecks, `.env.example` files, this guide. The CI
+workflow file (`.github/workflows/trustcheckout-ci.yml`) is
+prepared but is **not** in this branch — see the note at the top
+of this guide.
 
 **Does not do:** authentication, organisations, websites, audits,
 Dark Pattern detection, CSV import, journey / Process Mining,
@@ -130,7 +143,9 @@ verified in this environment and are **not claimed**:
 - `docker compose up` booting the full stack end-to-end
 - `npm install` / `npm run build` for the Frontend
 - `pip install` / `pytest` for the Backend and MCP stub
-- The GitHub Actions workflow running on a real runner
+- The GitHub Actions workflow running on a real runner — and
+  the workflow file itself is not in this branch yet (see the
+  note at the top of this guide)
 
 Before accepting Phase 1, run the steps in sections 2–4 above on
 a clean checkout and confirm the health checks pass. That is the
