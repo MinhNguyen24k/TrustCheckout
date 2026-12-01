@@ -1,9 +1,12 @@
-# TrustCheckout Backend (Phase 2 — identity & website management)
+# TrustCheckout Backend (Phase 5 — website audit)
 
-FastAPI modular monolith. Phase 2 implements authentication (JWT +
-HttpOnly cookies), organizations with RBAC and tenant isolation,
-website CRUD and ownership verification, on top of the Phase 1
-skeleton (health endpoints, Docker Compose, PostgreSQL + Redis).
+FastAPI modular monolith. Phase 5 implements website audits
+(Playwright crawl, evidence capture, objective checks) on top of
+Phase 4 (CSV import, datasets), Phase 3 (business overview) and
+Phase 2 (authentication with JWT + HttpOnly cookies, organizations
+with RBAC and tenant isolation, website CRUD and ownership
+verification), on top of the Phase 1 skeleton (health endpoints,
+Docker Compose, PostgreSQL + Redis).
 
 ## What exists in Phase 2
 
@@ -23,24 +26,33 @@ skeleton (health endpoints, Docker Compose, PostgreSQL + Redis).
 | `app/security/` | bcrypt passwords, JWT/opaque tokens, roles/permissions, SSRF guard |
 | `app/schemas/`, `app/repositories/`, `app/services/` | Layered structure, now populated (API -> Service -> Repository -> DB) |
 | `app/engines/`, `app/analytics/`, `app/process_mining/`, `app/workers/`, `app/integrations/` | Reserved for Phases 4–12; still empty except docstrings |
-| `tests/` | `test_health.py` + Phase 2 `test_auth.py`, `test_tenant_isolation.py`, `test_rbac.py`, `test_websites.py` (SQLite in-memory) |
-| `migrations/` | Real Alembic env + `versions/0001_phase2_identity_websites.py` (run `alembic upgrade head`) |
+| `app/api/v1/audits.py` + `app/services/audit_service.py` + `app/workers/audit_worker.py` | Website audits (Phase 5): start (202 `{job_id, status: "queued"}`), list/get, pages/findings/evidence, evidence file serving, cancel; RQ queue `audits`, Playwright headless-Chromium collector (lazy import), same-origin BFS, robots.txt, objective checks only (`missing_title`, `missing_meta_description`, `http_error`, `broken_link`) — no scores, no dark-pattern detection |
+| `app/models/audit.py` | `AuditJob`, `AuditPage`, `Evidence`, `AuditFinding` (audit runs immutable once terminal) |
+| `tests/` | `test_health.py` + Phase 2 `test_auth.py`, `test_tenant_isolation.py`, `test_rbac.py`, `test_websites.py`, Phase 4 `test_data_management.py`, Phase 5 `test_audits.py` (19 tests, fake collector — no browser, no network) (SQLite in-memory) |
+| `migrations/` | Real Alembic env + `versions/0001_phase2_identity_websites.py`, `0002_phase4_data_management.py`, `0003_phase5_website_audit.py` (run `alembic upgrade head`) |
+| `Dockerfile.audit-worker` | Audit-worker image (Phase 5): `mcr.microsoft.com/playwright/python:v1.49.0-jammy`, runs `python -m app.workers.audit_worker` |
 | `alembic.ini` | Alembic config (URL comes from `DATABASE_URL` via `migrations/env.py`) |
 
-See `API_CONTRACT_PHASE2.md` (repo root of this working copy) for
-the authoritative endpoints, and `docs/decisions/phase2-auth.md`
-for the auth decisions (HS256 + cookies, bcrypt, dev-only
-verification links, meta-tag verification, last-Owner guard,
-global domain-duplicate rule).
+See `API_CONTRACT_PHASE5.md` (repo root of this working copy) for
+the authoritative audit endpoints (and `API_CONTRACT_PHASE2.md` /
+`API_CONTRACT_PHASE4.md` for auth / data management), and
+`docs/decisions/phase5-website-audit.md` for the audit decisions
+(RQ queue `audits`, Playwright lazy import + injectable collector,
+same-origin crawl, robots.txt, caps, objective-checks-only,
+evidence storage layout, audit-worker image choice).
 
 ## What does NOT exist yet (do not assume it does)
 
-Website audits / Playwright (Phase 5), Dark Pattern detection
-(Phase 6), CSV import (Phase 4), Process Mining (Phase 8), risk /
-recommendation engines (Phases 9–10), billing and payment (Billing
-Phases A–C, VNPay Sandbox in Phase B only), chatbot (Chatbot
-Phases D–E), MCP tools (Phase 12), rate limiting, SMTP email
-sending, and an add/invite-member endpoint.
+Dark Pattern detection (Phase 6), customer journeys (Phase 7),
+Process Mining (Phase 8), risk / recommendation engines
+(Phases 9–10), billing and payment (Billing Phases A–C, VNPay
+Sandbox in Phase B only), chatbot (Chatbot Phases D–E), MCP tools
+(Phase 12), rate limiting, SMTP email sending, and an
+add/invite-member endpoint. Website audits exist (Phase 5) but
+nothing consumes them for analytics yet — that is Phase 7, and
+no real Playwright crawl has been run in this environment yet
+(Playwright is not installed here; see
+`docs/phase5-local-dev.md`).
 
 ## Run locally (without Docker)
 

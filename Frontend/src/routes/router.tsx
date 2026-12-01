@@ -9,6 +9,8 @@ import RootLayout from "../App";
 import { LoginForm } from "../features/auth/LoginForm";
 import { RegisterForm } from "../features/auth/RegisterForm";
 import { VerifyEmail } from "../features/auth/VerifyEmail";
+import { AuditDetailPage } from "../features/audits/AuditDetailPage";
+import { AuditListPage } from "../features/audits/AuditListPage";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
 import { DataManagementPage } from "../features/data/DataManagementPage";
 import { DatasetDetailPage } from "../features/data/DatasetDetailPage";
@@ -134,6 +136,20 @@ const datasetDetailRoute = createRoute({
   beforeLoad: requireAuth,
 });
 
+const auditListRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/websites/$websiteId/audits",
+  component: AuditListPage,
+  beforeLoad: requireAuth,
+});
+
+const auditDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/audits/$auditId",
+  component: AuditDetailPage,
+  beforeLoad: requireAuth,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   registerRoute,
@@ -145,6 +161,8 @@ const routeTree = rootRoute.addChildren([
   dataManagementRoute,
   importWizardRoute,
   datasetDetailRoute,
+  auditListRoute,
+  auditDetailRoute,
 ]);
 
 export const router = createRouter({ routeTree });

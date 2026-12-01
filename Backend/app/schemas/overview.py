@@ -2,10 +2,11 @@
 
 Business Overview reports ONLY data that really exists in the
 database: website/verification state, member counts and the
-append-only ActivityLog. There is deliberately NO field for audits,
-dark patterns, journeys, scores or trends — those modules do not
-exist yet (Phases 5-10). Datasets stopped being "not available" in
-Phase 4 (CSV import exists now) and were removed from
+append-only ActivityLog. There is deliberately NO field for dark patterns, journeys,
+scores or trends — those modules do not exist yet (Phases 6-10).
+Datasets stopped being "not available" in Phase 4 (CSV import
+exists now) and audits stopped being "not available" in Phase 5
+(website audits exist now); both were removed from
 ``not_available``. Both overview responses still carry
 ``not_available``: the stable list of future modules, so the
 frontend can show an honest "not yet available" section instead of
@@ -22,8 +23,8 @@ from app.schemas.website import WebsiteOut
 # Future modules, named by their stable keys. The frontend renders
 # these as "not yet available" — never as zero-valued metrics.
 # Phase 4 removed "datasets": datasets now exist (CSV import).
+# Phase 5 removed "audits": website audits now exist.
 NOT_AVAILABLE_MODULES: list[str] = [
-    "audits",
     "dark_patterns",
     "journeys",
     "billing",

@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trustcheckout-backend"
-version = "0.4.0"
-description = "TrustCheckout Backend — FastAPI modular monolith (Phase 4 data management)"
+version = "0.5.0"
+description = "TrustCheckout Backend — FastAPI modular monolith (Phase 5 website audit)"
 requires-python = ">=3.12,<3.14"
 dependencies = [
     # Versions pinned to the range verified in the repository audit
@@ -29,6 +29,11 @@ dependencies = [
     # Phase 4: CSV import (multipart upload) + background jobs (RQ)
     "python-multipart>=0.0.18,<1",
     "rq>=1.15,<2",
+    # Phase 5: website audit (Playwright, headless Chromium).
+    # Worker-only and LAZY-imported inside app/workers/audit_worker.py
+    # (collect_page), so the API and pytest never require Playwright
+    # to be installed; the audit-worker image installs the browsers.
+    "playwright>=1.49,<2",
 ]
 
 [tool.setuptools.packages.find]

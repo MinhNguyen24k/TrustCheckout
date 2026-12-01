@@ -5,6 +5,10 @@ import axios, {
 } from "axios";
 import i18n from "./i18n";
 import type {
+  Audit,
+  AuditEvidence,
+  AuditFinding,
+  AuditPage,
   CanonicalField,
   Dataset,
   DatasetDetail,
@@ -17,6 +21,8 @@ import type {
   OrganizationOverview,
   PaginatedResponse,
   Role,
+  StartAuditRequest,
+  StartAuditResponse,
   User,
   ValidationError,
   VerificationCheck,
@@ -728,5 +734,109 @@ export async function listDatasetEvents(
       },
     },
   );
+  return response.data;
+}
+
+/* ------------------------------------------------------------------ */
+/* Website Audit (Phase 5)                                             */
+/*                                                                     */
+/* Endpoints follow the contract agreed with the Backend agent       */
+/* (API_CONTRACT_PHASE5.md did not exist when the frontend was      */
+/* written). Audit statuses: queued, running, completed,            */
+/* partially_succeeded, failed, cancelled. Writes need Analyst+;  */
+/* Viewer is read-only (403, enforced by the backend).              */
+/* ------------------------------------------------------------------ */
+
+/**
+ * POST /api/v1/websites/{website_id}/audits -> 202
+ * {job_id, status: "queued"}. Body: start_url (defaults to the
+ * website URL server-side), max_pages (default 20, max 100),
+ * max_depth (default 2, max 3).
+ */
+export async function startAudit(
+  websiteId: string,
+  payload: StartAuditRequest,
+): Promise<StartAuditResponse> {
+  const response = await api.post<StartAuditResponse>(
+    `/api/v1/websites/${websiteId}/audits`,
+    payload,
+  );
+  return response.data;
+}
+
+/** GET /api/v1/websites/{website_id}/audits -> audits, newest first */
+export async function listAudits(
+  websiteId: string,
+  params: ListParams = {},
+): Promise<PaginatedResponse<Audit>> {
+  const response = await api.get<PaginatedResponse<Audit>>(
+    `/api/v1/websites/${websiteId}/audits`,
+    { params: paginationParams(params) },
+  );
+  return response.data;
+}
+
+/** GET /api/v1/audits/{audit_id} -> audit detail (status, progress, counts, config) */
+export async function getAudit(auditId: string): Promise<Audit> {
+  const response = await api.get<Audit>(`/api/v1/audits/${auditId}`);
+  return response.data;
+}
+
+/** GET /api/v1/audits/{audit_id}/pages -> crawled pages */
+export async function listAuditPages(
+  auditId: string,
+  params: ListParams = {},
+): Promise<PaginatedResponse<AuditPage>> {
+  const response = await api.get<PaginatedResponse<AuditPage>>(
+    `/api/v1/audits/${auditId}/pages`,
+    { params: paginationParams(params) },
+  );
+  return response.data;
+}
+
+/** GET /api/v1/audits/{audit_id}/findings -> crawl findings */
+export async function listAuditFindings(
+  auditId: string,
+  params: ListParams = {},
+): Promise<PaginatedResponse<AuditFinding>> {
+  const response = await api.get<PaginatedResponse<AuditFinding>>(
+    `/api/v1/audits/${auditId}/findings`,
+    { params: paginationParams(params) },
+  );
+  return response.data;
+}
+
+/** GET /api/v1/audits/{audit_id}/evidence -> evidence items */
+export async function listAuditEvidence(
+  auditId: string,
+  params: ListParams = {},
+): Promise<PaginatedResponse<AuditEvidence>> {
+  const response = await api.get<PaginatedResponse<AuditEvidence>>(
+    `/api/v1/audits/${auditId}/evidence`,
+    { params: paginationParams(params) },
+  );
+  return response.data;
+}
+
+/**
+ * GET /api/v1/audits/{audit_id}/evidence/{evidence_id}/file ->
+ * image/file bytes. Fetched through axios (not a plain <img> src)
+ * so the HttpOnly cookie / Bearer token is sent with the request;
+ * callers turn the Blob into an object URL.
+ */
+export async function fetchEvidenceFile(
+  auditId: string,
+  evidenceId: string,
+): Promise<Blob> {
+  const response = await api.get<Blob>(
+    `/api/v1/audits/${auditId}/evidence/${evidenceId}/file`,
+    { responseType: "blob" },
+  );
+  return response.data;
+}
+
+/** POST /api/v1/audits/{audit_id}/cancel -> audit (cancelled) */
+export async function cancelAudit(auditId: string): Promise<Audit> {
+  const response = await api.post<Audit>(`/api/v1/audits/${auditId}/cancel`);
   return response.data;
 }
