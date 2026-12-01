@@ -120,6 +120,33 @@ services:
       - ../Frontend/src:/app/src:ro
       - ../Frontend/index.html:/app/index.html:ro
 
+  # Phase 5: RQ worker for website audits (queue "audits").
+  # Runs `python -m app.workers.audit_worker` from the Playwright
+  # image (Backend/Dockerfile.audit-worker), which already ships
+  # headless Chromium + its OS dependencies. Shares the storage
+  # volume with backend so it can write screenshots / HTML
+  # snapshots under audits/<audit_id>/<page_id>/. NOT verified
+  # by `docker compose up` in this environment (no Docker here).
+  audit-worker:
+    build:
+      context: ../Backend
+      dockerfile: Dockerfile.audit-worker
+    container_name: trustcheckout-audit-worker
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    command: ["python", "-m", "app.workers.audit_worker"]
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-development}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-trustcheckout}:${POSTGRES_PASSWORD:-trustcheckout}@db:5432/${POSTGRES_DB:-trustcheckout}
+      REDIS_URL: redis://redis:6379/0
+      STORAGE_PATH: /data/storage
+    volumes:
+      - trustcheckout-storage:/data/storage
+
 volumes:
   trustcheckout-db-data:
   trustcheckout-redis-data:
