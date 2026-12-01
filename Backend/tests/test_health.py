@@ -1,4 +1,4 @@
-"""Health endpoint tests (Phase 1, updated for Phase 4).
+"""Health endpoint tests (Phase 1, updated for Phase 5).
 
 They assert the two health endpoints return HTTP 200 with the
 expected payload, and that the root metadata reports the current
@@ -18,8 +18,8 @@ def test_root_returns_skeleton_metadata() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["service"] == "trustcheckout-backend"
-    assert body["version"] == "0.4.0"
-    assert body["phase"] == "4-data-management"
+    assert body["version"] == "0.5.0"
+    assert body["phase"] == "5-website-audit"
 
 
 def test_health_endpoint() -> None:

@@ -92,7 +92,8 @@ def test_organization_overview_counts(client, monkeypatch):
     assert "organization.created" in actions
     assert all(item["actor_email"] for item in body["recent_activity"])
     # Future modules are listed as not available, never as data.
-    assert "audits" in body["not_available"]
+    # Phase 5: audits exist now, so they are no longer "not available".
+    assert "audits" not in body["not_available"]
     assert "dark_patterns" in body["not_available"]
     assert "audits" not in body
     assert "dark_patterns" not in body
@@ -120,7 +121,8 @@ def test_website_overview_verified_site(client, monkeypatch):
     actions = [item["action"] for item in body["recent_activity"]]
     assert "website.verified" in actions
     assert "website.created" in actions
-    assert "audits" in body["not_available"]
+    # Phase 5: audits exist now (see test_audits.py).
+    assert "audits" not in body["not_available"]
 
 
 def test_website_overview_without_verification(client):
