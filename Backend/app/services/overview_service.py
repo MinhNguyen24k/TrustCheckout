@@ -9,9 +9,10 @@ Rules:
   ``organizations:read`` are granted to all four roles (Owner,
   Admin, Analyst, Viewer), so any member can read the overview.
 - No invented metrics: counts are COUNT(*) over real rows,
-  ``pages_count`` is the real ``website_pages`` row count (0 until
-  Phase 5), and future modules are listed under ``not_available``
-  instead of being reported as zeros.
+  ``pages_count`` is the real ``website_pages`` row count (still 0:
+  Phase 5 collects pages into the audit-scoped ``audit_pages``
+  table, not ``website_pages``), and future modules are listed
+  under ``not_available`` instead of being reported as zeros.
 """
 
 import uuid
