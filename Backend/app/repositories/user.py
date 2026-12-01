@@ -12,7 +12,8 @@ from datetime import datetime
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.user import EmailVerificationToken, Session as UserSession, User
+from app.models.user import EmailVerificationToken, User
+from app.models.user import Session as UserSession
 
 
 class UserRepository:

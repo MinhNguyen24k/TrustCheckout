@@ -11,7 +11,7 @@
 import hashlib
 import secrets
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 import jwt
 
@@ -21,7 +21,7 @@ settings = get_settings()
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 # --- Access token (JWT) -------------------------------------------------
@@ -38,6 +38,7 @@ def create_access_token(user_id: uuid.UUID, expires_minutes: int | None = None) 
     payload = {
         "sub": str(user_id),
         "type": "access",
+        "jti": str(uuid.uuid4()),
         "iat": now,
         "exp": now + timedelta(minutes=minutes),
     }
