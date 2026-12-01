@@ -9,6 +9,9 @@ from roles: a non-member gets 404, a member without the role gets 403.
 Phase 4 adds ``datasets:read`` / ``datasets:manage`` and
 ``imports:read`` / ``imports:manage``: Owner, Admin and Analyst may
 write (upload, map, confirm, archive); Viewer is read-only.
+Phase 5 adds ``audits:read`` / ``audits:manage`` the same way:
+Owner, Admin and Analyst may start/cancel audits; Viewer may only
+read audit results.
 """
 
 import enum
@@ -47,6 +50,8 @@ PERMISSIONS: dict[Role, frozenset[str]] = {
             "datasets:manage",
             "imports:read",
             "imports:manage",
+            "audits:read",
+            "audits:manage",
         }
     ),
     Role.ADMIN: frozenset(
@@ -61,6 +66,8 @@ PERMISSIONS: dict[Role, frozenset[str]] = {
             "datasets:manage",
             "imports:read",
             "imports:manage",
+            "audits:read",
+            "audits:manage",
         }
     ),
     Role.ANALYST: frozenset(
@@ -74,6 +81,8 @@ PERMISSIONS: dict[Role, frozenset[str]] = {
             "datasets:manage",
             "imports:read",
             "imports:manage",
+            "audits:read",
+            "audits:manage",
         }
     ),
     Role.VIEWER: frozenset(
@@ -83,6 +92,7 @@ PERMISSIONS: dict[Role, frozenset[str]] = {
             "organizations:read",
             "datasets:read",
             "imports:read",
+            "audits:read",
         }
     ),
 }

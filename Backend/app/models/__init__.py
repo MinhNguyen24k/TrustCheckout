@@ -7,6 +7,16 @@ registers every model on ``Base.metadata`` — Alembic's ``env.py``
 and the tests rely on that.
 """
 
+from app.models.audit import (
+    TERMINAL_AUDIT_STATUSES,
+    AuditFinding,
+    AuditJob,
+    AuditJobStatus,
+    AuditPage,
+    AuditPageStatus,
+    Evidence,
+    EvidenceKind,
+)
 from app.models.data import (
     CANONICAL_FIELDS,
     REQUIRED_CANONICAL_FIELDS,
@@ -33,12 +43,20 @@ from app.models.website import (
 __all__ = [
     "CANONICAL_FIELDS",
     "REQUIRED_CANONICAL_FIELDS",
+    "TERMINAL_AUDIT_STATUSES",
     "ActivityLog",
+    "AuditFinding",
+    "AuditJob",
+    "AuditJobStatus",
+    "AuditPage",
+    "AuditPageStatus",
     "DataQualityReport",
     "Dataset",
     "DatasetStatus",
     "EmailVerificationToken",
     "Event",
+    "Evidence",
+    "EvidenceKind",
     "FieldMapping",
     "ImportJob",
     "ImportJobStatus",
