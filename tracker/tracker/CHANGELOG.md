@@ -1,0 +1,807 @@
+## 19.0.0
+
+- click rage, dead click, CPU and memory issue detection moved from the backend into the tracker worker; detected issues are sent as issue messages with correct message indexes (#4861)
+- full type definitions for every entry point (`@openreplay/tracker`, `/class`, `/cjs`), checked on publish with `attw`
+- handle the root `<html>` element being replaced during recording (re-announces the document instead of losing the tree)
+- pages that override core DOM getters (Prototype.js, MooTools, some polyfills) no longer corrupt recording: the tracker reads native `parentNode`/`previousSibling`/`nextSibling`/`firstChild` from a pristine iframe, only when the page's getters are patched
+- standalone privacy/consent module (`modules/privacy`, not wired in yet): GPC/DNT, Google Consent Mode, cookieless storage, SHA-256 user id; integration plan in `PRIVACY_MODULE.md`
+- `data-openreplay-unmask` in `privateMode` now works on regular elements and applies to the whole subtree, including shadow roots of an unmasked host (before, it was overridden by the parent's default masking)
+- `privateMode` no longer downgrades hidden elements to obscured: `data-openreplay-hidden`, `htmlmasked` and `domSanitizer` → Hidden are respected
+- referrer is passed through `urls.urlSanitizer` (default one masks `token`, `jwt`, `password` …) in the start request and in page location messages; wiped in `privateMode`. Before, e.g. `?token=abc` in the referrer was sent as is, and after an SPA navigation the previous raw URL became the next referrer
+- messages recorded before the server confirms the session are no longer dropped when the protocol version is applied
+- the first (visual) batch never exceeds `beaconSizeLimit`; when it would, player and asset parts go out as separate batches
+- at most one batch in flight after unload flush started; a 401 no longer re-sends the queue with the rejected token; a retry firing after `clean()` no longer loops forever
+- errors in deferred commits are caught and handled like immediate ones (stop + restart) instead of surfacing as uncaught page errors
+- shadow root observers are disconnected on stop and when their host is removed or re-observed (previously leaked after restarts, cold start, Assist, bfcache)
+- node maintainer (detached node cleanup) only runs while recording
+- string dictionary is capped (LRU, 100k entries / 20M chars) so long sessions don't grow tracker memory without bound; keys stay unique even with >10k new strings in one millisecond
+- crossdomain iframes: 8,388,608 node ids per frame (was 4,194,304); a frame that runs out of ids stops itself instead of corrupting a sibling frame's tree — the top page is not affected
+- fixed invalid UTF-8 for lone surrogates in the fallback text encoder
+- visited URL conditions match against the pathname: `is /checkout` matches `https://site.com/checkout?step=2`; `is`/`isNot` are now exact matches (were substring), numbers compare numerically; a `=` status-code condition no longer throws during cold start
+- tag selectors like `#id.class`, `[data-x='v']`, `[data-x=v]`, chained attributes, and several tags sharing the same id/class now match
+- session reset between tabs works again (the broadcast was filtered out by other tabs)
+- `session.reset()` clears the in-memory token; `getSessionHash()` returns undefined instead of `"1&null"` without a token
+- fonts: descriptors (weight, style …) are recorded again; creating a `FontFace` inside a not-yet-tracked iframe no longer throws in page code
+- FPS no longer stuck at 0 when `requestAnimationFrame` runs synchronously
+- console: correct level when console methods are wrapped by other tools (Sentry etc.); objects keep 10 keys (was 9)
+- JS errors: message no longer cut at the second colon (`TypeError: a: b`)
+- page load timings not reached yet are sent as 0 instead of a large negative number
+- input labels are limited to 100 chars on every path
+- `generateRandomId` fallback (no `crypto`) returns the requested length
+- UTC offset for half-hour zones (IST was `UTC+06:30`, now `UTC+05:30`)
+- `union()` / `appendUniqueValues` always sends (was a no-op after page reload) and sends a single event (was two)
+- `people.reset()` clears the stored user id, so a reload doesn't restore a logged-out user
+- falsy property values (`0`, `''`) are accepted and handled by set / setOnce / unset
+- `setPropertiesOnce` can't overwrite reserved keys (`os`, `user_id`, …)
+- search engine detection matches host labels (`tasks.io` is no longer "ask")
+- `sendImmediately` without a token keeps the event instead of dropping it; repeated append events are no longer merged into one
+- user id kept when people events are squashed in a batch (#4879); corrupt stored JSON no longer breaks startup
+- test suite reviewed: removed trivial/always-passing tests, fixed ones that encoded bugs, added ~200 tests (input recording, observer commits/resanitize, shadow observers, gzip/keepalive transport, encoder); line coverage 48% → 61%
+- global types replaced with `globalThis`
+
+## 18.1.5
+
+- improve click labels and selectors computation
+
+## 18.1.4
+
+- fix commits stopping for the rest of the session after a single failed commit:
+  the shared requestIdleCb scheduler left its running flag set when a task threw
+  or rejected, so nothing reached the worker again (#4836)
+- guarantee every batch leaves with its BatchMetadata first: rebuild the header
+  if one is missing, and recover the real seam if a visual split is off, instead
+  of handing ingestion a body it silently drops (#4836)
+- report malformed batches on the console, and walk every batch fully under
+  __local_debug
+- gzip batches in the worker instead of round-tripping them through the main
+  thread: `CompressionStream` is available in workers, so the hop only added
+  latency and a way to reorder batches
+- send batches strictly FIFO, one in flight at a time. Closing/unload batches now
+  skip compression without skipping the queue, so a large first batch can no
+  longer be overtaken while it compresses — ingestion appends in arrival order, so
+  an overtaken DOM snapshot landed after the mutations needing it and broke replay
+- drain the queue oldest-first on unload, abandoning an unfinished compression so
+  those bytes still go out ahead of what is behind them
+
+## 18.1.3
+
+- fix for vizual batch recording preventing null split emits
+
+## 18.1.2
+
+- pass proto version in tab communication to prevent session break off
+
+## 18.1.1
+
+- improve native dialog support
+
+## 18.1.0
+
+- restart or resume the session when a page is restored from back-forward cache (bfcache)
+- mask every email in a text node, not only nodes that are a single email
+- keep analytics events on failed send and flush them when the tab is hidden
+- fix potential crash when removing an attribute from an svg element
+- prune throttling maps to avoid slow memory growth on long sessions
+- fix leaked interval when multiple duration-based conditions are used
+- fix image mutations being skipped after an untracked node
+- fix in-memory css scan skipping remaining stylesheets after one hits its check limit
+- restore original console methods when the tracker stops
+- correctly detect Windows 11 version
+- fix sprite icon cache mixing icons across sprite files and recovering after a failed fetch
+- preserve protocol version token on first render of the page
+
+## 18.0.17
+
+- revisiting node maintainer class (should be slightly better performance now)
+
+## 18.0.16
+
+- keep values for radio and checkbox inputs
+
+## 18.0.15
+
+- small fixes towards vizual batch consistency
+
+## 18.0.14
+
+- support dynamic sanitization changes through `resanitize()` method
+- improvements towards short sessions capture
+
+## 18.0.13
+
+- prevent skipping over previously recorded nodes
+
+## 18.0.12
+
+- work on iframe stability
+- wrapper for stylesheets to skip unavailable ones (CSP or other loading issues)
+
+## 18.0.11
+
+- improvememts for performance module to prevent endless loops
+
+## 18.0.10
+
+- new network library version, fixes graphql headers cheks
+
+## 18.0.9
+
+- rollback batch mixing
+
+## 18.0.8
+
+- new combined batches for asset and player messages (type visual) for better handling of short sessions
+- auto request new session on tracker version change
+
+## 18.0.7
+
+- cancel queued attribute messages on tracker restart
+
+## 18.0.6
+
+- keepalive requests will not have live budget counter to prevent overflowing of 64kb quota
+- split batch writer into separate streams
+
+## 18.0.5
+
+- fix batchwriter on borderline-overflowing batches
+
+## 18.0.4
+
+- fix bufferDiff on default starts (now will be 0)
+
+## 18.0.3
+
+- bump network proxy to 1.2.3 (fixes issues with gql request parsing)
+
+## 18.0.2
+
+- this update pulls fixes from previous version (17.2.9)
+
+## 18.0.1
+
+- preserve per-message timestamps in protocol v2 batches (separate for each assets/devtools/analytics) to prevent overwriting ts per batch
+
+## 18.0.0
+
+- introduce batch splitting (assets and analytics data are sent separately for faster backend processing times)
+
+## 17.2.7-17.2.9
+
+- fixes directed towards child iframe stability
+- fixes for libraries that use emotion-js (i.e MUI)
+
+## 17.2.6
+
+- improvements for crossdomain iframe communication and token reassignment
+
+## 17.2.5
+
+- check elements to be connected to tree in webAnimation listener
+
+## 17.2.4
+
+- fixes for sdk batcher to prevent empty fetches (or token resets)
+
+## 17.2.3
+
+- allow `customAttributes` option to define a list of custom html attributes for tracking in click and input events
+
+## 17.2.2
+
+- improve unauth detection for sdk
+
+## 17.2.0
+
+- remove fflate in favor of native compression streams
+- refactor canvas module to use custom frame format
+
+## 17.1.6
+
+- canvas module refactoring to add batching, max concurrent requests limit, memory clearing on stop
+
+## 17.1.5
+
+- reexport analytics in singleton impl
+- add webanimations fix (https://github.com/openreplay/openreplay/pull/4186)[#4186] @cdemi
+
+## 17.1.4
+
+- reexport sdk methods on top level
+- send "changetab" message on tracker start immediately
+
+## 17.1.3
+
+- add hashrouter replacer (to ommit hash symbol -- tracker side fix)
+```js
+urls: {
+  // https://site.com/#/path -> https://site.com/path
+  replaceHashSymbol: true,
+},
+```
+
+## 17.1.2
+
+- added referrer field for start req (defaults to document.referrer)
+
+## 17.1.1
+
+- fix type reexport for analytics.categories
+
+## 17.1.0
+
+- adds analytics package to the tracker to enable user & event tracking
+```js
+tracker.analytics.identify('test_user', { email: 'test@test.com', name: 'Openreplino' })
+tracker.analytics.people.setProperties({ plan: 'pro', signupDate: '2024-01-01' })
+tracker.analytics.track('button_clicked', { buttonName: 'signup' })
+tracker.analytics.events.setProperty('last_page', 'homepage')
+```
+- improvements around old chrome tabs retaining frozen state
+
+## 17.0.1
+
+- fix sessionHash parsing issue (and clarify & symbols usage in code)
+
+## 17.0.0
+
+- use `InlineCssMode.Inline` by default if testing in localhost and option is not set explicitly (to preserve css files)
+- feature flags and user testing functionality is *REMOVED*
+- support for Long Animation Task API tracking
+- support for timing information in resource tracking
+- Ionic and Web Component compatibility improvements:
+  - better support for `<slot>` components
+  - initial support for web animation API  (end frame state for now)
+- add incident events for
+```js
+import { tracker } from '@openreplay/tracker'
+
+// call incident function and pass label, startTime, and endTime (label and endTime are optional)
+tracker.incident({ label: 'incident', startTime: Date.now() })
+```
+- fixes and improvements for connection quality tracking (which was not working previously)
+- big fixes for cross origin iframe tracking
+
+## 16.4.10
+
+- bump networkproxy version to prevent parsing binary responses
+
+## 16.4.9
+
+- fix for fflags request call
+
+## 16.4.8
+
+- fixup for session token storage issue
+
+## 16.4.6
+
+- Moving 15.3.0 change (resource sanitizer) to current ver
+
+## 16.4.5
+
+- small bugfix for network
+
+## 16.4.4
+
+- fixing network duplication
+- new `urls` field for constructor to sanitize recorded page urls and titles
+
+## 16.4.3
+
+- fixing token parser
+
+## 16.4.2
+
+- fixing for multitab capture on different project ids
+- CSS.escape around sprite parsing
+
+## 16.4.0
+
+- improve CSS selector generation speed (drop findr library in favor of custom solution)
+- improve urgent flushing on page close event
+
+## 16.3.0
+
+- optional dynamic css scanning for better emotionjs support
+- improve CSS selector generation speed (drop findr library in favor of custom solution)
+
+```ts
+new Tracker({
+  css: cssScanOptions
+})
+
+interface cssScanOptions {
+  /** turn this on if you have issues with emotionjs created styles */
+  scanInMemoryCSS?: boolean
+  /** how often to scan tracked stylesheets (with "empty" rules) */
+  checkCssInterval?: number
+  /**
+  Useful for cases where you expect limited amount of mutations
+
+  i.e when sheets are hydrated on client after initial render.
+
+  if you want to observe for x seconds, do (x*1000)/checkCssInterval = checkLimit
+
+  applied to each stylesheet individually.
+  */
+  checkLimit?: number
+}
+```
+
+## 16.2.1
+
+- easier inliner options:
+```ts
+inlineCss: InlineCssMode
+
+enum InlineCssMode {
+  /** default behavior -- will parse and cache the css file on backend */
+  Disabled = 0,
+  /** will attempt to record the linked css file as AdoptedStyleSheet object */
+  Inline = 1,
+  /** will fetch the file, then simulated AdoptedStyleSheets behavior programmaticaly for the replay */
+  InlineFetched = 2,
+  /** will fetch the file, then save it as plain css inside <style> node */
+  PlainFetched = 3,
+}
+```
+
+## 16.2.0
+
+- css batching and inlining via (!plain mode will cause fake text nodes in style tags occupying 99*10^6 id space, can conflict with crossdomain iframes!)
+
+```ts
+{
+  inlineRemoteCss: boolean
+  inlinerOptions?: {
+    forceFetch?: boolean,
+    forcePlain?: boolean,
+  }
+}
+```
+
+## 16.1.4
+
+- bump proxy version to .3
+
+## 16.1.3
+
+- same as previous, more strict checks for body obj
+
+## 16.1.2
+
+- bump networkProxy version (prevent reusage of body streams, fix for sanitizer network body checks)
+
+## 16.1.1
+
+- fixing debug logs from 16.1.0
+
+## 16.1.0
+
+- new `privateMode` option to hide all possible data from tracking
+- update `networkProxy` to 1.1.0 (auto sanitizer for sensitive parameters in network requests)
+- reduced the frequency of performance tracker calls
+- reduced the number of events when the user is idle
+
+## 16.0.3
+
+- better handling for local svg spritemaps
+
+## 16.0.2
+
+- fix attributeSender key generation to prevent calling native methods on objects
+
+## 16.0.1
+
+- drop computing ts digits
+- drop logLevel for "! node is already observed" message (not critical)
+- prevent crashes on buffer upload if msg value is wrapped in proxy via other frameworks
+- add support for singleton (moved from 15.x.x)
+
+## 16.0.0
+
+- **[breaking]** new string dictionary message format
+
+## 15.1.0
+
+- move domparser for sprites under observer code for better SSR support
+- introduce singleton approach for tracker
+```js
+import { tracker } from '@openreplay/tracker'
+
+// configure it once
+tracker.configure({ ...options })
+
+// use it anywhere
+// .../main/app.tsx
+import { tracker } from '@openreplay/tracker'
+tracker.start()
+```
+
+## 15.0.7
+
+- fix for svg sprite handling
+
+## 15.0.6
+
+- fix for batch sending to prevent proxy wrappers
+
+## 15.0.5
+
+- update medv/finder to 4.0.2 for better support of css-in-js libs
+- fixes for single tab recording
+- add option to disable network completely `{ network: { disabled: true } }`
+- fix for batching during offline recording syncs
+
+## 15.0.4
+
+- support for spritemaps (svg with `use` tags)
+- improvements for missing resources tracking
+
+## 15.0.3
+
+- fixing `failuresOnly` option for network
+
+## 15.0.2
+
+- fixing crossdomain access check
+
+## 15.0.1
+
+- update dependencies
+- fix for cjs build process
+
+## 15.0.0
+
+- new webvitals messages source (new msg type)
+- new structure for string dictionary (new msg type)
+
+## 14.0.14
+
+- more improvements for crossdomain iframe tracking
+
+## 14.0.13
+
+- fixes for restart logic
+- fixed top context check in case of crossdomain placement
+- fixed crossdomain restart logic (when triggered via assist)
+- keep allowstart option on manual stop
+
+## 14.0.11 & .12
+
+- fix for node maintainer stability around `#document` nodes (mainly iframes field)
+
+## 14.0.10
+
+- adjust timestamps for messages from tracker instances inside child iframes (if they were loaded later)
+- restart child trackers if parent tracker is restarted
+- fixes for general stability of crossdomain iframe tracking
+- refactored usage of memory for everything regarding dom nodes to prevent possible memory leaks (i.e switched Map/Set to WeakMap/WeakSet where possible)
+- introduced configurable Maintainer to drop nodes that are not in the dom anymore from memory;
+
+```
+interface MaintainerOptions {
+    /**
+    * Run cleanup each X ms
+    *
+    * @default 30 * 1000
+    * */
+  interval: number
+    /**
+    * Maintainer checks nodes in small batches over 50ms timeouts
+    *
+    * @default 2500
+    * */
+  batchSize: number
+    /**
+    * @default true
+    * */
+  enabled: boolean
+}
+
+new Tracker({
+    ...yourOptions,
+    nodes: {
+        maintainer: {
+            interval: 60 * 1000,
+            batchSize: 2500,
+            enabled: true
+        }
+    }
+})
+```
+
+- added `startCallback` option callback to tracker.start options (returns `{ success: false, reason: string } | { success: true, sessionToken, userUUID, sessionID }`)
+
+## 14.0.9
+
+- more stable crossdomain iframe tracking (refactored child/parent process discovery)
+- checks for bad start error
+
+## 14.0.8
+
+- use separate library to handle network requests ([@openreplay/network-proxy](https://www.npmjs.com/package/@openreplay/network-proxy))
+- fixes for window.message listeners
+
+## 14.0.7
+
+- check for stopping status during restarts
+- restart if token expired during canvas fetch
+
+## 14.0.6
+
+- support feature off toggle for feature flags and usability testing
+- additional checks for canvas snapshots
+
+## 14.0.5
+
+- remove canvas snapshot interval if canvas is gone
+
+## 14.0.4
+
+- remove reject from start
+
+## 14.0.3
+
+- send integer instead of float for normalizedX/Y coords (basically moving from 0-100 to 0-10000 range)
+
+## 14.0.2
+
+- fix logger check
+
+## 14.0.0 & .1
+
+- titles for tabs
+- new `MouseClick` message to introduce heatmaps instead of clickmaps
+- crossdomain iframe tracking functionality
+- updated graphql plugin and messages
+
+## 13.0.2
+
+- more file extensions for canvas
+
+## 13.0.1
+
+- moved canvas snapshots to webp, additional option to utilize useAnimationFrame method (for webgl)
+- simpler, faster canvas recording manager
+
+## 13.0.0
+
+- `assistOnly` flag for tracker options (EE only feature)
+
+## 12.0.12
+
+- fix for potential redux plugin issues after .11 ...
+
+## 12.0.11
+
+- better restart on unauth (new token assign for long sessions)
+- more safeguards around arraybuffer and dataview types for network proxy
+
+## 12.0.10
+
+- improved logs for node binding errors, full nodelist clear before start, getSessionInfo method
+
+## 12.0.9
+
+- moved logging to query
+
+## 12.0.8
+
+- better logging for network batches
+
+## 12.0.7
+
+- fixes for window.open reinit method
+
+## 12.0.6
+
+- allow network sanitizer to return null (will ignore network req)
+
+## 12.0.5
+
+- patch for img.ts srcset detector
+
+## 12.0.4
+
+- patch for email sanitizer (supports + now)
+- update fflate version for better compression
+- `disableCanvas` option to disable canvas capture
+- better check for adopted stylesheets in doc (old browser support)
+
+## 12.0.3
+
+- fixed scaling option for canvas (to ignore window.devicePixelRatio and always render the canvas as 1)
+
+## 12.0.2
+
+- fix for canvas snapshot check
+
+## 12.0.1
+
+- pause canvas snapshotting when its offscreen
+
+## 12.0.0
+
+- offline session recording and manual sending
+- conditional recording with 30s buffer
+- websockets tracking hook
+
+## 11.0.5
+
+- add method to restart canvas tracking (in case of context recreation)
+- scan dom tree for canvas els on tracker start
+
+## 11.0.4
+
+- some additional security for canvas capture (check if canvas el itself is obscured/ignored)
+
+## 11.0.3
+
+- move all logs under internal debugger
+- fix for XHR proxy ORSC 'abort' state
+
+## 11.0.1 & 11.0.2
+
+- minor fixes and refactoring
+
+## 11.0.0
+
+- canvas support
+- some safety guards for iframe components
+- user testing module
+
+## 10.0.2
+
+- fix default ignore headers
+
+## 10.0.1
+
+- network proxy api is now default turned on
+
+## 10.0.0
+
+- networkRequest message changed to include `TransferredBodySize`
+- tracker now attempts to create proxy for beacon api as well (if its in scope of the current env)
+- safe wrapper for angular apps
+- better browser lag handling (and some performance improvements as a bonus)
+
+## 9.0.11
+
+- new `resetTabOnWindowOpen` option to fix window.open issue with sessionStorage being inherited (replicating tabId bug), users still should use 'noopener=true' in window.open to prevent it in general...
+- do not create BC channel in iframe context, add regeneration of tabid incase of duplication
+
+## 9.0.10
+
+- added `excludedResourceUrls` to timings options to better sanitize network data
+
+## 9.0.9
+
+- Fix for `{disableStringDict: true}` behavior
+
+## 9.0.8
+
+- added slight delay to iframe handler (rapid updates of stacked frames used to break player)
+
+## 9.0.7
+
+- fix for `getSessionURL` method
+
+## 9.0.6
+
+- added `tokenUrlMatcher` option to network settings, allowing to ingest session token header to custom allowed urls
+
+## 9.0.5
+
+- same fixes but for fetch proxy
+
+## 9.0.2 & 9.0.3 & 9.0.4
+
+- fixes for "setSessionTokenHeader" method
+
+## 9.0.1
+
+- Warning about SSR mode
+- Prevent crashes due to network proxy in SSR
+
+## 9.0.0
+
+- Option to disable string dictionary `{disableStringDict: true}` in Tracker constructor
+- Introduced Feature flags api
+- Fixed input durations recorded on programmable autofill
+- change InputMode from enum to const Object
+
+## 8.1.2
+
+- option to disable string dictionary `{disableStringDict: true}` in Tracker constructor
+
+## 8.1.1
+
+[collective patch]
+
+- Console and network are now using proxy objects to capture calls (opt in for network), use ` { network: { useProxy: true } }` to enable it
+- Force disable Multitab feature for old browsers (2016 and older + safari 14)
+
+## 8.0.0
+
+- **[breaking]** support for multi-tab sessions
+
+## 7.0.4
+
+- option to disable string dictionary `{disableStringDict: true}` in Tracker constructor
+
+## 7.0.3
+
+- Prevent auto restart after manual stop
+
+## 7.0.2
+
+- fixed header sanitization for axios causing empty string in some cases
+
+## 7.0.1
+
+- fix time inputs capturing
+- add option `{ network: { captureInIframes: boolean } }` to disable network tracking inside iframes (default true)
+- added option `{ network: { axiosInstances: AxiosInstance[] } }` to include custom axios instances for better tracking
+
+## 7.0.0
+
+- **[breaking]** added gzip compression to large messages
+- fix email regexp to significantly improve performance
+
+## 6.0.2
+
+- fix network tracking for same domain iframes created by js code
+
+## 6.0.1
+
+- fix webworker writer re-init request
+- remove useless logs
+- tune mouse thrashing detection
+- fix iframe handling
+- optimise node counting for dom drop
+
+## 6.0.0
+
+**(Compatible with OpenReplay v1.11.0+ only)**
+
+- **[breaking]:** Capture mouse thrashing, input hesitation+duration, click hesitation
+- Capture DOM node drop event (>30% nodes removed)
+- Capture iframe network requests
+- Detect cached requests to img, css and js resources; send transferred size
+- added `{ mouse: { disableClickmaps: boolean } }` to disable calculating el. selectors
+- added `{ mouse: { minSelectorDepth?: number; nthThreshold?: number; maxOptimiseTries?: number }` for selector finding optimizations
+
+## 5.0.2
+
+- fixed inline css loading in specific cases when assets gets around min flush size
+
+## 5.0.1
+
+- Re-init worker after device sleep/hybernation
+- Default text input mode is now Obscured
+- Use `@medv/finder` instead of our own implementation of `getSelector` for better clickmaps experience
+
+## 5.0.0
+
+**(Compatible with OpenReplay v1.10.0+ only)**
+
+- **[breaking]:** string dictionary to reduce session size
+- Added "tel" to supported input types
+- Added `{ withCurrentTime: true }` to `tracker.getSessionURL` method which will return sessionURL with current session's timestamp
+- Added Network module that captures fetch/xhr by default (with no plugin required)
+- Use `timeOrigin()` instead of `performance.timing.navigationStart` in ResourceTiming messages
+- Added app restart when service worker died after inactivity (mobile safari)
+
+## 4.1.8
+
+- recalculate timeOrigin on start to prevent wrong timestamps on "sleeping" sessions
+
+## 4.1.7
+
+- resend metadata on start
+
+## 4.1.6
+
+- remove log that potentially caused crashed during slow initial render

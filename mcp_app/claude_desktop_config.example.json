@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "openreplay": {
+      "command": "node",
+      "args": [
+        "/ABSOLUTE/PATH/TO/openreplay-mcp-app/dist-server/server.mjs"
+      ],
+      "env": {
+        "OPENREPLAY_URL": "https://app.openreplay.com"
+      }
+    }
+  }
+}

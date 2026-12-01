@@ -1,0 +1,613 @@
+package users
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/ClickHouse/clickhouse-go/v2/lib/driver"
+
+	"openreplay/backend/pkg/analytics/events"
+	"openreplay/backend/pkg/analytics/filters"
+	"openreplay/backend/pkg/analytics/lexicon"
+	"openreplay/backend/pkg/analytics/users/model"
+	"openreplay/backend/pkg/logger"
+)
+
+type Users interface {
+	GetByUserID(ctx context.Context, projID uint32, userId string) (*model.User, error)
+	SearchUsers(ctx context.Context, projID uint32, req *model.SearchUsersRequest) (*model.SearchUsersResponse, error)
+	UpdateUser(ctx context.Context, projID uint32, user *model.UserRequest) (*model.User, error)
+	DeleteUser(ctx context.Context, projID uint32, userID string) error
+	GetUserActivity(ctx context.Context, projID uint32, userID string, req *model.UserActivityRequest) (*model.UserActivityResponse, error)
+	GetUserSessions(ctx context.Context, projID uint32, userID string, req *model.UserSessionsRequest) (*model.UserSessionsResponse, error)
+}
+
+type usersImpl struct {
+	log    logger.Logger
+	chConn driver.Conn
+}
+
+func New(log logger.Logger, conn driver.Conn) (Users, error) {
+	return &usersImpl{
+		log:    log,
+		chConn: conn,
+	}, nil
+}
+
+func (u *usersImpl) insertUserBatch(ctx context.Context, projID uint32, user *model.User, isDeleted bool) error {
+	query := `INSERT INTO product_analytics.users`
+	batch, err := u.chConn.PrepareBatch(ctx, query)
+	if err != nil {
+		return fmt.Errorf("failed to prepare batch: %w", err)
+	}
+
+	propertiesValue := "{}"
+	if user.Properties != nil {
+		propJSON, err := filters.MarshalJSONProperties(user.Properties)
+		if err != nil {
+			return fmt.Errorf("failed to marshal properties: %w", err)
+		}
+		propertiesValue = propJSON
+	}
+
+	createdAt := time.Unix(0, user.CreatedAt*1000000)
+	firstEventAt := time.Unix(0, user.FirstEventAt*1000000)
+	lastSeen := time.Unix(0, user.LastSeen*1000000)
+
+	deletedAt := time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)
+	deletedFlag := uint8(0)
+	if isDeleted {
+		deletedAt = time.Now()
+		deletedFlag = uint8(1)
+	}
+
+	err = batch.Append(
+		projID,
+		user.UserID,
+		user.Email,
+		user.Name,
+		user.FirstName,
+		user.LastName,
+		user.Phone,
+		user.Avatar,
+		createdAt,
+		propertiesValue,
+		user.GroupID1,
+		user.GroupID2,
+		user.GroupID3,
+		user.GroupID4,
+		user.GroupID5,
+		user.GroupID6,
+		user.SDKEdition,
+		user.SDKVersion,
+		user.CurrentUrl,
+		user.InitialReferrer,
+		user.ReferringDomain,
+		user.InitialUtmSource,
+		user.InitialUtmMedium,
+		user.InitialUtmCampaign,
+		user.Country,
+		user.State,
+		user.City,
+		user.OrAPIEndpoint,
+		user.Timezone,
+		firstEventAt,
+		lastSeen,
+		deletedAt,
+		deletedFlag,
+		time.Now(),
+	)
+	if err != nil {
+		return fmt.Errorf("failed to append to batch: %w", err)
+	}
+
+	err = batch.Send()
+	if err != nil {
+		return fmt.Errorf("failed to send batch: %w", err)
+	}
+
+	return nil
+}
+
+func (u *usersImpl) GetByUserID(ctx context.Context, projID uint32, userId string) (*model.User, error) {
+	query := `
+		WITH latest_user AS (
+			SELECT *
+			FROM product_analytics.users
+			WHERE project_id = ? AND "$user_id" = ?
+			ORDER BY _timestamp DESC
+			LIMIT 1
+		)
+		SELECT 
+			project_id, "$user_id", "$email", "$name", "$first_name", "$last_name", "$phone", "$avatar",
+			"$created_at", toString(properties) AS properties, group_id1, group_id2, group_id3, group_id4, group_id5, group_id6,
+			"$sdk_edition", "$sdk_version", "$current_url", "$initial_referrer", "$referring_domain",
+			initial_utm_source, initial_utm_medium, initial_utm_campaign, "$country", "$state", "$city",
+			"$or_api_endpoint", "$timezone", "$first_event_at", "$last_seen",
+			(SELECT arraySort(groupUniqArray(distinct_id)) 
+			 FROM product_analytics.users_distinct_id 
+			 WHERE project_id = ? AND "$user_id" = ? AND NOT _is_deleted) AS distinct_ids
+		FROM latest_user
+		WHERE NOT _is_deleted`
+
+	row := u.chConn.QueryRow(ctx, query, projID, userId, projID, userId)
+
+	user := &model.UserRequest{}
+	var createdAt, firstEventAt, lastSeen time.Time
+	err := row.Scan(
+		&user.ProjectID, &user.UserID, &user.Email, &user.Name, &user.FirstName, &user.LastName,
+		&user.Phone, &user.Avatar, &createdAt, &user.PropertiesRaw, &user.GroupID1, &user.GroupID2,
+		&user.GroupID3, &user.GroupID4, &user.GroupID5, &user.GroupID6, &user.SDKEdition, &user.SDKVersion,
+		&user.CurrentUrl, &user.InitialReferrer, &user.ReferringDomain, &user.InitialUtmSource,
+		&user.InitialUtmMedium, &user.InitialUtmCampaign, &user.Country, &user.State, &user.City,
+		&user.OrAPIEndpoint, &user.Timezone, &firstEventAt, &lastSeen, &user.DistinctIDs,
+	)
+
+	user.CreatedAt = filters.ConvertTimeToMillis(createdAt)
+	user.FirstEventAt = filters.ConvertTimeToMillis(firstEventAt)
+	user.LastSeen = filters.ConvertTimeToMillis(lastSeen)
+	if err != nil {
+		u.log.Error(ctx, "failed to get user by ID: %v", err)
+		return nil, fmt.Errorf("failed to get user by ID: %w", err)
+	}
+
+	if err := user.UnmarshalProperties(); err != nil {
+		u.log.Error(ctx, "failed to unmarshal properties: %v", err)
+		return nil, fmt.Errorf("failed to unmarshal properties: %w", err)
+	}
+
+	user.SanitizeForHTML()
+
+	return user.ToUser(), nil
+}
+
+func (u *usersImpl) SearchUsers(ctx context.Context, projID uint32, req *model.SearchUsersRequest) (*model.SearchUsersResponse, error) {
+	if req.Limit == 0 {
+		req.Limit = filters.DefaultLimit
+	}
+	if req.Page == 0 {
+		req.Page = filters.DefaultPage
+	}
+
+	offset := filters.CalculateOffset(req.Page, req.Limit)
+	columnsStr := filters.ConvertColumnsToStrings(req.Columns)
+
+	whereClause, params := u.buildSearchQueryParams(projID, req)
+	selectColumns := BuildSelectColumns("", columnsStr)
+	sortBy := filters.ValidateSortColumnGeneric(string(req.SortBy), model.ColumnMapping, `"$user_id"`)
+	sortOrder := filters.ValidateSortOrder(string(req.SortOrder))
+
+	eventJoinClause, eventJoinParams, hasEventFilters := BuildEventJoinQuery("latest_users.", req.Filters, projID, req.StartDate, req.EndDate)
+
+	var query string
+	if hasEventFilters {
+		query = fmt.Sprintf(`
+			WITH latest_users AS (
+				SELECT %s
+				FROM product_analytics.users
+				WHERE %s AND _deleted_at = '1970-01-01 00:00:00'
+				ORDER BY _timestamp DESC
+				LIMIT 1 BY project_id, "$user_id"
+			)
+			SELECT COUNT(*) OVER() as total_count, latest_users.*
+			FROM latest_users%s
+			ORDER BY %s %s
+			LIMIT ? OFFSET ?`,
+			strings.Join(selectColumns, ", "), whereClause, eventJoinClause, sortBy, strings.ToUpper(string(sortOrder)))
+	} else {
+		query = fmt.Sprintf(`
+			WITH latest_users AS (
+				SELECT %s
+				FROM product_analytics.users
+				WHERE %s AND _deleted_at = '1970-01-01 00:00:00'
+				ORDER BY _timestamp DESC
+				LIMIT 1 BY project_id, "$user_id"
+			)
+			SELECT COUNT(*) OVER() as total_count, latest_users.*
+			FROM latest_users
+			ORDER BY %s %s
+			LIMIT ? OFFSET ?`,
+			strings.Join(selectColumns, ", "), whereClause, sortBy, strings.ToUpper(string(sortOrder)))
+	}
+
+	queryParams := params
+	if hasEventFilters {
+		queryParams = append(params, eventJoinParams...)
+	}
+	queryParams = append(queryParams, req.Limit, offset)
+
+	rows, err := u.chConn.Query(ctx, query, queryParams...)
+	if err != nil {
+		u.log.Error(ctx, "failed to query users: %v", err)
+		return nil, fmt.Errorf("failed to query users: %w", err)
+	}
+	defer rows.Close()
+
+	var total uint64
+	users := []map[string]interface{}{}
+	for rows.Next() {
+		user := model.UserRequest{}
+		scanDest := u.getScanDestinations(&user, columnsStr)
+
+		scanPtrs := append([]interface{}{&total}, scanDest...)
+		if err := rows.Scan(scanPtrs...); err != nil {
+			u.log.Error(ctx, "failed to scan user row: %v", err)
+			return nil, fmt.Errorf("failed to scan user row: %w", err)
+		}
+
+		user.ConvertTimeFields()
+
+		if err := user.UnmarshalProperties(); err != nil {
+			u.log.Error(ctx, "failed to unmarshal properties: %v", err)
+			continue
+		}
+
+		user.SanitizeForHTML()
+
+		users = append(users, user.ToMap(columnsStr))
+	}
+
+	if err := rows.Err(); err != nil {
+		u.log.Error(ctx, "error iterating user rows: %v", err)
+		return nil, fmt.Errorf("error iterating user rows: %w", err)
+	}
+
+	return &model.SearchUsersResponse{
+		Total: total,
+		Users: users,
+	}, nil
+}
+
+func (u *usersImpl) buildSearchQueryParams(projID uint32, req *model.SearchUsersRequest) (string, []interface{}) {
+	baseConditions := []string{"project_id = ?"}
+	params := []interface{}{projID}
+
+	if req.Query != "" {
+		queryPattern := "%" + req.Query + "%"
+		queryCondition := fmt.Sprintf(`("%s" ILIKE ? OR "%s" ILIKE ? OR "%s" ILIKE ?)`,
+			string(filters.UserColumnUserID),
+			string(filters.UserColumnEmail),
+			string(filters.UserColumnName))
+		baseConditions = append(baseConditions, queryCondition)
+		params = append(params, queryPattern, queryPattern, queryPattern)
+	}
+
+	nonEventFilters := filters.ExtractNonEventFilters(req.Filters)
+	filterConditions, filterParams := filters.BuildSimpleFilterQuery("", nonEventFilters, model.ColumnMapping, "properties")
+	whereClause := filters.BuildWhereClause(baseConditions, filterConditions)
+	params = append(params, filterParams...)
+
+	return whereClause, params
+}
+
+func (u *usersImpl) getScanDestinations(user *model.UserRequest, requestedCols []string) []interface{} {
+	baseDest := []interface{}{&user.ProjectID}
+	for _, col := range model.BaseUserColumns {
+		if ptr := model.GetFieldPointer(user, string(col)); ptr != nil {
+			baseDest = append(baseDest, ptr)
+		}
+	}
+
+	if len(requestedCols) == 0 {
+		return baseDest
+	}
+
+	baseColumnSet := model.GetBaseColumnStringSet()
+
+	for _, col := range requestedCols {
+		if baseColumnSet[col] {
+			continue
+		}
+		if ptr := model.GetFieldPointer(user, col); ptr != nil {
+			baseDest = append(baseDest, ptr)
+		} else {
+			var dummy string
+			baseDest = append(baseDest, &dummy)
+		}
+	}
+
+	return baseDest
+}
+
+func (u *usersImpl) UpdateUser(ctx context.Context, projID uint32, user *model.UserRequest) (*model.User, error) {
+	if user.UserID == "" {
+		return nil, errors.New("user_id is required")
+	}
+
+	existingUser, err := u.GetByUserID(ctx, projID, user.UserID)
+	if err != nil {
+		u.log.Error(ctx, "user not found: %v", err)
+		return nil, fmt.Errorf("user not found: %w", err)
+	}
+
+	updatedUser := &model.User{
+		UserID:             existingUser.UserID,
+		Email:              existingUser.Email,
+		Name:               existingUser.Name,
+		FirstName:          existingUser.FirstName,
+		LastName:           existingUser.LastName,
+		Phone:              existingUser.Phone,
+		Avatar:             existingUser.Avatar,
+		CreatedAt:          existingUser.CreatedAt,
+		Properties:         existingUser.Properties,
+		DistinctIDs:        existingUser.DistinctIDs,
+		GroupID1:           existingUser.GroupID1,
+		GroupID2:           existingUser.GroupID2,
+		GroupID3:           existingUser.GroupID3,
+		GroupID4:           existingUser.GroupID4,
+		GroupID5:           existingUser.GroupID5,
+		GroupID6:           existingUser.GroupID6,
+		SDKEdition:         existingUser.SDKEdition,
+		SDKVersion:         existingUser.SDKVersion,
+		CurrentUrl:         existingUser.CurrentUrl,
+		InitialReferrer:    existingUser.InitialReferrer,
+		ReferringDomain:    existingUser.ReferringDomain,
+		InitialUtmSource:   existingUser.InitialUtmSource,
+		InitialUtmMedium:   existingUser.InitialUtmMedium,
+		InitialUtmCampaign: existingUser.InitialUtmCampaign,
+		Country:            existingUser.Country,
+		State:              existingUser.State,
+		City:               existingUser.City,
+		OrAPIEndpoint:      existingUser.OrAPIEndpoint,
+		Timezone:           existingUser.Timezone,
+		FirstEventAt:       existingUser.FirstEventAt,
+		LastSeen:           existingUser.LastSeen,
+	}
+
+	if user.Email != "" {
+		updatedUser.Email = user.Email
+	}
+	if user.Name != "" {
+		updatedUser.Name = user.Name
+	}
+	if user.FirstName != "" {
+		updatedUser.FirstName = user.FirstName
+	}
+	if user.LastName != "" {
+		updatedUser.LastName = user.LastName
+	}
+	if user.Phone != "" {
+		updatedUser.Phone = user.Phone
+	}
+	if user.Avatar != "" {
+		updatedUser.Avatar = user.Avatar
+	}
+	if user.Properties != nil {
+		updatedUser.Properties = user.Properties
+	}
+	if len(user.GroupID1) > 0 {
+		updatedUser.GroupID1 = user.GroupID1
+	}
+	if len(user.GroupID2) > 0 {
+		updatedUser.GroupID2 = user.GroupID2
+	}
+	if len(user.GroupID3) > 0 {
+		updatedUser.GroupID3 = user.GroupID3
+	}
+	if len(user.GroupID4) > 0 {
+		updatedUser.GroupID4 = user.GroupID4
+	}
+	if len(user.GroupID5) > 0 {
+		updatedUser.GroupID5 = user.GroupID5
+	}
+	if len(user.GroupID6) > 0 {
+		updatedUser.GroupID6 = user.GroupID6
+	}
+	if user.Country != "" {
+		updatedUser.Country = user.Country
+	}
+	if user.State != "" {
+		updatedUser.State = user.State
+	}
+	if user.City != "" {
+		updatedUser.City = user.City
+	}
+	if user.Timezone != 0 {
+		updatedUser.Timezone = user.Timezone
+	}
+
+	err = u.insertUserBatch(ctx, projID, updatedUser, false)
+	if err != nil {
+		u.log.Error(ctx, "failed to insert user batch: %v", err)
+		return nil, err
+	}
+
+	return u.GetByUserID(ctx, projID, updatedUser.UserID)
+}
+
+func (u *usersImpl) DeleteUser(ctx context.Context, projID uint32, userID string) error {
+	if userID == "" {
+		return errors.New("user_id is required")
+	}
+
+	existingUser, err := u.GetByUserID(ctx, projID, userID)
+	if err != nil {
+		u.log.Error(ctx, "user not found: %v", err)
+		return fmt.Errorf("user not found: %w", err)
+	}
+
+	err = u.insertUserBatch(ctx, projID, existingUser, true)
+	if err != nil {
+		u.log.Error(ctx, "failed to delete user: %v", err)
+		return err
+	}
+
+	return nil
+}
+
+func (u *usersImpl) GetUserActivity(ctx context.Context, projID uint32, userID string, req *model.UserActivityRequest) (*model.UserActivityResponse, error) {
+	if userID == "" {
+		return nil, errors.New("user_id is required")
+	}
+
+	if req.Limit == 0 {
+		req.Limit = filters.DefaultLimit
+	}
+	if req.Page == 0 {
+		req.Page = filters.DefaultPage
+	}
+
+	offset := filters.CalculateOffset(req.Page, req.Limit)
+
+	sortBy := req.SortBy
+	if sortBy == "" {
+		sortBy = "created_at"
+	}
+
+	if sortBy == "$event_name" {
+		sortBy = `"$event_name"`
+	} else {
+		sortBy = "created_at"
+	}
+
+	sortOrder := filters.ValidateSortOrder(string(req.SortOrder))
+
+	startTime := filters.ConvertMillisToTime(req.StartDate)
+	endTime := filters.ConvertMillisToTime(req.EndDate)
+
+	baseConditions := []string{
+		"e.project_id = ?",
+		`e."$user_id" = ?`,
+		"e.created_at >= ?",
+		"e.created_at <= ?",
+		`e."$event_name" != 'TAG_TRIGGER'`,
+	}
+	params := []interface{}{projID, userID, startTime, endTime}
+
+	if len(req.HideEvents) > 0 {
+		placeholders := make([]string, len(req.HideEvents))
+		for i := range req.HideEvents {
+			placeholders[i] = "?"
+			params = append(params, req.HideEvents[i])
+		}
+		baseConditions = append(baseConditions, fmt.Sprintf(`e."$event_name" NOT IN (%s)`, strings.Join(placeholders, ", ")))
+	}
+
+	filterConditions, filterParams, _ := events.BuildEventSearchQuery("e", req.Filters, []lexicon.HiddenProperty{})
+	whereClause := filters.BuildWhereClause(baseConditions, filterConditions)
+	params = append(params, filterParams...)
+
+	query := fmt.Sprintf(`
+		SELECT COUNT(*) OVER() as total_count,
+			e.event_id,
+			e."$event_name",
+			e.created_at,
+			e."$auto_captured"
+		FROM product_analytics.events AS e
+		WHERE %s
+		ORDER BY e.%s %s
+		LIMIT ? OFFSET ?`,
+		whereClause, sortBy, strings.ToUpper(string(sortOrder)))
+
+	queryParams := append(params, req.Limit, offset)
+
+	rows, err := u.chConn.Query(ctx, query, queryParams...)
+	if err != nil {
+		u.log.Error(ctx, "failed to query user activity: %v", err)
+		return nil, fmt.Errorf("failed to query user activity: %w", err)
+	}
+	defer rows.Close()
+
+	var total uint64
+	var events []model.UserEvent
+	for rows.Next() {
+		event := model.UserEvent{}
+		var createdAt time.Time
+
+		if err := rows.Scan(
+			&total,
+			&event.EventID,
+			&event.EventName,
+			&createdAt,
+			&event.AutoCaptured,
+		); err != nil {
+			u.log.Error(ctx, "failed to scan event row: %v", err)
+			return nil, fmt.Errorf("failed to scan event row: %w", err)
+		}
+
+		event.CreatedAt = filters.ConvertTimeToMillis(createdAt)
+		event.SanitizeForHTML()
+		events = append(events, event)
+	}
+
+	if err := rows.Err(); err != nil {
+		u.log.Error(ctx, "error iterating event rows: %v", err)
+		return nil, fmt.Errorf("error iterating event rows: %w", err)
+	}
+
+	return &model.UserActivityResponse{
+		Total:  total,
+		Events: events,
+	}, nil
+}
+
+func (u *usersImpl) GetUserSessions(ctx context.Context, projID uint32, userID string, req *model.UserSessionsRequest) (*model.UserSessionsResponse, error) {
+	if userID == "" {
+		return nil, errors.New("user_id is required")
+	}
+
+	if req.Limit == 0 {
+		req.Limit = filters.DefaultLimit
+	}
+	if req.Page == 0 {
+		req.Page = filters.DefaultPage
+	}
+
+	offset := filters.CalculateOffset(req.Page, req.Limit)
+	sortOrder := filters.ValidateSortOrder(string(req.SortOrder))
+
+	startTime := filters.ConvertMillisToTime(req.StartDate)
+	endTime := filters.ConvertMillisToTime(req.EndDate)
+
+	query := fmt.Sprintf(`
+		SELECT COUNT(*) OVER() as total_count,
+			e.session_id,
+			count(*) AS events_count,
+			min(e.created_at) AS start_ts,
+			max(e.created_at) AS end_ts
+		FROM product_analytics.events AS e
+		WHERE e.project_id = ?
+			AND e."$user_id" = ?
+			AND e.created_at >= ?
+			AND e.created_at <= ?
+		GROUP BY e.session_id
+		ORDER BY start_ts %s
+		LIMIT ? OFFSET ?`,
+		strings.ToUpper(string(sortOrder)))
+
+	rows, err := u.chConn.Query(ctx, query, projID, userID, startTime, endTime, req.Limit, offset)
+	if err != nil {
+		u.log.Error(ctx, "failed to query user sessions: %v", err)
+		return nil, fmt.Errorf("failed to query user sessions: %w", err)
+	}
+	defer rows.Close()
+
+	var total uint64
+	var sessions []model.UserSession
+	for rows.Next() {
+		s := model.UserSession{}
+		var startTs, endTs time.Time
+
+		if err := rows.Scan(&total, &s.SessionID, &s.EventsCount, &startTs, &endTs); err != nil {
+			u.log.Error(ctx, "failed to scan session row: %v", err)
+			return nil, fmt.Errorf("failed to scan session row: %w", err)
+		}
+
+		s.StartTs = filters.ConvertTimeToMillis(startTs)
+		s.EndTs = filters.ConvertTimeToMillis(endTs)
+		sessions = append(sessions, s)
+	}
+
+	if err := rows.Err(); err != nil {
+		u.log.Error(ctx, "error iterating session rows: %v", err)
+		return nil, fmt.Errorf("error iterating session rows: %w", err)
+	}
+
+	return &model.UserSessionsResponse{
+		Total:    total,
+		Sessions: sessions,
+	}, nil
+}

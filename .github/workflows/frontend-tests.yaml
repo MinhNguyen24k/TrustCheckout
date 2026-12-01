@@ -1,0 +1,51 @@
+name: UI Unit tests
+
+on:
+  pull_request:
+    paths:
+      - 'frontend/**'
+      - 'player/**'
+      - '.github/workflows/frontend-tests.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version-file: frontend/.nvmrc
+          cache: yarn
+          cache-dependency-path: frontend/yarn.lock
+
+      - name: Install player dependencies
+        working-directory: player
+        # player is pinned by a committed player/yarn.lock and has no
+        # package-lock.json; this matches build-mcpb.yaml.
+        run: yarn install --frozen-lockfile
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: yarn --immutable
+
+      - name: Run tests
+        working-directory: frontend
+        run: yarn test:ci
+
+      - name: Upload coverage to Codecov
+        uses: codecov/codecov-action@v5
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          directory: frontend/coverage/
+          flags: ui
+          name: ui
