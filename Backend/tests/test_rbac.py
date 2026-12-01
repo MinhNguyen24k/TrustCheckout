@@ -11,13 +11,13 @@ Memberships for non-owner roles are inserted directly in test setup
 (``add_member_direct``): Phase 2 has no invite/add-member endpoint.
 """
 
+from app.security.permissions import Role
 from tests.helpers import (
     add_member_direct,
     make_org,
     make_verified_user,
     make_website,
 )
-from app.security.permissions import Role
 
 
 def _setup_org_with_roles(client):
