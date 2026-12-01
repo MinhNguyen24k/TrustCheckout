@@ -5,6 +5,10 @@ the SERVICE layer (not only in routes) via ``require_permission``,
 and in routes via the ``require_org_role`` dependency factory in
 ``app/api/v1/deps.py``. Tenant isolation (membership) is separate
 from roles: a non-member gets 404, a member without the role gets 403.
+
+Phase 4 adds ``datasets:read`` / ``datasets:manage`` and
+``imports:read`` / ``imports:manage``: Owner, Admin and Analyst may
+write (upload, map, confirm, archive); Viewer is read-only.
 """
 
 import enum
@@ -39,6 +43,10 @@ PERMISSIONS: dict[Role, frozenset[str]] = {
             "websites:manage",
             "verification:manage",
             "organizations:read",
+            "datasets:read",
+            "datasets:manage",
+            "imports:read",
+            "imports:manage",
         }
     ),
     Role.ADMIN: frozenset(
@@ -49,6 +57,10 @@ PERMISSIONS: dict[Role, frozenset[str]] = {
             "websites:manage",
             "verification:manage",
             "organizations:read",
+            "datasets:read",
+            "datasets:manage",
+            "imports:read",
+            "imports:manage",
         }
     ),
     Role.ANALYST: frozenset(
@@ -58,6 +70,10 @@ PERMISSIONS: dict[Role, frozenset[str]] = {
             "websites:manage",
             "verification:manage",
             "organizations:read",
+            "datasets:read",
+            "datasets:manage",
+            "imports:read",
+            "imports:manage",
         }
     ),
     Role.VIEWER: frozenset(
@@ -65,6 +81,8 @@ PERMISSIONS: dict[Role, frozenset[str]] = {
             "members:read",
             "websites:read",
             "organizations:read",
+            "datasets:read",
+            "imports:read",
         }
     ),
 }

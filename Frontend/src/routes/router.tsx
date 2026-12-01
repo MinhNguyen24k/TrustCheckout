@@ -10,6 +10,9 @@ import { LoginForm } from "../features/auth/LoginForm";
 import { RegisterForm } from "../features/auth/RegisterForm";
 import { VerifyEmail } from "../features/auth/VerifyEmail";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
+import { DataManagementPage } from "../features/data/DataManagementPage";
+import { DatasetDetailPage } from "../features/data/DatasetDetailPage";
+import { ImportWizardPage } from "../features/data/ImportWizardPage";
 import { OverviewPage } from "../features/overview/OverviewPage";
 import { OrganizationList } from "../features/organizations/OrganizationList";
 import { WebsiteList } from "../features/websites/WebsiteList";
@@ -110,6 +113,27 @@ const websitesRoute = createRoute({
   beforeLoad: requireAuth,
 });
 
+const dataManagementRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/websites/$websiteId/data",
+  component: DataManagementPage,
+  beforeLoad: requireAuth,
+});
+
+const importWizardRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/websites/$websiteId/data/import/$jobId",
+  component: ImportWizardPage,
+  beforeLoad: requireAuth,
+});
+
+const datasetDetailRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/datasets/$datasetId",
+  component: DatasetDetailPage,
+  beforeLoad: requireAuth,
+});
+
 const routeTree = rootRoute.addChildren([
   loginRoute,
   registerRoute,
@@ -118,6 +142,9 @@ const routeTree = rootRoute.addChildren([
   overviewRoute,
   organizationsRoute,
   websitesRoute,
+  dataManagementRoute,
+  importWizardRoute,
+  datasetDetailRoute,
 ]);
 
 export const router = createRouter({ routeTree });

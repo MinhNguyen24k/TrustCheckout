@@ -79,8 +79,8 @@ def test_analyst_can_manage_websites_but_not_members(client):
 def test_admin_can_manage_analyst_but_not_owner(client):
     ctx = _setup_org_with_roles(client)
     admin_client, _admin = ctx["admin"]
-    analyst_client, analyst = ctx["analyst"]
-    owner_client, owner = ctx["owner"]
+    _analyst_client, analyst = ctx["analyst"]
+    _owner_client, owner = ctx["owner"]
     org = ctx["org"]
     # Admin CAN promote an Analyst to Admin.
     promoted = admin_client.patch(

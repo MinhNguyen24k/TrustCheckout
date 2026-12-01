@@ -165,3 +165,143 @@ export interface OrganizationOverview {
   recent_activity: ActivityItem[];
   not_available: NotAvailableModule[];
 }
+
+/* ------------------------------------------------------------------ */
+/* Data Management (Phase 4)                                           */
+/*                                                                     */
+/* Mirrors Backend/app/schemas/data.py (verified against the real    */
+/* backend schemas in this working copy, including the `validated`   */
+/* job status and the `quality_report` / `events_sample` field      */
+/* names — see docs/phase4-frontend-notes.md).                        */
+/* ------------------------------------------------------------------ */
+
+/** Canonical event fields a CSV column can map to. */
+export type CanonicalField =
+  | "event_id"
+  | "case_id"
+  | "activity"
+  | "timestamp"
+  | "page_url"
+  | "resource"
+  | "attributes";
+
+/** Required canonical fields: every mapping must provide all three. */
+export const REQUIRED_CANONICAL_FIELDS: CanonicalField[] = [
+  "case_id",
+  "activity",
+  "timestamp",
+];
+
+/** All canonical fields, in the order shown in the mapping UI. */
+export const ALL_CANONICAL_FIELDS: CanonicalField[] = [
+  "event_id",
+  "case_id",
+  "activity",
+  "timestamp",
+  "page_url",
+  "resource",
+  "attributes",
+];
+
+export type ImportJobStatus =
+  | "uploaded"
+  | "mapping"
+  | "validating"
+  | "validated"
+  | "running"
+  | "completed"
+  | "failed";
+
+export type DatasetStatus = "draft" | "ready" | "archived";
+
+/** Quality report produced by validating an import job. */
+export interface ImportQuality {
+  total_rows: number;
+  valid_rows: number;
+  invalid_rows: number;
+  /** Invalid-row counts keyed by canonical field name. */
+  missing_by_field: Record<string, number>;
+  duplicate_event_ids: number;
+  out_of_order_events: number;
+}
+
+/**
+ * POST /websites/{id}/imports -> 201, and GET /imports/{job_id}.
+ * `dataset_id` is set once the job completes and creates a dataset
+ * (null until then). The quality report is attached as
+ * `quality_report` (null until validation has run); the backend's
+ * job lifecycle also includes a `validated` status between
+ * `validating` and `running` — confirm requires `validated`.
+ */
+export interface ImportJob {
+  id: string;
+  website_id: string;
+  filename: string;
+  status: ImportJobStatus;
+  /** 0-100 while running/validating. */
+  progress?: number | null;
+  /** Detected header names from the uploaded CSV. */
+  columns?: string[] | null;
+  quality_report?: ImportQuality | null;
+  error_message?: string | null;
+  dataset_id?: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+/** POST /imports/{job_id}/mapping -> {job, quality_report}. */
+export interface MappingResponse {
+  job: ImportJob;
+  quality_report: ImportQuality;
+}
+
+/** One row of GET /imports/{job_id}/validation-errors. */
+export interface ValidationError {
+  row_number: number;
+  /** Canonical field name, or null for row-level errors. */
+  field: string | null;
+  code: string;
+  message: string;
+}
+
+/** A saved column mapping, reusable across imports. */
+export interface FieldMapping {
+  id: string;
+  name: string;
+  /** csv_column -> canonical field. */
+  mapping: Record<string, CanonicalField>;
+  created_at: string;
+}
+
+/** GET /websites/{id}/datasets list item. */
+export interface Dataset {
+  id: string;
+  website_id?: string;
+  name: string;
+  status: DatasetStatus;
+  /** Null when the backend does not know the source filename. */
+  source_filename: string | null;
+  row_count: number;
+  valid_rows: number;
+  invalid_rows: number;
+  created_at: string;
+}
+
+/** GET /datasets/{id} detail: quality summary + sample events. */
+export interface DatasetDetail extends Dataset {
+  quality_report?: ImportQuality | null;
+  /** First 20 events by timestamp, when the backend includes them. */
+  events_sample?: DatasetEvent[];
+}
+
+/** One canonical event row of a dataset. */
+export interface DatasetEvent {
+  event_id?: string | null;
+  case_id: string;
+  activity: string;
+  timestamp: string;
+  page_url?: string | null;
+  resource?: string | null;
+  /** Free-form per-event attributes, keyed by name. */
+  attributes?: Record<string, unknown> | null;
+}

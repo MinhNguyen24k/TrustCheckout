@@ -48,6 +48,15 @@ class Settings(BaseSettings):
     # must never be returned.
     smtp_configured: bool = False
 
+    # --- Phase 4: data management ------------------------------------
+    # Local object-storage root for uploaded CSVs. A relative path
+    # is resolved against the repository root (the parent of
+    # Backend/) by app/core/storage.py, so the default
+    # ``Infra/storage`` works no matter which directory the server
+    # is started from. In Docker Compose STORAGE_PATH is set to
+    # ``/data/storage`` (a named volume shared by backend + worker).
+    storage_path: str = "Infra/storage"
+
     @property
     def is_production(self) -> bool:
         return self.environment == "production"

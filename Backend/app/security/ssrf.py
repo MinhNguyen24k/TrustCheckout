@@ -227,7 +227,7 @@ def extract_meta_verification_token(html: str) -> str | None:
     parser = _MetaTagParser()
     try:
         parser.feed(html)
-    except Exception:
+    except Exception:  # noqa: BLE001 - malformed HTML must not break verification
         return None
     return parser.token
 

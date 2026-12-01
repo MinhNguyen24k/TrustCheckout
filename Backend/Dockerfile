@@ -9,6 +9,14 @@ RUN pip install --no-cache-dir -e .
 
 COPY app ./app
 
+# Alembic needs these at runtime: compose does NOT run migrations
+# automatically, so the operator runs `alembic upgrade head` inside
+# the backend container (see docs/phase4-local-dev.md). Added in
+# Phase 4 — before this, the image had no migrations folder and
+# `docker compose up` left the database without tables.
+COPY alembic.ini ./
+COPY migrations ./migrations
+
 EXPOSE 8000
 
 # Health endpoint is GET /health (see app/api/v1/health.py).

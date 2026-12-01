@@ -1,8 +1,9 @@
-"""Background workers package (Phase 1 skeleton).
+"""Background workers package (Phase 4).
 
-Long-running work (Playwright audit, CSV import, Process Mining,
-report generation) runs here, enqueued through Redis. The queue
-technology decision (Celery vs RQ/ARQ) is still open in Phase 0,
-Section M — do not add a worker framework here until that decision
-is made in Phase 1/2. No worker exists yet.
+Long-running work runs here, enqueued through Redis with RQ
+(decision recorded in docs/decisions/phase4-data-management.md):
+``app.workers.import_worker`` processes CSV imports. Start it with
+``python -m app.workers.import_worker`` (or ``rq worker imports``).
+When Redis is unreachable at enqueue time, the API runs the same
+worker function synchronously in-process via FastAPI BackgroundTasks.
 """
