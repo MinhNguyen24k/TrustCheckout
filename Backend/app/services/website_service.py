@@ -17,7 +17,7 @@ Rules from the contract:
 import secrets
 import uuid
 from collections.abc import Callable
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urlparse
 
 from sqlalchemy.orm import Session
@@ -53,7 +53,7 @@ MAX_VERIFICATION_ATTEMPTS = 5
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def _get_website_for_user(

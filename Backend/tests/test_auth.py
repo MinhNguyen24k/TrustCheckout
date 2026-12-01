@@ -9,7 +9,6 @@ but creating an organization is forbidden (403) until verified.
 """
 
 from tests.helpers import (
-    DEFAULT_PASSWORD,
     login,
     make_unverified_user,
     make_verified_user,

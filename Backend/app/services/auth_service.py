@@ -8,7 +8,7 @@ requires a verified email — enforced by ``require_verified_email``
 and called from the organization/website services.
 """
 
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 from sqlalchemy.orm import Session
 
@@ -34,7 +34,7 @@ settings = get_settings()
 
 
 def _utcnow() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def build_verification_url(token: str) -> str:
