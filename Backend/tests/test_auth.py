@@ -48,7 +48,7 @@ def test_login_wrong_password_and_unknown_email_return_401(client):
 
 
 def test_login_success_sets_cookies_and_me_works(client):
-    user_client, user = make_verified_user("carol@example.com")
+    user_client, _user = make_verified_user("carol@example.com")
     response = user_client.get("/api/v1/auth/me")
     assert response.status_code == 200
     assert response.json()["email"] == "carol@example.com"
