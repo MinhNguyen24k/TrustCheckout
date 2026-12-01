@@ -1,7 +1,6 @@
-"""Security package (Phase 1 skeleton).
+"""Security package (Phase 2).
 
-Authentication, RBAC, tenant isolation helpers, SSRF protection for
-the audit worker and webhook signature verification live here from
-Phase 2 onwards. No security code exists yet — the Phase 1 skeleton
-has no authenticated endpoints at all.
+Authentication (JWT + refresh sessions), password hashing (bcrypt),
+RBAC roles/permissions, and SSRF protection for website verification
+(and, from Phase 5, for the audit worker).
 """
