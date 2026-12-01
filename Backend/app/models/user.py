@@ -8,11 +8,15 @@ tables.
 
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, String, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, TimestampMixin
+
+if TYPE_CHECKING:  # only for the string-annotation relationships below
+    from app.models.organization import OrganizationMember
 
 
 class User(Base, TimestampMixin):

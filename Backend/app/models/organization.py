@@ -8,11 +8,16 @@ stays portable across PostgreSQL and the SQLite used by tests.
 
 import uuid
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, String, UniqueConstraint, Uuid, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base, TimestampMixin
+
+if TYPE_CHECKING:  # only for the string-annotation relationships below
+    from app.models.user import User
+    from app.models.website import Website
 
 
 class Organization(Base, TimestampMixin):
