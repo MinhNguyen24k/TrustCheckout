@@ -231,7 +231,7 @@ def check_verification(
             )
     except (SSRFError, FetchError) as exc:
         error = str(exc)
-    except Exception as exc:  # network errors from a custom fetcher
+    except Exception as exc:  # noqa: BLE001 - network errors from a custom fetcher
         error = f"Verification fetch failed: {exc}"
     if matched:
         records.record_attempt(record, success=True, verified_at=_utcnow())

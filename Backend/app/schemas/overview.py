@@ -1,13 +1,15 @@
-"""Overview schemas (Phase 3).
+"""Overview schemas (Phase 3, updated Phase 4).
 
 Business Overview reports ONLY data that really exists in the
-Phase 2 database: website/verification state, member counts and
-the append-only ActivityLog. There is deliberately NO field for
-audits, dark patterns, journeys, datasets, scores or trends —
-those modules do not exist yet (Phases 4-10). Instead, both
-overview responses carry ``not_available``: the stable list of
-future modules, so the frontend can show an honest "not yet
-available" section instead of inventing numbers.
+database: website/verification state, member counts and the
+append-only ActivityLog. There is deliberately NO field for audits,
+dark patterns, journeys, scores or trends — those modules do not
+exist yet (Phases 5-10). Datasets stopped being "not available" in
+Phase 4 (CSV import exists now) and were removed from
+``not_available``. Both overview responses still carry
+``not_available``: the stable list of future modules, so the
+frontend can show an honest "not yet available" section instead of
+inventing numbers.
 """
 
 from datetime import datetime
@@ -19,11 +21,11 @@ from app.schemas.website import WebsiteOut
 
 # Future modules, named by their stable keys. The frontend renders
 # these as "not yet available" — never as zero-valued metrics.
+# Phase 4 removed "datasets": datasets now exist (CSV import).
 NOT_AVAILABLE_MODULES: list[str] = [
     "audits",
     "dark_patterns",
     "journeys",
-    "datasets",
     "billing",
 ]
 

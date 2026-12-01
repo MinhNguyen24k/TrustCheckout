@@ -1,13 +1,9 @@
 """Shared schema helpers (Phase 2)."""
 
-from typing import Generic, TypeVar
-
 from pydantic import BaseModel
 
-T = TypeVar("T")
 
-
-class PageResponse(BaseModel, Generic[T]):
+class PageResponse[T](BaseModel):
     """List envelope fixed by the contract: {items, total, skip, limit}."""
 
     items: list[T]

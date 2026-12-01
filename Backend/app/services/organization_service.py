@@ -98,11 +98,10 @@ def _check_member_management(
     actor_role = Role(member.role)
     require_permission(actor_role, "members:manage")
     target_role = Role(target.role)
-    if target_role == Role.OWNER:
-        # Owners can never be changed/removed by this path except by
-        # another Owner, and even then the last-Owner guard applies.
-        if actor_role != Role.OWNER:
-            raise forbidden("Only an Owner can change or remove an Owner")
+    # Owners can never be changed/removed by this path except by
+    # another Owner, and even then the last-Owner guard applies.
+    if target_role == Role.OWNER and actor_role != Role.OWNER:
+        raise forbidden("Only an Owner can change or remove an Owner")
     if new_role == Role.OWNER and not has_permission(actor_role, "members:manage_owner"):
         raise forbidden("Only an Owner can assign the Owner role")
 
