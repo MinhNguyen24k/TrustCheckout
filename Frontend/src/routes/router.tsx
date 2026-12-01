@@ -10,6 +10,7 @@ import { LoginForm } from "../features/auth/LoginForm";
 import { RegisterForm } from "../features/auth/RegisterForm";
 import { VerifyEmail } from "../features/auth/VerifyEmail";
 import { DashboardPage } from "../features/dashboard/DashboardPage";
+import { OverviewPage } from "../features/overview/OverviewPage";
 import { OrganizationList } from "../features/organizations/OrganizationList";
 import { WebsiteList } from "../features/websites/WebsiteList";
 import { useAuthStore } from "../stores/auth";
@@ -88,6 +89,13 @@ const dashboardRoute = createRoute({
   beforeLoad: requireAuth,
 });
 
+const overviewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/overview",
+  component: OverviewPage,
+  beforeLoad: requireAuth,
+});
+
 const organizationsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/organizations",
@@ -107,6 +115,7 @@ const routeTree = rootRoute.addChildren([
   registerRoute,
   verifyEmailRoute,
   dashboardRoute,
+  overviewRoute,
   organizationsRoute,
   websitesRoute,
 ]);

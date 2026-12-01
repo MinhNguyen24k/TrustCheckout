@@ -1,12 +1,12 @@
-# TrustCheckout Frontend (Phase 2)
+# TrustCheckout Frontend (Phase 3)
 
 React 19 + TypeScript + Vite + Tailwind CSS 4 + TanStack Router +
 TanStack Query + Zustand + react-hook-form + Zod + i18next.
 
-Phase 2 implements **Identity & Website Management**: auth
-(register / login / logout / email verification), organisations
-with member roles, and websites with ownership verification.
-The dashboard shows only real data from the API — no demo KPIs.
+Phase 3 implements **Business Overview**: a website-scoped
+overview page (`/overview`) and organisation counts, built only
+from real API data — no demo KPIs. Phase 2 implemented Identity &
+Website Management (auth, organisations, websites, verification).
 
 ## Routes
 
@@ -16,6 +16,7 @@ The dashboard shows only real data from the API — no demo KPIs.
 | `/register` | Create account | Redirects to `/` when already signed in |
 | `/verify-email?token=…` | Email verification + resend | No |
 | `/` | Dashboard (my organisations, websites of the current org, verification counts) | Yes |
+| `/overview` | Business Overview (selected website: verification, pages collected, activity; org counts; "not yet available" for future modules) | Yes |
 | `/organizations` | Organisation list, create, members | Yes |
 | `/websites` | Website list (org-scoped, status filter), create, edit, archive/restore, verification | Yes |
 
@@ -31,7 +32,7 @@ Current organisation / website ids are persisted in localStorage
 - Choice persisted in localStorage (`trustcheckout-lang`), switching
   via `i18n.changeLanguage` with no page reload.
 - Translations: `src/locales/vi.json`, `src/locales/en.json`
-  (198 keys each, same key set). Init in `src/lib/i18n.ts`.
+  (233 keys each, same key set). Init in `src/lib/i18n.ts`.
 - Every user-facing string goes through `t()`.
 
 ## Theme — light / dark
@@ -64,6 +65,7 @@ Current organisation / website ids are persisted in localStorage
 | `src/features/organizations/` | OrganizationList, OrganizationCreateForm, OrganizationSwitcher, MembersList |
 | `src/features/websites/` | WebsiteList, WebsiteCreateForm, WebsiteEditForm, WebsiteActions (archive/restore), WebsiteVerificationPanel, WebsiteStatusBadge |
 | `src/features/dashboard/` | DashboardPage (real API data only) |
+| `src/features/overview/` | OverviewPage (Phase 3: website + org overview, honest empty / "not yet available" states) |
 | `src/locales/vi.json`, `src/locales/en.json` | Translations |
 
 ## Shadcn Admin migration — PENDING

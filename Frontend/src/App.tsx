@@ -70,6 +70,12 @@ export default function RootLayout() {
               {t("nav.dashboard")}
             </Link>
             <Link
+              to="/overview"
+              className="rounded-md px-3 py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            >
+              {t("nav.overview")}
+            </Link>
+            <Link
               to="/organizations"
               className="rounded-md px-3 py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
             >
