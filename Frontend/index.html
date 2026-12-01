@@ -1,9 +1,26 @@
 <!doctype html>
-<html lang="en">
+<html lang="vi">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TrustCheckout — Skeleton</title>
+    <title>TrustCheckout</title>
+    <script>
+      // Apply the stored theme (or the OS preference) BEFORE the app
+      // loads, so there is no flash of the wrong theme. Mirrors
+      // src/lib/theme.ts; keep the storage key in sync.
+      (function () {
+        try {
+          var stored = localStorage.getItem("trustcheckout-theme");
+          var dark =
+            stored === "dark" ||
+            (stored !== "light" &&
+              window.matchMedia("(prefers-color-scheme: dark)").matches);
+          if (dark) document.documentElement.classList.add("dark");
+        } catch (e) {
+          /* Storage unavailable: stay on the light theme. */
+        }
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

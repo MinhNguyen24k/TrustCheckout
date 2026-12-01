@@ -18,7 +18,7 @@ def test_root_returns_skeleton_metadata() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["service"] == "trustcheckout-backend"
-    assert body["phase"] == "1-skeleton"
+    assert body["phase"] == "2-identity-website"
 
 
 def test_health_endpoint() -> None:

@@ -1,20 +1,20 @@
-"""TrustCheckout Backend — FastAPI modular monolith (Phase 1 skeleton).
+"""TrustCheckout Backend — FastAPI modular monolith.
 
-Phase 1 scope: skeleton only. The only implemented behaviour is the
-health endpoints. There is no authentication, no business logic, no
-database access and no background jobs yet. Those arrive in later
-phases, one vertical slice at a time, behind the acceptance criteria
-in the Phase 0 document.
-
-Layered structure (API -> Service -> Domain/Engines -> Repository ->
-Database) is prepared here as empty packages with docstrings so that
-later phases add code in the right place instead of in route handlers.
+Phase 2 scope: identity & website management on top of the Phase 1
+skeleton — JWT + HttpOnly-cookie auth, organizations with RBAC and
+tenant isolation, website CRUD and ownership verification. Layered
+structure: API -> Service -> Repository -> Database; route handlers
+are thin and contain no business logic.
 """
 
 from fastapi import FastAPI
 
+from app.api.v1 import auth as auth_router
+from app.api.v1 import organizations as organizations_router
+from app.api.v1 import websites as websites_router
 from app.api.v1.health import router as health_router
 from app.core.config import get_settings
+from app.core.exceptions import AppError, app_error_handler
 
 settings = get_settings()
 
@@ -22,24 +22,29 @@ app = FastAPI(
     title="TrustCheckout API",
     description=(
         "E-Commerce Trust & Checkout Intelligence Platform — "
-        "Phase 1 skeleton. Health endpoints only."
+        "Phase 2: identity & website management."
     ),
-    version="0.1.0",
+    version="0.2.0",
     docs_url="/docs",
     redoc_url="/redoc",
 )
 
+app.add_exception_handler(AppError, app_error_handler)
+
 app.include_router(health_router)
+app.include_router(auth_router.router, prefix=settings.api_v1_prefix)
+app.include_router(organizations_router.router, prefix=settings.api_v1_prefix)
+app.include_router(websites_router.router, prefix=settings.api_v1_prefix)
 
 
-@app.get("/", tags=["meta"], summary="Service metadata (skeleton)")
+@app.get("/", tags=["meta"], summary="Service metadata")
 def read_root() -> dict:
     """Return service identity. Not a business endpoint."""
     return {
         "service": "trustcheckout-backend",
-        "version": "0.1.0",
-        "phase": "1-skeleton",
-        "status": "skeleton",
+        "version": "0.2.0",
+        "phase": "2-identity-website",
+        "status": "phase-2",
         "docs": "/docs",
         "health": "/api/v1/health",
         "environment": settings.environment,

@@ -1,28 +1,45 @@
-# TrustCheckout Backend (Phase 1 skeleton)
+# TrustCheckout Backend (Phase 2 — identity & website management)
 
-FastAPI modular monolith. **Skeleton only** — the only implemented
-behaviour is the health endpoints. There is no authentication, no
-business logic, no database access and no background jobs yet.
+FastAPI modular monolith. Phase 2 implements authentication (JWT +
+HttpOnly cookies), organizations with RBAC and tenant isolation,
+website CRUD and ownership verification, on top of the Phase 1
+skeleton (health endpoints, Docker Compose, PostgreSQL + Redis).
 
-## What exists in Phase 1
+## What exists in Phase 2
 
 | Path | Purpose |
 | --- | --- |
-| `app/main.py` | FastAPI app factory; mounts the health router; `GET /` metadata |
+| `app/main.py` | FastAPI app; mounts health, auth, organization and website routers; `GET /` metadata |
 | `app/api/v1/health.py` | `GET /health` and `GET /api/v1/health` |
-| `app/core/config.py` | Settings from environment variables (`pydantic-settings`) |
-| `app/models/`, `app/schemas/`, `app/repositories/`, `app/services/` | Layered-structure packages, empty except docstrings |
-| `app/engines/`, `app/analytics/`, `app/process_mining/`, `app/workers/`, `app/integrations/`, `app/security/` | Reserved for Phases 5–12; empty except docstrings |
-| `tests/test_health.py` | The only backend tests in Phase 1 |
-| `migrations/` | Placeholder — first Alembic migration lands in Phase 2 with the first models |
+| `app/api/v1/auth.py` | Register / login / refresh / logout / me / verify-email / resend-verification |
+| `app/api/v1/organizations.py` | Organization CRUD + member list / role update / removal |
+| `app/api/v1/websites.py` | Website CRUD, archive/restore, verification start/check/get |
+| `app/api/v1/deps.py` | `get_db`, `get_current_user` (cookie or Bearer), org membership/role deps, auth cookies |
+| `app/core/config.py` | Settings incl. `JWT_SECRET` (dev-only default), token expiries, `FRONTEND_URL` |
+| `app/core/database.py` | SQLAlchemy 2 engine/session, `get_db`, `Base`, `TimestampMixin` |
+| `app/core/exceptions.py` | `AppError` + the contract error format `{"error": {"code", "message"}}` |
+| `app/models/` | `User`, `EmailVerificationToken`, `Session`, `Organization`, `OrganizationMember`, `ActivityLog`, `Website`, `WebsiteVerification`, `WebsitePage` |
+| `app/security/` | bcrypt passwords, JWT/opaque tokens, roles/permissions, SSRF guard |
+| `app/schemas/`, `app/repositories/`, `app/services/` | Layered structure, now populated (API -> Service -> Repository -> DB) |
+| `app/engines/`, `app/analytics/`, `app/process_mining/`, `app/workers/`, `app/integrations/` | Reserved for Phases 4–12; still empty except docstrings |
+| `tests/` | `test_health.py` + Phase 2 `test_auth.py`, `test_tenant_isolation.py`, `test_rbac.py`, `test_websites.py` (SQLite in-memory) |
+| `migrations/` | Real Alembic env + `versions/0001_phase2_identity_websites.py` (run `alembic upgrade head`) |
+| `alembic.ini` | Alembic config (URL comes from `DATABASE_URL` via `migrations/env.py`) |
+
+See `API_CONTRACT_PHASE2.md` (repo root of this working copy) for
+the authoritative endpoints, and `docs/decisions/phase2-auth.md`
+for the auth decisions (HS256 + cookies, bcrypt, dev-only
+verification links, meta-tag verification, last-Owner guard,
+global domain-duplicate rule).
 
 ## What does NOT exist yet (do not assume it does)
 
-Authentication / RBAC / tenant isolation (Phase 2), website / audit /
-finding models (Phases 2, 5, 6), CSV import (Phase 4), Process Mining
-(Phase 8), risk / recommendation engines (Phases 9–10), billing and
-payment (Billing Phases A–C, VNPay Sandbox in Phase B only), chatbot
-(Chatbot Phases D–E), MCP tools (Phase 12).
+Website audits / Playwright (Phase 5), Dark Pattern detection
+(Phase 6), CSV import (Phase 4), Process Mining (Phase 8), risk /
+recommendation engines (Phases 9–10), billing and payment (Billing
+Phases A–C, VNPay Sandbox in Phase B only), chatbot (Chatbot
+Phases D–E), MCP tools (Phase 12), rate limiting, SMTP email
+sending, and an add/invite-member endpoint.
 
 ## Run locally (without Docker)
 
@@ -31,6 +48,7 @@ cd Backend
 cp .env.example .env
 python -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
+alembic upgrade head
 uvicorn app.main:app --reload --port 8000
 ```
 

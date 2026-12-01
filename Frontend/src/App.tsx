@@ -1,61 +1,109 @@
-import { useEffect, useState } from "react";
+import { Link, Outlet, useRouterState } from "@tanstack/react-router";
+import { useQuery } from "@tanstack/react-query";
+import { useTranslation } from "react-i18next";
 import { getHealth } from "./lib/api";
-
-type HealthState = "loading" | "ok" | "unreachable";
-
-const API_URL = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+import { useAuthStore } from "./stores/auth";
+import { LanguageSwitcher } from "./components/LanguageSwitcher";
+import { ThemeToggle } from "./components/ThemeToggle";
+import { LogoutButton } from "./features/auth/LogoutButton";
+import { OrganizationSwitcher } from "./features/organizations/OrganizationSwitcher";
 
 /**
- * Phase 1 skeleton home page.
+ * Root layout (Phase 2) — replaces the Phase 1 skeleton home page.
  *
- * It shows only two facts, both labelled: that this is a skeleton,
- * and whether the Backend health endpoint answers. It is NOT a
- * dashboard, and it displays no business data, KPIs or demo metrics.
+ * Header: brand, nav (Dashboard / Organizations / Websites),
+ * organisation switcher, language switcher (vi/en), theme toggle
+ * (light/dark), signed-in email, log out. Auth pages (/login,
+ * /register, /verify-email) render without the header.
+ *
+ * Footer: an honest Phase 2 note (Shadcn Admin migration still
+ * pending) and the real Backend health status.
  */
-export default function App() {
-  const [health, setHealth] = useState<HealthState>("loading");
 
-  useEffect(() => {
-    let cancelled = false;
-    getHealth()
-      .then((data) => {
-        if (!cancelled) setHealth(data.status === "ok" ? "ok" : "unreachable");
-      })
-      .catch(() => {
-        if (!cancelled) setHealth("unreachable");
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
+const AUTH_PATHS = ["/login", "/register", "/verify-email"];
+
+export default function RootLayout() {
+  const { t } = useTranslation();
+  const pathname = useRouterState({
+    select: (state) => state.location.pathname,
+  });
+  const user = useAuthStore((s) => s.user);
+  const healthQuery = useQuery({
+    queryKey: ["health"],
+    queryFn: getHealth,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  if (AUTH_PATHS.includes(pathname)) {
+    return (
+      <main className="min-h-screen bg-background text-foreground">
+        <Outlet />
+      </main>
+    );
+  }
+
+  const backendStatus = healthQuery.isError
+    ? t("layout.backendUnreachable")
+    : healthQuery.data
+      ? healthQuery.data.status === "ok"
+        ? t("layout.backendOk")
+        : healthQuery.data.status
+      : t("layout.backendChecking");
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-zinc-50 text-zinc-900">
-      <div className="max-w-xl rounded-xl border bg-white p-8 shadow-sm">
-        <p className="text-xs font-semibold uppercase tracking-widest text-zinc-500">
-          Skeleton — Phase 1
-        </p>
-        <h1 className="mt-2 text-3xl font-bold">TrustCheckout</h1>
-        <p className="mt-2 text-zinc-600">
-          E-Commerce Trust &amp; Checkout Intelligence Platform.
-          This is the Phase 1 skeleton only: no business pages, no
-          authentication, and no business data exist yet.
-        </p>
-        <p className="mt-4 rounded-md bg-zinc-100 px-3 py-2 text-sm">
-          Backend health ({API_URL}/api/v1/health):{" "}
-          <strong>
-            {health === "loading"
-              ? "checking…"
-              : health === "ok"
-                ? "ok"
-                : "unreachable — is the backend running?"}
-          </strong>
-        </p>
-        <p className="mt-4 text-sm text-zinc-500">
-          Next: Shadcn Admin migration (pending Alan providing the
-          template), then Phase 2 — identity and website management.
-        </p>
-      </div>
-    </main>
+    <div className="min-h-screen bg-background text-foreground">
+      <header className="border-b border-border bg-card">
+        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3">
+          <Link to="/" className="text-lg font-bold tracking-tight">
+            TrustCheckout
+          </Link>
+          <nav
+            className="flex items-center gap-1 text-sm"
+            aria-label="TrustCheckout"
+          >
+            <Link
+              to="/"
+              activeOptions={{ exact: true }}
+              className="rounded-md px-3 py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            >
+              {t("nav.dashboard")}
+            </Link>
+            <Link
+              to="/organizations"
+              className="rounded-md px-3 py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            >
+              {t("nav.organizations")}
+            </Link>
+            <Link
+              to="/websites"
+              className="rounded-md px-3 py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
+            >
+              {t("nav.websites")}
+            </Link>
+          </nav>
+          <div className="ml-auto flex flex-wrap items-center gap-2">
+            <OrganizationSwitcher />
+            <LanguageSwitcher />
+            <ThemeToggle />
+            {user ? (
+              <span className="hidden max-w-55 truncate text-sm text-muted-foreground sm:inline">
+                {user.email}
+              </span>
+            ) : null}
+            <LogoutButton />
+          </div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-6xl px-4 py-6">
+        <Outlet />
+      </main>
+      <footer className="mx-auto max-w-6xl px-4 pb-6 text-xs text-muted-foreground">
+        {t("layout.footerNote")}{" "}
+        <span aria-live="polite">
+          {t("layout.backendStatus", { status: backendStatus })}
+        </span>
+      </footer>
+    </div>
   );
 }
