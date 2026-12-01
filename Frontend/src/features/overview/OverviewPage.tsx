@@ -25,9 +25,12 @@ import { WebsiteStatusBadge } from "../websites/WebsiteStatusBadge";
  * Shows ONLY real data from the overview API: the selected
  * website's verification state and collected-page count, the
  * organisation's website/member counts, and recent ActivityLog
- * rows. Future modules (audits, dark patterns, journeys,
- * datasets, billing) are listed as "not yet available" — the API
- * returns them under `not_available`, never as invented numbers.
+ * rows. Future modules (audits, dark patterns, journeys, billing)
+ * are listed as "not yet available" — the API returns them under
+ * `not_available`, never as invented numbers. Datasets stopped
+ * being "not available" in Phase 4: they have their own Data
+ * Management page, so the overview filters that entry out even if
+ * an older backend still returns it, and links to the data page.
  * When there is no data, the page says so.
  */
 
@@ -80,11 +83,19 @@ function ActivityList({
   );
 }
 
-const NOT_AVAILABLE_KEYS: Record<NotAvailableModule, string> = {
+/**
+ * "Not yet available" modules. Phase 4 removed `datasets` from
+ * this map: datasets are available on the Data Management page.
+ * The rendered list also filters the value out defensively, in
+ * case an older backend still returns it in `not_available`.
+ */
+const NOT_AVAILABLE_KEYS: Record<
+  Exclude<NotAvailableModule, "datasets">,
+  string
+> = {
   audits: "overview.notAvailable.audits",
   dark_patterns: "overview.notAvailable.dark_patterns",
   journeys: "overview.notAvailable.journeys",
-  datasets: "overview.notAvailable.datasets",
   billing: "overview.notAvailable.billing",
 };
 
@@ -353,6 +364,21 @@ export function OverviewPage() {
                   emptyKey="overview.activityEmpty"
                 />
               </div>
+
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() =>
+                    navigate({
+                      to: "/websites/$websiteId/data",
+                      params: { websiteId: websiteOverview.website.id },
+                    })
+                  }
+                >
+                  {t("overview.goToData")}
+                </Button>
+              </div>
             </>
           ) : null}
         </CardContent>
@@ -373,9 +399,14 @@ export function OverviewPage() {
                 websiteOverview?.not_available ??
                 orgOverview?.not_available ??
                 []
-              ).map((module) => (
-                <li key={module}>• {t(NOT_AVAILABLE_KEYS[module])}</li>
-              ))}
+              )
+                .filter(
+                  (module): module is Exclude<NotAvailableModule, "datasets"> =>
+                    module !== "datasets",
+                )
+                .map((module) => (
+                  <li key={module}>• {t(NOT_AVAILABLE_KEYS[module])}</li>
+                ))}
             </ul>
           </CardContent>
         </Card>
