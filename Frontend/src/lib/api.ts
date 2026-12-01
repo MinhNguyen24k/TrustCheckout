@@ -5,12 +5,20 @@ import axios, {
 } from "axios";
 import i18n from "./i18n";
 import type {
+  CanonicalField,
+  Dataset,
+  DatasetDetail,
+  DatasetEvent,
+  FieldMapping,
+  ImportJob,
+  MappingResponse,
   Member,
   Organization,
   OrganizationOverview,
   PaginatedResponse,
   Role,
   User,
+  ValidationError,
   VerificationCheck,
   VerificationRecord,
   VerificationStart,
@@ -505,8 +513,10 @@ export async function getVerification(
 /*                                                                     */
 /* Both endpoints return ONLY real data: website/verification state,  */
 /* member counts and ActivityLog rows. Future modules (audits, dark   */
-/* patterns, journeys, datasets, billing) come back as                */
-/* `not_available` — never as invented numbers.                        */
+/* patterns, journeys, billing) come back as `not_available` — never */
+/* as invented numbers. Datasets stopped being "not available" in    */
+/* Phase 4 (see the Data Management API below); an older backend may */
+/* still list them, and the overview page filters that entry out.    */
 /* ------------------------------------------------------------------ */
 
 /** GET /api/v1/websites/{website_id}/overview -> website overview */
@@ -525,6 +535,198 @@ export async function getOrganizationOverview(
 ): Promise<OrganizationOverview> {
   const response = await api.get<OrganizationOverview>(
     `/api/v1/organizations/${orgId}/overview`,
+  );
+  return response.data;
+}
+
+/* ------------------------------------------------------------------ */
+/* Data Management (Phase 4)                                           */
+/*                                                                     */
+/* CSV import jobs, field mappings and datasets. The upload is the    */
+/* only multipart call in the app: it overrides the instance's       */
+/* JSON Content-Type with multipart/form-data for that request only. */
+/* ------------------------------------------------------------------ */
+
+/**
+ * POST /api/v1/websites/{website_id}/imports (multipart, field `file`)
+ * -> 201. The backend detects the header row and returns the column
+ * names in `columns`.
+ */
+export async function uploadImport(
+  websiteId: string,
+  file: File,
+): Promise<ImportJob> {
+  const formData = new FormData();
+  formData.append("file", file);
+  const response = await api.post<ImportJob>(
+    `/api/v1/websites/${websiteId}/imports`,
+    formData,
+    { headers: { "Content-Type": "multipart/form-data" } },
+  );
+  return response.data;
+}
+
+/** GET /api/v1/websites/{website_id}/imports -> import jobs, newest first */
+export async function listImports(
+  websiteId: string,
+  params: ListParams = {},
+): Promise<PaginatedResponse<ImportJob>> {
+  const response = await api.get<PaginatedResponse<ImportJob>>(
+    `/api/v1/websites/${websiteId}/imports`,
+    { params: paginationParams(params) },
+  );
+  return response.data;
+}
+
+/** GET /api/v1/imports/{job_id} -> job detail incl. quality report */
+export async function getImportJob(jobId: string): Promise<ImportJob> {
+  const response = await api.get<ImportJob>(`/api/v1/imports/${jobId}`);
+  return response.data;
+}
+
+export interface SubmitMappingRequest {
+  /** csv_column -> canonical field. */
+  mapping: Record<string, CanonicalField>;
+  /** Reuse a saved mapping instead of / in addition to `mapping`. */
+  saved_mapping_id?: string;
+  /** Save this mapping under a name for reuse. */
+  save_as_name?: string;
+}
+
+/**
+ * POST /api/v1/imports/{job_id}/mapping -> {job, quality_report}.
+ * Required canonical fields (case_id, activity, timestamp) must
+ * each be mapped; the backend validates and returns 422 otherwise.
+ * On success the job is status `validated` and the dry-run quality
+ * report is attached to it (also refetched via GET job).
+ */
+export async function submitMapping(
+  jobId: string,
+  payload: SubmitMappingRequest,
+): Promise<MappingResponse> {
+  const response = await api.post<MappingResponse>(
+    `/api/v1/imports/${jobId}/mapping`,
+    payload,
+  );
+  return response.data;
+}
+
+/** GET /api/v1/imports/{job_id}/validation-errors?skip&limit */
+export async function listValidationErrors(
+  jobId: string,
+  params: ListParams = {},
+): Promise<PaginatedResponse<ValidationError>> {
+  const response = await api.get<PaginatedResponse<ValidationError>>(
+    `/api/v1/imports/${jobId}/validation-errors`,
+    { params: paginationParams(params) },
+  );
+  return response.data;
+}
+
+/** POST /api/v1/imports/{job_id}/confirm -> job (status running) */
+export async function confirmImport(jobId: string): Promise<ImportJob> {
+  const response = await api.post<ImportJob>(`/api/v1/imports/${jobId}/confirm`);
+  return response.data;
+}
+
+/** POST /api/v1/imports/{job_id}/rerun -> job (re-runs a failed job) */
+export async function rerunImport(jobId: string): Promise<ImportJob> {
+  const response = await api.post<ImportJob>(`/api/v1/imports/${jobId}/rerun`);
+  return response.data;
+}
+
+/** GET /api/v1/websites/{website_id}/field-mappings -> saved mappings */
+export async function listFieldMappings(
+  websiteId: string,
+): Promise<FieldMapping[]> {
+  const response = await api.get<
+    FieldMapping[] | PaginatedResponse<FieldMapping>
+  >(`/api/v1/websites/${websiteId}/field-mappings`);
+  const data = response.data;
+  return Array.isArray(data) ? data : data.items;
+}
+
+export interface SaveFieldMappingRequest {
+  name: string;
+  mapping: Record<string, CanonicalField>;
+}
+
+/** POST /api/v1/websites/{website_id}/field-mappings {name, mapping} */
+export async function saveFieldMapping(
+  websiteId: string,
+  payload: SaveFieldMappingRequest,
+): Promise<FieldMapping> {
+  const response = await api.post<FieldMapping>(
+    `/api/v1/websites/${websiteId}/field-mappings`,
+    payload,
+  );
+  return response.data;
+}
+
+export interface ListDatasetsParams extends ListParams {
+  /** Archived datasets are excluded by the backend by default;
+   * the management page wants to see (and restore) them. */
+  includeArchived?: boolean;
+}
+
+/**
+ * GET /api/v1/websites/{website_id}/datasets -> datasets.
+ * `include_archived=true` by default so archived datasets stay
+ * visible in the management list with their archived badge.
+ */
+export async function listDatasets(
+  websiteId: string,
+  params: ListDatasetsParams = {},
+): Promise<PaginatedResponse<Dataset>> {
+  const response = await api.get<PaginatedResponse<Dataset>>(
+    `/api/v1/websites/${websiteId}/datasets`,
+    {
+      params: {
+        ...paginationParams(params),
+        include_archived: params.includeArchived ?? true,
+      },
+    },
+  );
+  return response.data;
+}
+
+/** GET /api/v1/datasets/{dataset_id} -> detail incl. quality + samples */
+export async function getDataset(datasetId: string): Promise<DatasetDetail> {
+  const response = await api.get<DatasetDetail>(`/api/v1/datasets/${datasetId}`);
+  return response.data;
+}
+
+/** POST /api/v1/datasets/{dataset_id}/archive -> dataset (archived) */
+export async function archiveDataset(datasetId: string): Promise<Dataset> {
+  const response = await api.post<Dataset>(`/api/v1/datasets/${datasetId}/archive`);
+  return response.data;
+}
+
+/** POST /api/v1/datasets/{dataset_id}/restore -> dataset */
+export async function restoreDataset(datasetId: string): Promise<Dataset> {
+  const response = await api.post<Dataset>(`/api/v1/datasets/${datasetId}/restore`);
+  return response.data;
+}
+
+export interface ListDatasetEventsParams extends ListParams {
+  case_id?: string;
+  activity?: string;
+}
+
+/** GET /api/v1/datasets/{dataset_id}/events?skip&limit&case_id&activity */
+export async function listDatasetEvents(
+  datasetId: string,
+  params: ListDatasetEventsParams = {},
+): Promise<PaginatedResponse<DatasetEvent>> {
+  const response = await api.get<PaginatedResponse<DatasetEvent>>(
+    `/api/v1/datasets/${datasetId}/events`,
+    {
+      params: {
+        ...paginationParams(params),
+        ...(params.case_id ? { case_id: params.case_id } : {}),
+        ...(params.activity ? { activity: params.activity } : {}),
+      },
+    },
   );
   return response.data;
 }
