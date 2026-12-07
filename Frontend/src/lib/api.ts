@@ -190,6 +190,8 @@ export const authApi = {
     ),
   verifyEmail: (token: string) =>
     req<{ user: User }>(() => api.post('/auth/verify-email', { token })),
+  resendVerification: (email: string) =>
+    req<{ detail: string }>(() => api.post('/auth/resend-verification', { email })),
   login: (body: { email: string; password: string }) =>
     req<{ user: User }>(() => api.post('/auth/login', body)),
   loginGoogle: (idToken: string) =>

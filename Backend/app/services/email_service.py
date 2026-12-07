@@ -1,4 +1,15 @@
-"""Email service — real SMTP outgoing mail (stdlib ``smtplib``).
+"""Email service — Brevo / Mailjet HTTP APIs (preferred) or real SMTP mail.
+
+Three transports, one contract. Brevo's transactional API
+(``POST https://api.brevo.com/v3/smtp/email``) and Mailjet's Send
+API v3.1 (``POST https://api.mailjet.com/v3.1/send``) both run
+over HTTPS (port 443), so they work on hosts that block outbound
+SMTP — Render's free tier blocks ports 25/465/587 and Gmail SMTP
+fails there with ``[Errno 101] Network is unreachable``. Brevo is
+tried first when ``Settings.brevo_api_key`` is set, then Mailjet
+when its key pair is set; SMTP (stdlib ``smtplib``) stays as the
+local-dev fallback. Templates are plain text, so only Brevo's
+``textContent`` / Mailjet's ``TextPart`` body is sent.
 
 Templates live as plain-text files under
 ``Backend/app/templates/email/<template>.<lang>.txt``; the first
@@ -31,6 +42,7 @@ from email.message import EmailMessage
 from email.utils import formataddr
 from pathlib import Path
 
+import httpx
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,6 +58,15 @@ from app.models.website import Website
 logger = logging.getLogger(__name__)
 
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "templates" / "email"
+
+# Brevo transactional-email API (developers.brevo.com/docs/
+# send-a-transactional-email). API key goes in the ``api-key``
+# header; the sender must be registered + verified in Brevo.
+BREVO_API_URL = "https://api.brevo.com/v3/smtp/email"
+# Mailjet Send API v3.1 (dev.mailjet.com/docs/email-api/send-api-
+# v31/send-basic-email). Basic auth with API key + secret key;
+# the sender must be a validated Mailjet sender address.
+MAILJET_API_URL = "https://api.mailjet.com/v3.1/send"
 
 # Template names — one <name>.<lang>.txt file per language.
 TEMPLATE_VERIFY = "verify"
@@ -107,6 +128,75 @@ def render_template(template: str, language: str, context: dict) -> tuple[str, s
         raise ValueError(f"Email template {template} is missing context key {exc}") from exc
 
 
+def _sender_email(settings: Settings) -> str:
+    """Sender address for any transport: the first configured
+    sender field wins. In practice all three hold the same Gmail
+    (validated separately in each provider)."""
+    return settings.brevo_sender_email or settings.mailjet_sender_email or settings.smtp_from
+
+
+def _send_via_brevo(settings: Settings, to: str, subject: str, body: str) -> None:
+    """Blocking Brevo HTTP API send (HTTPS 443 — works where
+    outbound SMTP is blocked). Raises on failure — callers
+    convert that into a failed ``email_log`` row. Only
+    ``textContent`` is sent: templates are plain text. The API
+    key is used only here, in memory, for this one call. It is
+    never logged or stored."""
+    response = httpx.post(
+        BREVO_API_URL,
+        headers={
+            "accept": "application/json",
+            "api-key": settings.brevo_api_key,
+            "content-type": "application/json",
+        },
+        json={
+            "sender": {"name": "TrustCheckout", "email": _sender_email(settings)},
+            "to": [{"email": to}],
+            "subject": subject,
+            "textContent": body,
+        },
+        timeout=settings.smtp_timeout_seconds,
+    )
+    response.raise_for_status()
+
+
+def _send_via_mailjet(settings: Settings, to: str, subject: str, body: str) -> None:
+    """Blocking Mailjet Send API v3.1 send (HTTPS 443 — works
+    where outbound SMTP is blocked). Auth is Basic with the API
+    key as username and the secret key as password. Raises on
+    failure — callers convert that into a failed ``email_log``
+    row. Only ``TextPart`` is sent: templates are plain text.
+    The API answers HTTP 200 even when a message fails, so the
+    per-message ``Status`` must be checked too: ``"error"``
+    carries an ``Errors`` list with ``ErrorMessage``."""
+    response = httpx.post(
+        MAILJET_API_URL,
+        auth=(settings.mailjet_api_key, settings.mailjet_secret_key),
+        json={
+            "Messages": [
+                {
+                    "From": {"Email": _sender_email(settings), "Name": "TrustCheckout"},
+                    "To": [{"Email": to}],
+                    "Subject": subject,
+                    "TextPart": body,
+                }
+            ]
+        },
+        timeout=settings.smtp_timeout_seconds,
+    )
+    response.raise_for_status()
+    try:
+        messages = response.json().get("Messages", [])
+    except ValueError:
+        raise RuntimeError("Mailjet answered 200 without a Messages list") from None
+    if not messages or messages[0].get("Status") != "success":
+        errors = (messages[0].get("Errors") if messages else None) or []
+        detail = "; ".join(
+            str(err.get("ErrorMessage", err)) for err in errors if isinstance(err, dict)
+        )
+        raise RuntimeError(f"Mailjet rejected the message: {detail or 'unknown error'}")
+
+
 def _send_via_smtp(settings: Settings, to: str, subject: str, body: str) -> None:
     """Blocking SMTP send. Port 465 uses implicit TLS; anything else
     uses STARTTLS when ``smtp_use_tls`` is set. Raises on failure —
@@ -154,11 +244,13 @@ async def send_email(
 ) -> bool:
     """Send one templated email. Returns True when sent.
 
-    Never raises: an SMTP failure is recorded as a failed
+    Never raises: a delivery failure is recorded as a failed
     ``email_log`` row and logged. Does nothing (returns False, no
     log row) when email is not configured. Must be called after the
     caller's own transaction committed — the log row is committed
-    here.
+    here. Transport priority: Brevo (when ``brevo_api_key`` is
+    set), then Mailjet (when its key pair is set), then SMTP —
+    SMTP is only the local-dev fallback.
     """
     if not settings.email_configured():
         return False
@@ -169,8 +261,13 @@ async def send_email(
         return False
     error: str | None = None
     try:
-        await asyncio.to_thread(_send_via_smtp, settings, to, subject, body)
-    except Exception as exc:  # noqa: BLE001 — any SMTP failure must not break the caller
+        if settings.brevo_api_key:
+            await asyncio.to_thread(_send_via_brevo, settings, to, subject, body)
+        elif settings.mailjet_api_key and settings.mailjet_secret_key:
+            await asyncio.to_thread(_send_via_mailjet, settings, to, subject, body)
+        else:
+            await asyncio.to_thread(_send_via_smtp, settings, to, subject, body)
+    except Exception as exc:  # noqa: BLE001 — any delivery failure must not break the caller
         error = str(exc)[:1000]
         logger.warning("Failed to send %s email to %s: %s", template, to, error)
     db.add(

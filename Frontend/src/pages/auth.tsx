@@ -206,6 +206,8 @@ export function RegisterPage() {
   const [error, setError] = useState('')
   const [done, setDone] = useState<{ devUrl?: string | null } | null>(null)
   const [busy, setBusy] = useState(false)
+  const [resending, setResending] = useState(false)
+  const [resent, setResent] = useState(false)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -218,6 +220,20 @@ export function RegisterPage() {
       setError(err instanceof ApiError ? err.message : String(err))
     } finally {
       setBusy(false)
+    }
+  }
+
+  const resend = async () => {
+    setResending(true)
+    try {
+      await authApi.resendVerification(email)
+      setResent(true)
+    } catch {
+      // The endpoint answers 200 for unknown addresses too, so a
+      // failure here is a real transport error — stay silent and
+      // let the user try again; the button stays enabled.
+    } finally {
+      setResending(false)
     }
   }
 
@@ -234,8 +250,23 @@ export function RegisterPage() {
           </p>
         ) : (
           // No dev link means the server sent a real verification
-          // email (SMTP configured): tell the user to check the inbox.
-          <p className="mt-4 text-sm text-muted-foreground">{t.verifyEmailSent}</p>
+          // email (mailer configured): tell the user to check the
+          // inbox, with a resend for mail that never arrives.
+          <>
+            <p className="mt-4 text-sm text-muted-foreground">{t.verifyEmailSent}</p>
+            {resent ? (
+              <p className="mt-3 text-sm text-muted-foreground">{t.resendVerificationSent}</p>
+            ) : (
+              <Button
+                variant="outline"
+                className="mt-4 w-full"
+                onClick={() => void resend()}
+                disabled={resending}
+              >
+                {t.resendVerification}
+              </Button>
+            )}
+          </>
         )}
         <Button className="mt-4 w-full" onClick={() => navigate('/login')}>
           {t.signIn}

@@ -24,6 +24,7 @@ from app.schemas.auth import (
     LoginRequest,
     RegisterRequest,
     RegisterResponse,
+    ResendVerificationRequest,
     UserResponse,
     VerifyEmailRequest,
 )
@@ -72,9 +73,10 @@ async def register(
     user, token = await auth_service.register(
         db, settings, payload.name, payload.email, payload.password
     )
-    # Real email is the path when SMTP is configured. The dev hook
-    # below is a dev-only fallback and is never exposed alongside a
-    # configured mailer: the token is a credential until used.
+    # Real email is the path when a mailer is configured (Brevo or
+    # SMTP). The dev hook below is a dev-only fallback and is never
+    # exposed alongside a configured mailer: the token is a
+    # credential until used.
     if settings.email_configured():
         # Best effort — a mail failure must not break registration
         # (email_service never raises; it logs the failure).
@@ -105,6 +107,29 @@ async def verify_email(
         # Confirmation mail; best effort, never breaks verification.
         await email_service.send_verification_confirmed_email(db, settings, user)
     return AuthResponse(user=_to_user_response(user))
+
+
+@router.post("/resend-verification")
+async def resend_verification(
+    payload: ResendVerificationRequest,
+    settings: Annotated[Settings, Depends(get_settings)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Send a fresh verification email to an unverified account.
+
+    Always answers 200 with the same message, whether or not an
+    unverified account exists for the address — the endpoint must
+    not reveal whether an address is registered. Best effort: a
+    mail failure must not break the response (email_service never
+    raises; it logs the failure)."""
+    result = await auth_service.resend_verification(db, settings, payload.email)
+    if result is not None and settings.email_configured():
+        user, token = result
+        await email_service.send_verification_email(db, settings, user, token)
+    return {
+        "detail": "If an unverified account exists for this email, "
+        "a new verification email has been sent."
+    }
 
 
 @router.post("/login", response_model=AuthResponse)

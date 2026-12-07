@@ -123,6 +123,36 @@ async def verify_email(db: AsyncSession, token: str) -> User:
     return user
 
 
+async def resend_verification(
+    db: AsyncSession, settings: Settings, email: str
+) -> tuple[User, str] | None:
+    """Issue a fresh verification token for an unverified account.
+
+    Returns ``(user, token)``, or None when there is nothing to
+    send (no such account, or already verified) — the caller
+    answers the same generic 200 either way, so the endpoint
+    never reveals whether an address is registered. Old unused
+    tokens are left alone; they expire on their own after 24 hours.
+    """
+    email = normalize_email(email)
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
+    if user is None or user.email_verified_at is not None:
+        return None
+    token = generate_token()
+    db.add(
+        EmailVerification(
+            user_id=user.id,
+            token_hash=hash_token(token),
+            expires_at=datetime.now(UTC) + VERIFICATION_TTL,
+        )
+    )
+    await db.commit()
+    if settings.env == "dev" and settings.dev_expose_verification_token:
+        logger.info("DEV verification URL for %s: /api/v1/auth/verify-email token=%s", email, token)
+    return user, token
+
+
 async def login(
     db: AsyncSession,
     settings: Settings,

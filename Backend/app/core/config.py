@@ -92,13 +92,35 @@ class Settings(BaseSettings):
     # in prod: the token is a credential until the email is verified.
     dev_expose_verification_token: bool = False
 
-    # Email (SMTP) — real outgoing mail. Blank host (or
+    # Email — three transports, one contract (see email_service).
+    # Brevo HTTP API: Render free blocks outbound SMTP ports
+    # 25/465/587, so Gmail SMTP can never work there. Brevo's
+    # transactional API runs over HTTPS (port 443) and is not
+    # blocked. When ``brevo_api_key`` is set it is used first.
+    # Brevo needs phone verification to create an API key, and
+    # that step failed for Alan on 2026-12-07 (no SMS/voice code
+    # arrived), so Mailjet is the active provider below.
+    # Free tier: 300 emails/day, no card (2026-12-07).
+    email_enabled: bool = False
+    brevo_api_key: str = ""
+    brevo_sender_email: str = ""
+    # Mailjet Send API v3.1 (active provider): also HTTPS (port
+    # 443). Free tier: 6,000 emails/month, 200/day, no card.
+    # Signup needs email verification only — no phone check. The
+    # sender address must be validated in Mailjet (Account Settings
+    # → Senders & Domains → add a sender address, confirm via the
+    # link sent to its inbox); blank ``mailjet_sender_email``
+    # falls back to ``smtp_from``. Auth is Basic with the API key
+    # as username and the secret key as password.
+    mailjet_api_key: str = ""
+    mailjet_secret_key: str = ""
+    mailjet_sender_email: str = ""
+    # Email (SMTP) — real outgoing mail for local dev. Blank host (or
     # ``email_enabled=false``) means no mail is sent: register still
     # works, but the user never receives a verification email and the
     # dev hook above is the only way to verify (dev only). The
     # frontend link an email points at is
     # ``{frontend_base_url}/verify-email?token=...``.
-    email_enabled: bool = False
     smtp_host: str = ""
     smtp_port: int = 587
     smtp_username: str = ""
@@ -111,8 +133,20 @@ class Settings(BaseSettings):
     frontend_base_url: str = "http://localhost:5173"
 
     def email_configured(self) -> bool:
-        """True when real mail can be sent (enabled + host + sender)."""
-        return bool(self.email_enabled and self.smtp_host and self.smtp_from)
+        """True when real mail can be sent: enabled + a sender +
+        one working transport — a Brevo key, a Mailjet key pair,
+        or an SMTP host. Transport priority lives in
+        ``email_service.send_email`` (Brevo, then Mailjet, then
+        SMTP)."""
+        if not self.email_enabled:
+            return False
+        sender = self.brevo_sender_email or self.mailjet_sender_email or self.smtp_from
+        has_transport = bool(
+            self.brevo_api_key
+            or (self.mailjet_api_key and self.mailjet_secret_key)
+            or self.smtp_host
+        )
+        return bool(sender and has_transport)
 
     # Phase 4 (data management): CSV uploads are stored as files under
     # STORAGE_PATH. This is the local storage adapter from Phase 0 §5.3;

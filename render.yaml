@@ -89,12 +89,43 @@ services:
         sync: false
       - key: SEPAY_ACCOUNT_HOLDER
         sync: false
-      # --- Email (Gmail SMTP) — REQUIRED for real registration ---
-      # Without working SMTP nobody receives a verification email and no
-      # new account can log in (the dev hook is forbidden in prod).
-      # See the guide for the Gmail app-password steps.
+      # --- Email (Brevo HTTP API) — alternative, not active ---
+      # Render free blocks outbound SMTP ports 25/465/587, so Gmail
+      # SMTP can never work here (it fails with Errno 101). Brevo's
+      # transactional API runs over HTTPS (port 443) and is not
+      # blocked. Free tier: 300 emails/day, no card. BUT Brevo
+      # needs phone verification to create an API key, and that
+      # step failed for Alan on 2026-12-07 (no SMS/voice code ever
+      # arrived) — so Mailjet below is the active provider. If
+      # Brevo is ever set up, it takes priority over Mailjet.
       - key: EMAIL_ENABLED
         value: "true"
+      - key: BREVO_API_KEY
+        sync: false
+      # Sender address verified in Brevo. Blank = use SMTP_FROM.
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      # --- Email (Mailjet Send API v3.1) — ACTIVE provider ---
+      # Same idea as Brevo (HTTPS 443, not blocked), but signup
+      # needs email verification only — no phone check. Free tier:
+      # 6,000 emails/month, 200/day, no card. Setup: free account
+      # at mailjet.com, validate your Gmail as a sender (Account
+      # Settings → Senders & Domains → Add a sender address,
+      # confirm via the link sent to its inbox), then copy the API
+      # key + secret key (Account Settings → REST API → API Key
+      # Management) below. The SMTP_* vars are only the local-dev
+      # fallback and are ignored whenever a Brevo/Mailjet key is set.
+      # Without working email nobody receives a verification email
+      # and no new account can log in (the dev hook is forbidden in
+      # prod).
+      - key: MAILJET_API_KEY
+        sync: false
+      - key: MAILJET_SECRET_KEY
+        sync: false
+      # Sender address validated in Mailjet. Blank = use SMTP_FROM.
+      - key: MAILJET_SENDER_EMAIL
+        sync: false
+      # --- Email (Gmail SMTP) — local-dev fallback only ---
       - key: SMTP_HOST
         value: smtp.gmail.com
       - key: SMTP_PORT

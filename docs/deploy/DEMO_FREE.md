@@ -33,7 +33,8 @@ SePay webhook ──► https://trustcheckout-api.onrender.com/api/v1/billing/se
 | Render | Backend FastAPI + database Postgres | render.com (đăng nhập bằng GitHub cho nhanh) |
 | Vercel | Frontend React | vercel.com (đăng nhập bằng GitHub cho nhanh) |
 | UptimeRobot | Ping giữ backend không ngủ | uptimerobot.com |
-| Gmail (đã có) | Gửi email xác minh tài khoản (bắt buộc, xem bước 6) | — |
+| Mailjet (miễn phí) | Gửi email xác minh tài khoản qua API HTTPS (bắt buộc, xem bước 6) | mailjet.com |
+| Gmail (đã có) | Địa chỉ gửi email — xác minh làm sender trong Mailjet (bước 6) | — |
 
 ## 1. Đưa code lên repo GitHub private
 
@@ -158,31 +159,56 @@ gọi đầu sau khi ngủ phải chờ 30–60 giây mới tỉnh. Cách giữ 
 3. Bấm **Create Monitor**. Từ giờ cứ 5 phút UptimeRobot ping `/health`
    một lần nên backend không bao giờ ngủ.
 
-## 6. Email xác minh — BẮT BUỘC, dùng Gmail SMTP
+## 6. Email xác minh — BẮT BUỘC, dùng Mailjet API (không dùng Gmail SMTP)
 
 Trên bản demo, tài khoản mới **chỉ đăng nhập được sau khi bấm link xác
-minh trong email**. Không có SMTP thì email không bao giờ tới và không
+minh trong email**. Không có email thì email không bao giờ tới và không
 có cách nào khác để xác minh (đường tắt dev bị cấm khi `ENV=prod`).
-Vì vậy phải cấu hình Gmail SMTP:
 
-1. Vào [myaccount.google.com](https://myaccount.google.com) → **Bảo mật**
-   → bật **Xác minh 2 bước** (2-Step Verification) cho tài khoản Gmail.
-2. Vẫn trong mục Bảo mật → **Mật khẩu ứng dụng** (App passwords) →
-   tạo một mật khẩu mới (đặt tên ví dụ `TrustCheckout Render`) →
-   Google hiện một mật khẩu 16 ký tự (dạng `xxxx xxxx xxxx xxxx`).
+> ⚠️ Đừng dùng Gmail SMTP trên Render Free: gói Free của Render chặn
+> toàn bộ kết nối ra ngoài qua các cổng SMTP 25, 465 và 587 (từ
+> 26/09/2025), nên gửi qua `smtp.gmail.com` luôn lỗi
+> `[Errno 101] Network is unreachable` dù mật khẩu có đúng đi nữa.
+> Cách đúng trên gói Free là gọi API của nhà cung cấp email qua
+> HTTPS (cổng 443, không bị chặn). TrustCheckout dùng **Mailjet**
+> (miễn phí 6.000 email/tháng, tối đa 200/ngày, không cần thẻ).
+> Brevo cũng làm được việc này nhưng cần xác minh số điện thoại để
+> tạo API key, và bước đó đã thất bại với Alan ngày 2026-12-07
+> (không nhận được mã SMS hay cuộc gọi nào) — nên Mailjet là lựa
+> chọn chính; Brevo vẫn còn trong code làm phương án dự phòng.
+
+1. Vào [mailjet.com](https://www.mailjet.com) → đăng ký tài khoản miễn
+   phí (đăng ký bằng Gmail của bạn, chỉ cần xác minh email, không
+   cần xác minh điện thoại).
+2. Xác minh địa chỉ gửi: trong Mailjet vào **Account Settings →
+   Senders & Domains** → **Add a sender address**, nhập địa chỉ
+   Gmail của bạn → Mailjet gửi một email xác nhận tới Gmail đó, bạn
+   mở hộp thư và bấm link xác nhận. (Địa chỉ gửi phải được xác minh
+   thì Mailjet mới cho gửi đi. Không cần domain riêng, không cần
+   thêm bản ghi DNS.)
+3. Lấy API key: trong Mailjet vào **Account Settings → REST API →
+   API Key Management** → copy **API key** và **Secret key** (secret
+   chỉ hiện một lần).
    **Đây là bí mật** — chỉ nhập lên dashboard Render, không ghi vào
    file hay chat.
-3. Trên Render → service `trustcheckout-api` → tab **Environment**,
-   điền 3 biến đã để sẵn ở bước 2:
-   - `SMTP_USERNAME` = địa chỉ Gmail của bạn.
-   - `SMTP_PASSWORD` = mật khẩu ứng dụng 16 ký tự (nhập liền, bỏ dấu
-     cách cũng được).
-   - `SMTP_FROM` = cùng địa chỉ Gmail trên.
-   - (`SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=587`,
-     `EMAIL_ENABLED=true` đã có sẵn trong `render.yaml`.)
-4. Lưu lại — Render tự deploy lại. Sau đó đăng ký thử một tài khoản
+4. Trên Render → service `trustcheckout-api` → tab **Environment**,
+   thêm hai biến:
+   - `MAILJET_API_KEY` = API key vừa copy.
+   - `MAILJET_SECRET_KEY` = Secret key vừa copy.
+   - `MAILJET_SENDER_EMAIL` = địa chỉ Gmail đã xác minh ở bước 2
+     (để trống cũng được — khi đó backend dùng `SMTP_FROM`).
+5. Lưu lại — Render tự deploy lại. Sau đó đăng ký thử một tài khoản
    mới trên trang Vercel: email xác minh phải tới hộp thư Gmail trong
-   vòng 1 phút (kiểm tra cả mục Spam nếu không thấy).
+   vòng 1 phút (kiểm tra cả mục Spam nếu không thấy). Nếu tài khoản
+   đã đăng ký trước đó mà chưa nhận được email, bấm **Gửi lại email
+   xác minh** trên màn hình sau khi đăng ký, hoặc gọi
+   `POST /api/v1/auth/resend-verification` với email đó.
+
+(Gmail SMTP với mật khẩu ứng dụng vẫn còn trong code làm đường dự
+phòng cho chạy local — ở local không bị chặn cổng nên vẫn chạy được.
+Trên Render, chỉ cần `MAILJET_API_KEY` + `MAILJET_SECRET_KEY` là đủ;
+các biến `SMTP_*` được bỏ qua khi có key API. Thứ tự ưu tiên trong
+code: Brevo (nếu có key), rồi Mailjet, rồi SMTP.)
 
 ## 7. Đổi webhook SePay sang URL Render
 

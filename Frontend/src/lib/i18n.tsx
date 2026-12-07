@@ -27,6 +27,9 @@ const dict = {
       'Tài khoản mới cần xác minh email trước khi đăng nhập. Trong môi trường dev, đường dẫn xác minh được trả về khi đăng ký.',
     verifyEmailSent:
       'Chúng tôi đã gửi một email xác minh tới địa chỉ của bạn — hãy mở hộp thư và nhấn vào đường dẫn trong email.',
+    resendVerification: 'Gửi lại email xác minh',
+    resendVerificationSent:
+      'Đã gửi lại email xác minh — hãy kiểm tra hộp thư (cả mục Spam) và nhấn vào đường dẫn mới nhất.',
     googleSignIn: 'Đăng nhập bằng Google',
     googleUnavailable: 'Google chưa được cấu hình trên máy chủ này.',
     loading: 'Đang tải…',
@@ -116,6 +119,9 @@ const dict = {
       'New accounts must verify their email before signing in. In dev, the verification link is returned on register.',
     verifyEmailSent:
       'We sent a verification email to your address — open your inbox and follow the link in the email.',
+    resendVerification: 'Resend verification email',
+    resendVerificationSent:
+      'Verification email resent — check your inbox (including Spam) and follow the newest link.',
     googleSignIn: 'Sign in with Google',
     googleUnavailable: 'Google is not configured on this server.',
     loading: 'Loading…',
