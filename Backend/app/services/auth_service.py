@@ -1,150 +1,252 @@
-"""Auth service (Phase 2): register / login / refresh / logout /
-email verification.
+"""Auth service — register / login / refresh / logout / Google (Phase 2).
 
-Decision recorded in docs/decisions/phase2-auth.md: login is allowed
-for unverified users (they can read /me and see
-``is_email_verified: false``), but creating organizations or websites
-requires a verified email — enforced by ``require_verified_email``
-and called from the organization/website services.
+Email verification is a real token flow: a random token is generated,
+only its SHA-256 hash is stored, it expires after 24 hours, and
+``POST /auth/verify-email`` marks the address verified. There is no
+email sender in Phase 2 — sending real email (SMTP / provider) is a
+later operational step and is labelled as such in the README. Until
+then, in dev only, the register response carries a
+``dev_verification_url`` test hook (see Settings).
 """
 
-from datetime import UTC, datetime
+from __future__ import annotations
 
-from sqlalchemy.orm import Session
+import logging
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
 
-from app.core.config import get_settings
-from app.core.database import ensure_aware
-from app.core.exceptions import conflict, forbidden, unauthorized, validation_error
-from app.models.user import User
-from app.repositories.user import (
-    EmailVerificationTokenRepository,
-    SessionRepository,
-    UserRepository,
-)
-from app.security.password import hash_password, verify_password
-from app.security.tokens import (
+from fastapi import HTTPException
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.config import Settings
+from app.core.security import (
     create_access_token,
-    generate_email_verification_token,
-    generate_refresh_token,
-    hash_email_verification_token,
-    hash_refresh_token,
+    generate_token,
+    hash_password,
+    hash_token,
+    verify_password,
 )
+from app.models.identity import EmailVerification, Session, User
 
-settings = get_settings()
+logger = logging.getLogger(__name__)
 
-
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
-
-
-def build_verification_url(token: str) -> str:
-    return f"{settings.frontend_url}/verify-email?token={token}"
+VERIFICATION_TTL = timedelta(hours=24)
+_SLUG_RE = re.compile(r"[^a-z0-9]+")
 
 
-def _dev_verification_url(token: str) -> str | None:
-    """The verification link is returned ONLY while no SMTP is
-    configured (dev). Once real email exists this returns None and
-    the link is sent by email instead — never in an API response."""
-    if settings.smtp_configured:
-        return None
-    return build_verification_url(token)
+def normalize_email(email: str) -> str:
+    return email.strip().lower()
 
 
-def require_verified_email(user: User) -> None:
-    if not user.is_email_verified:
-        raise forbidden("Email address must be verified before this action")
+def user_response(user: User) -> dict:
+    provider = "google" if user.google_sub else "email"
+    return {
+        "id": str(user.id),
+        "name": user.name,
+        "email": user.email,
+        "email_verified": user.is_verified,
+        "provider": provider,
+        # The frontend shows the /admin section only when this is
+        # true; the backend enforces it on every admin endpoint
+        # regardless of what the frontend shows.
+        "is_platform_admin": bool(user.is_platform_admin),
+    }
 
 
-def register_user(db: Session, *, email: str, password: str, full_name: str) -> tuple[User, str | None]:
-    users = UserRepository(db)
-    if users.get_by_email(email) is not None:
-        raise conflict("An account with this email already exists")
-    try:
-        password_hash = hash_password(password)
-    except ValueError as exc:
-        raise validation_error(str(exc)) from exc
-    user = users.create(email=email, password_hash=password_hash, full_name=full_name)
-    token, token_hash, expires_at = generate_email_verification_token()
-    EmailVerificationTokenRepository(db).create(
-        user_id=user.id, token_hash=token_hash, expires_at=expires_at
+async def _create_session(
+    db: AsyncSession, settings: Settings, user: User, user_agent: str | None, ip: str | None
+) -> tuple[str, str]:
+    """Create a refresh session row; return (access_jwt, refresh_token)."""
+    refresh_token = generate_token()
+    session = Session(
+        user_id=user.id,
+        refresh_token_hash=hash_token(refresh_token),
+        expires_at=datetime.now(UTC) + timedelta(days=settings.jwt_refresh_token_expires_days),
+        user_agent=user_agent,
+        ip_address=ip,
     )
-    db.commit()
-    return user, _dev_verification_url(token)
+    db.add(session)
+    await db.flush()
+    return create_access_token(settings, user.id), refresh_token
 
 
-def login_user(
-    db: Session, *, email: str, password: str, user_agent: str | None = None,
-) -> tuple[User, str, str]:
-    """Authenticate and open a session. Returns (user, access_token, refresh_token)."""
-    user = UserRepository(db).get_by_email(email)
-    if user is None or not user.is_active or not verify_password(password, user.password_hash):
-        # Deliberately generic: do not reveal whether the email exists.
-        raise unauthorized("Invalid email or password")
-    refresh_token, refresh_hash, expires_at = generate_refresh_token()
-    SessionRepository(db).create(
-        user_id=user.id, refresh_token_hash=refresh_hash,
-        expires_at=expires_at, user_agent=user_agent,
+async def register(
+    db: AsyncSession, settings: Settings, name: str, email: str, password: str
+) -> tuple[User, str]:
+    email = normalize_email(email)
+    existing = await db.execute(select(User).where(User.email == email))
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(status_code=409, detail="An account with this email already exists")
+    user = User(
+        email=email,
+        name=name.strip(),
+        password_hash=hash_password(password),
     )
-    db.commit()
-    return user, create_access_token(user.id), refresh_token
+    db.add(user)
+    await db.flush()
+    token = generate_token()
+    db.add(
+        EmailVerification(
+            user_id=user.id,
+            token_hash=hash_token(token),
+            expires_at=datetime.now(UTC) + VERIFICATION_TTL,
+        )
+    )
+    await db.commit()
+    # Dev hook only: log the verification URL so the flow can be exercised
+    # without an email sender. In prod this must be an email, never a log.
+    if settings.env == "dev" and settings.dev_expose_verification_token:
+        logger.info("DEV verification URL for %s: /api/v1/auth/verify-email token=%s", email, token)
+    return user, token
 
 
-def refresh_session(db: Session, *, refresh_token: str) -> tuple[User, str, str]:
-    """Rotate a refresh token. Returns (user, new_access_token, new_refresh_token)."""
-    sessions = SessionRepository(db)
-    session = sessions.get_by_refresh_hash(hash_refresh_token(refresh_token))
-    if session is None or session.is_revoked or ensure_aware(session.expires_at) < _utcnow():
-        raise unauthorized("Invalid or expired refresh token")
-    user = UserRepository(db).get_by_id(session.user_id)
-    if user is None or not user.is_active:
-        raise unauthorized("Invalid or expired refresh token")
-    sessions.revoke(session, _utcnow())
-    new_refresh, new_hash, expires_at = generate_refresh_token()
-    sessions.create(user_id=user.id, refresh_token_hash=new_hash, expires_at=expires_at)
-    db.commit()
-    return user, create_access_token(user.id), new_refresh
-
-
-def logout_session(db: Session, *, refresh_token: str | None) -> None:
-    """Revoke the session behind ``refresh_token`` (if any). Always succeeds."""
-    if refresh_token:
-        session = SessionRepository(db).get_by_refresh_hash(hash_refresh_token(refresh_token))
-        if session is not None and not session.is_revoked:
-            SessionRepository(db).revoke(session, _utcnow())
-    db.commit()
-
-
-def verify_email(db: Session, *, token: str) -> User:
-    tokens = EmailVerificationTokenRepository(db)
-    record = tokens.get_by_hash(hash_email_verification_token(token))
-    if record is None:
-        raise validation_error("Invalid verification token")
-    if record.used_at is not None:
-        raise validation_error("Verification token has already been used")
-    if ensure_aware(record.expires_at) < _utcnow():
-        raise validation_error("Verification token has expired")
-    user = UserRepository(db).get_by_id(record.user_id)
+async def verify_email(db: AsyncSession, token: str) -> User:
+    result = await db.execute(
+        select(EmailVerification).where(EmailVerification.token_hash == hash_token(token))
+    )
+    row = result.scalar_one_or_none()
+    if row is None or row.used_at is not None:
+        raise HTTPException(status_code=400, detail="Invalid or already-used verification token")
+    expires = row.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    if expires < datetime.now(UTC):
+        raise HTTPException(status_code=400, detail="Verification token has expired")
+    user = await db.get(User, row.user_id)
     if user is None:
-        raise validation_error("Invalid verification token")
-    tokens.mark_used(record, _utcnow())
-    UserRepository(db).mark_email_verified(user)
-    db.commit()
+        raise HTTPException(status_code=400, detail="Invalid verification token")
+    row.used_at = datetime.now(UTC)
+    user.email_verified_at = datetime.now(UTC)
+    await db.commit()
     return user
 
 
-def resend_verification(db: Session, *, email: str) -> str | None:
-    """Create a fresh verification token for ``email``.
+async def login(
+    db: AsyncSession,
+    settings: Settings,
+    email: str,
+    password: str,
+    user_agent: str | None,
+    ip: str | None,
+) -> tuple[User, str, str]:
+    email = normalize_email(email)
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
+    if user is None or user.password_hash is None:
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    if not verify_password(password, user.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid email or password")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is inactive")
+    if not user.is_verified:
+        raise HTTPException(status_code=403, detail="Email address is not verified")
+    access, refresh = await _create_session(db, settings, user, user_agent, ip)
+    await db.commit()
+    return user, access, refresh
 
-    Returns the dev-only verification URL, or None. The caller always
-    answers ``{ok: true}`` so the endpoint never reveals whether the
-    email exists or is already verified.
-    """
-    user = UserRepository(db).get_by_email(email)
-    if user is None or user.is_email_verified:
-        return None
-    tokens = EmailVerificationTokenRepository(db)
-    tokens.delete_unused_for_user(user.id)
-    token, token_hash, expires_at = generate_email_verification_token()
-    tokens.create(user_id=user.id, token_hash=token_hash, expires_at=expires_at)
-    db.commit()
-    return _dev_verification_url(token)
+
+async def refresh(
+    db: AsyncSession, settings: Settings, refresh_token: str
+) -> tuple[User, str, str]:
+    """Rotate a refresh token. The old session is revoked; a new one is
+    created. A reused (already revoked) token is rejected."""
+    result = await db.execute(
+        select(Session).where(Session.refresh_token_hash == hash_token(refresh_token))
+    )
+    session = result.scalar_one_or_none()
+    if session is None or not session.is_usable:
+        raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
+    user = await db.get(User, session.user_id)
+    if user is None or not user.is_active:
+        raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
+    session.revoked_at = datetime.now(UTC)
+    access, new_refresh = await _create_session(db, settings, user, None, None)
+    await db.commit()
+    return user, access, new_refresh
+
+
+async def logout(db: AsyncSession, refresh_token: str | None) -> None:
+    if not refresh_token:
+        return
+    result = await db.execute(
+        select(Session).where(Session.refresh_token_hash == hash_token(refresh_token))
+    )
+    session = result.scalar_one_or_none()
+    if session is not None and session.revoked_at is None:
+        session.revoked_at = datetime.now(UTC)
+        await db.commit()
+
+
+async def logout_all(db: AsyncSession, user: User) -> int:
+    """Revoke every session of a user (Workflow 1: sessions can be
+    invalidated). Returns the number revoked."""
+    result = await db.execute(
+        select(Session).where(Session.user_id == user.id, Session.revoked_at.is_(None))
+    )
+    sessions = result.scalars().all()
+    now = datetime.now(UTC)
+    for session in sessions:
+        session.revoked_at = now
+    await db.commit()
+    return len(sessions)
+
+
+def verify_google_id_token(id_token: str, settings: Settings) -> dict:
+    """Verify a Google ID token server-side. Raises ValueError when the
+    token is invalid or Google OAuth is not configured. Separated from
+    the endpoint so tests can monkeypatch it without touching Google."""
+    if not settings.google_client_id:
+        raise ValueError("Google OAuth is not configured (GOOGLE_CLIENT_ID is empty)")
+    from google.auth.transport import requests as google_requests
+    from google.oauth2 import id_token as google_id_token
+
+    claims = google_id_token.verify_oauth2_token(
+        id_token, google_requests.Request(), settings.google_client_id
+    )
+    if not claims.get("email_verified", False):
+        raise ValueError("Google account email is not verified")
+    return claims
+
+
+async def login_with_google(
+    db: AsyncSession, settings: Settings, id_token: str, user_agent: str | None, ip: str | None
+) -> tuple[User, str, str]:
+    try:
+        claims = verify_google_id_token(id_token, settings)
+    except ValueError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    google_sub = str(claims["sub"])
+    email = normalize_email(str(claims["email"]))
+    name = str(claims.get("name") or email.split("@")[0])
+
+    result = await db.execute(select(User).where(User.google_sub == google_sub))
+    user = result.scalar_one_or_none()
+    if user is None:
+        # Link by email if an email account already exists for it.
+        result = await db.execute(select(User).where(User.email == email))
+        user = result.scalar_one_or_none()
+        if user is not None:
+            user.google_sub = google_sub
+            user.email_verified_at = user.email_verified_at or datetime.now(UTC)
+        else:
+            user = User(
+                email=email,
+                name=name,
+                password_hash=None,
+                google_sub=google_sub,
+                email_verified_at=datetime.now(UTC),
+            )
+            db.add(user)
+        await db.flush()
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Account is inactive")
+    access, refresh = await _create_session(db, settings, user, user_agent, ip)
+    await db.commit()
+    return user, access, refresh
+
+
+def slugify(name: str) -> str:
+    slug = _SLUG_RE.sub("-", name.strip().lower()).strip("-") or "org"
+    return f"{slug[:60]}-{uuid.uuid4().hex[:6]}"

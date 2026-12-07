@@ -1,147 +1,197 @@
-"""Auth tests (Phase 2).
+"""Auth tests — register / verify / login / refresh / logout / Google.
 
-Covers: register / duplicate email / short password, login success
-and failure, /me, email verification (valid / invalid / reused),
-refresh rotation + reuse rejection, logout revocation, resend
-(no email-existence leak), and the documented unverified-login rule:
-login is ALLOWED while unverified, /me shows is_email_verified=false,
-but creating an organization is forbidden (403) until verified.
+Covers Workflow 1 acceptance criteria: sessions can be invalidated,
+unauthorized users cannot access protected routes, sensitive auth data
+is never exposed to JavaScript (tokens travel only in HttpOnly cookies).
 """
 
-from tests.helpers import (
+from __future__ import annotations
+
+import app.services.auth_service as auth_service
+from tests.conftest import (
     login,
-    make_unverified_user,
-    make_verified_user,
+    login_as,
     register,
-    verify_from_register_response,
+    register_verified,
+    unique_email,
 )
 
 
-def test_register_returns_201_and_dev_verification_url(client):
-    response = register(client, "alice@example.com")
-    assert response.status_code == 201, response.text
-    body = response.json()
-    user = body["user"]
-    assert user["email"] == "alice@example.com"
-    assert user["is_email_verified"] is False
-    assert "password" not in body and "password_hash" not in str(body)
-    assert body["verification_url"].startswith("http://localhost:5173/verify-email?token=")
+def test_register_returns_user_unverified_and_dev_verification_url(client):
+    email = unique_email()
+    body = register(client, email)
+    assert body["user"]["email"] == email
+    assert body["user"]["email_verified"] is False
+    assert body["user"]["provider"] == "email"
+    assert body["dev_verification_url"].startswith("/api/v1/auth/verify-email?token=")
+    assert "password" not in body["user"]
 
 
-def test_register_duplicate_email_returns_409(client):
-    assert register(client, "dup@example.com").status_code == 201
-    response = register(client, "dup@example.com")
+def test_register_duplicate_email_conflicts(client):
+    email = unique_email()
+    register(client, email)
+    response = client.post(
+        "/api/v1/auth/register",
+        json={"name": "Other", "email": email.upper(), "password": "CorrectHorse123"},
+    )
     assert response.status_code == 409
-    assert response.json()["error"]["code"] == "conflict"
+    assert response.json()["error"]["code"] == "http_error"
 
 
-def test_register_short_password_returns_422(client):
-    response = register(client, "short@example.com", password="1234567")
+def test_register_rejects_short_password_and_bad_email(client):
+    response = client.post(
+        "/api/v1/auth/register",
+        json={"name": "X", "email": "not-an-email", "password": "short"},
+    )
     assert response.status_code == 422
+    assert response.json()["error"]["code"] == "validation_error"
 
 
-def test_login_wrong_password_and_unknown_email_return_401(client):
-    register(client, "bob@example.com")
-    assert login(client, "bob@example.com", "WrongPassword1").status_code == 401
-    assert login(client, "nobody@example.com", "Whatever123").status_code == 401
-    assert login(client, "bob@example.com", "WrongPassword1").json()["error"]["code"] == "unauthorized"
+def test_login_before_verification_is_forbidden(client):
+    email = unique_email()
+    register(client, email)
+    response = client.post(
+        "/api/v1/auth/login", json={"email": email, "password": "CorrectHorse123"}
+    )
+    assert response.status_code == 403
+    assert "not verified" in response.json()["error"]["message"]
 
 
-def test_login_success_sets_cookies_and_me_works(client):
-    user_client, _user = make_verified_user("carol@example.com")
-    response = user_client.get("/api/v1/auth/me")
+def test_verify_with_bad_token_fails(client):
+    response = client.post("/api/v1/auth/verify-email", json={"token": "nope-nope-nope"})
+    assert response.status_code == 400
+
+
+def test_verify_then_login_sets_http_only_cookies(client):
+    email = unique_email()
+    register_verified(client, email)
+    response = client.post(
+        "/api/v1/auth/login", json={"email": email, "password": "CorrectHorse123"}
+    )
     assert response.status_code == 200
-    assert response.json()["email"] == "carol@example.com"
-    assert response.json()["is_email_verified"] is True
-    # A fresh login response carries both HttpOnly cookies.
-    login_response = login(user_client, "carol@example.com")
-    assert login_response.status_code == 200
-    assert "tc_access" in login_response.cookies
-    assert "tc_refresh" in login_response.cookies
-    assert login_response.json()["access_token"]
+    assert response.json()["user"]["email_verified"] is True
+    set_cookie = response.headers.get_list("set-cookie")
+    joined = " ".join(set_cookie)
+    assert "tc_access" in joined and "HttpOnly" in joined
+    assert "tc_refresh" in joined
+    # Tokens are not in the JSON body.
+    assert "tc_access" not in response.text
 
 
-def test_me_without_auth_returns_401(client):
+def test_login_wrong_password_is_unauthorized(client):
+    email = unique_email()
+    register_verified(client, email)
+    response = client.post(
+        "/api/v1/auth/login", json={"email": email, "password": "WrongPassword1"}
+    )
+    assert response.status_code == 401
+
+
+def test_me_requires_auth_and_returns_user(client):
     assert client.get("/api/v1/auth/me").status_code == 401
-
-
-def test_verify_email_valid_invalid_and_reused(client):
-    response = register(client, "dave@example.com")
-    assert response.status_code == 201
-    bad = client.get("/api/v1/auth/verify-email", params={"token": "not-a-real-token"})
-    assert bad.status_code == 400
-    assert bad.json()["error"]["code"] == "validation_error"
-    ok = verify_from_register_response(client, response)
-    assert ok.status_code == 200
-    assert ok.json() == {"ok": True, "email": "dave@example.com"}
-    # Reusing the same token must fail.
-    token = response.json()["verification_url"].split("token=")[1]
-    reused = client.get("/api/v1/auth/verify-email", params={"token": token})
-    assert reused.status_code == 400
+    email = unique_email()
+    login_as(client, email)
+    response = client.get("/api/v1/auth/me")
+    assert response.status_code == 200
+    assert response.json()["email"] == email
 
 
 def test_refresh_rotates_and_old_refresh_token_is_rejected(client):
-    user_client, _user = make_verified_user("erin@example.com")
-    login_response = login(user_client, "erin@example.com")
-    old_refresh = login_response.cookies["tc_refresh"]
-    refreshed = user_client.post("/api/v1/auth/refresh")
-    assert refreshed.status_code == 200
-    assert refreshed.json()["access_token"]
-    assert refreshed.json()["access_token"] != login_response.json()["access_token"]
-    # The old refresh token must no longer work (rotation). The
-    # logged-in client's jar now holds the NEW token, so replay the
-    # OLD token from a bare client with no jar.
-    from fastapi.testclient import TestClient
-
-    from app.main import app
-
-    bare = TestClient(app)
-    stale = bare.post("/api/v1/auth/refresh", cookies={"tc_refresh": old_refresh})
-    assert stale.status_code == 401
-
-
-def test_logout_revokes_session_and_clears_cookies(client):
-    user_client, _user = make_verified_user("frank@example.com")
-    login_response = login(user_client, "frank@example.com")
-    refresh_token = login_response.cookies["tc_refresh"]
-    response = user_client.post("/api/v1/auth/logout")
+    email = unique_email()
+    login_as(client, email)
+    old_refresh = client.cookies.get("tc_refresh")
+    assert old_refresh
+    response = client.post("/api/v1/auth/refresh")
     assert response.status_code == 200
-    assert response.json() == {"ok": True}
-    from fastapi.testclient import TestClient
+    new_refresh = client.cookies.get("tc_refresh")
+    assert new_refresh and new_refresh != old_refresh
+    # Reusing the revoked token must fail. NOTE: do not pass the old
+    # token via the per-request ``cookies={...}`` argument — httpx
+    # 0.29 no longer lets a per-request cookie override the client's
+    # cookie jar (the jar holds the *new* token after rotation, so
+    # the request would send the new token and return 200). Clear
+    # the jar and set the old token on the client instance instead.
+    client.cookies.clear()
+    client.cookies.set("tc_refresh", old_refresh)
+    response = client.post("/api/v1/auth/refresh")
+    assert response.status_code == 401
 
-    from app.main import app
 
-    bare = TestClient(app)
-    assert bare.post("/api/v1/auth/refresh", cookies={"tc_refresh": refresh_token}).status_code == 401
+def test_logout_revokes_session(client):
+    email = unique_email()
+    login_as(client, email)
+    refresh_token = client.cookies.get("tc_refresh")
+    assert client.post("/api/v1/auth/logout").status_code == 200
+    # Reusing the revoked token must fail. Set it on the client
+    # instance (see test_refresh_rotates_and_old_refresh_token_is_rejected):
+    # httpx 0.29 deprecates per-request ``cookies={...}``.
+    client.cookies.clear()
+    client.cookies.set("tc_refresh", refresh_token)
+    response = client.post("/api/v1/auth/refresh")
+    assert response.status_code == 401
 
 
-def test_resend_verification_never_reveals_whether_email_exists(client):
-    # Unknown email: still ok:true.
-    assert client.post(
-        "/api/v1/auth/resend-verification", json={"email": "ghost@example.com"}
-    ).json() == {"ok": True, "verification_url": None}
-    # Verified user: ok:true, no new link.
-    make_verified_user("grace@example.com")
-    response = client.post(
-        "/api/v1/auth/resend-verification", json={"email": "grace@example.com"}
-    )
+def test_logout_all_revokes_every_session(client):
+    email = unique_email()
+    login_as(client, email)
+    first_refresh = client.cookies.get("tc_refresh")
+    login(client, email)  # second session, same account
+    response = client.post("/api/v1/auth/logout-all")
     assert response.status_code == 200
-    assert response.json() == {"ok": True, "verification_url": None}
-    # Unverified user: ok:true WITH a fresh dev-only link.
-    unverified_client, _ = make_unverified_user("henry@example.com")
-    response = unverified_client.post(
-        "/api/v1/auth/resend-verification", json={"email": "henry@example.com"}
-    )
+    assert response.json()["sessions_revoked"] == 2
+    # Same as above: set the revoked token on the client instance,
+    # never via per-request ``cookies={...}``.
+    client.cookies.clear()
+    client.cookies.set("tc_refresh", first_refresh)
+    response = client.post("/api/v1/auth/refresh")
+    assert response.status_code == 401
+
+
+def test_google_login_not_configured_returns_503(client, monkeypatch):
+    response = client.post("/api/v1/auth/google", json={"id_token": "fake-token"})
+    assert response.status_code == 503
+    assert "GOOGLE_CLIENT_ID" in response.json()["error"]["message"]
+
+
+def test_google_login_success_and_linking(client, monkeypatch):
+    claims = {
+        "sub": "google-sub-123",
+        "email": "guser@example.com",
+        "name": "Google User",
+        "email_verified": True,
+    }
+    monkeypatch.setattr(auth_service, "verify_google_id_token", lambda token, settings: claims)
+    # The endpoint reads settings via get_settings(); override the
+    # dependency in the test app so Google looks configured.
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    settings.google_client_id = "test-client-id.apps.googleusercontent.com"
+    client.app.dependency_overrides[get_settings] = lambda: settings
+
+    response = client.post("/api/v1/auth/google", json={"id_token": "valid-google-token"})
+    assert response.status_code == 200, response.text
+    user = response.json()["user"]
+    assert user["email"] == "guser@example.com"
+    assert user["email_verified"] is True
+    assert user["provider"] == "google"
+    first_id = user["id"]
+
+    # Second Google login with the same sub returns the same account.
+    response = client.post("/api/v1/auth/google", json={"id_token": "valid-google-token"})
     assert response.status_code == 200
-    assert response.json()["verification_url"]
+    assert response.json()["user"]["id"] == first_id
 
 
-def test_unverified_user_can_login_but_cannot_create_organization(client):
-    user_client, user = make_unverified_user("ivan@example.com")
-    assert user["is_email_verified"] is False
-    me = user_client.get("/api/v1/auth/me")
-    assert me.status_code == 200
-    assert me.json()["is_email_verified"] is False
-    org = user_client.post("/api/v1/organizations", json={"name": "Nope Corp"})
-    assert org.status_code == 403
-    assert org.json()["error"]["code"] == "forbidden"
+def test_google_login_invalid_token_is_unauthorized(client, monkeypatch):
+    def _raise(token, settings):
+        raise ValueError("Invalid Google ID token")
+
+    monkeypatch.setattr(auth_service, "verify_google_id_token", _raise)
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    settings.google_client_id = "test-client-id.apps.googleusercontent.com"
+    client.app.dependency_overrides[get_settings] = lambda: settings
+    response = client.post("/api/v1/auth/google", json={"id_token": "bad-token-invalid"})
+    assert response.status_code == 401

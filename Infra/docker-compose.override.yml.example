@@ -1,0 +1,13 @@
+# Local overrides — copy to docker-compose.override.yml to use.
+# Compose loads docker-compose.override.yml automatically when present.
+# Do not commit a real override with secrets.
+services:
+  api:
+    ports:
+      - "8000:8000"
+    volumes:
+      - ../Backend/app:/app/app
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+  db:
+    ports:
+      - "5433:5432"

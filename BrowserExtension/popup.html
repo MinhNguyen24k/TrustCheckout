@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>TrustCheckout Browser Scan</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      width: 360px;
+      margin: 0;
+      padding: 14px;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-size: 13px;
+      color: #1a2b3c;
+      background: #fff;
+    }
+    h1 { font-size: 15px; margin: 0 0 4px; color: #081426; }
+    h1 .mark {
+      display: inline-block;
+      background: #0e7c66;
+      color: #fff;
+      border-radius: 4px;
+      padding: 1px 6px;
+      margin-right: 6px;
+      font-size: 12px;
+    }
+    p.hint { margin: 0 0 12px; color: #5b6b7a; line-height: 1.45; }
+    label { display: block; font-weight: 600; margin: 10px 0 4px; }
+    input, select {
+      width: 100%;
+      padding: 7px 8px;
+      border: 1px solid #c8d2dc;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    button {
+      width: 100%;
+      margin-top: 12px;
+      padding: 9px;
+      border: 0;
+      border-radius: 6px;
+      background: #0e7c66;
+      color: #fff;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled { opacity: 0.55; cursor: default; }
+    button.secondary { background: #eef2f5; color: #1a2b3c; }
+    button.icon-btn {
+      width: auto;
+      margin-top: 0;
+      padding: 4px 9px;
+      font-size: 14px;
+      line-height: 1;
+      background: #eef2f5;
+      color: #1a2b3c;
+    }
+    .label-row {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .label-row label { margin-bottom: 0; }
+    .tab-info {
+      background: #f4f7f9;
+      border: 1px solid #e2e8ee;
+      border-radius: 6px;
+      padding: 8px;
+      margin-top: 10px;
+      word-break: break-all;
+      line-height: 1.45;
+    }
+    .tab-info .url { font-size: 12px; color: #33475c; }
+    .error {
+      display: none;
+      margin-top: 10px;
+      padding: 8px;
+      border-radius: 6px;
+      background: #fdecea;
+      color: #8c1d18;
+      line-height: 1.45;
+    }
+    .result { display: none; margin-top: 10px; }
+    .result h2 { font-size: 14px; margin: 0 0 6px; }
+    .result ul { margin: 0; padding-left: 18px; line-height: 1.6; }
+    .result li .rule { font-family: monospace; font-size: 12px; color: #5b6b7a; }
+    .note { margin-top: 10px; font-size: 12px; color: #5b6b7a; line-height: 1.45; }
+    .row { display: flex; gap: 8px; }
+    .row > div { flex: 1; min-width: 0; }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body>
+  <h1><span class="mark">TC</span>TrustCheckout Browser Scan</h1>
+  <p class="hint">Scan the page you are viewing for dark patterns. One page at a time — no audit, no audit quota used.</p>
+
+  <div class="row">
+    <div>
+      <label for="api-base">API base URL</label>
+      <input id="api-base" type="url" value="http://localhost:8000" spellcheck="false">
+    </div>
+    <div>
+      <label for="app-base">App URL</label>
+      <input id="app-base" type="url" value="http://localhost:5173" spellcheck="false">
+    </div>
+  </div>
+
+  <div class="tab-info">
+    <div><strong>Current tab</strong></div>
+    <div class="url" id="tab-url">…</div>
+    <div id="tab-title"></div>
+  </div>
+
+  <div id="login-box" hidden>
+    <label for="email">Email</label>
+    <input id="email" type="email" autocomplete="username">
+    <label for="password">Password</label>
+    <input id="password" type="password" autocomplete="current-password">
+    <button id="login-btn" type="button">Log in</button>
+    <p class="note">You are not logged in to TrustCheckout in this browser. Log in once here — the session cookie stays on the API origin, and the extension reads it to call the API.</p>
+  </div>
+
+  <div id="scan-box" hidden>
+    <div class="label-row">
+      <label for="org-select">Organization</label>
+      <button id="refresh-btn" class="icon-btn" type="button" title="Reload organizations and websites">↻</button>
+    </div>
+    <select id="org-select"></select>
+    <label for="website-select">Website</label>
+    <select id="website-select"></select>
+    <button id="scan-btn" type="button">Scan this page</button>
+    <p class="note">The scan also attaches a screenshot of the visible part of the page, shown with the finding in the app.</p>
+  </div>
+
+  <div class="error" id="error"></div>
+
+  <div class="result" id="result">
+    <h2 id="result-title"></h2>
+    <ul id="result-list"></ul>
+    <p class="note" id="result-note"></p>
+    <button id="open-app-btn" class="secondary" type="button">Open in app</button>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

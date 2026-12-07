@@ -1,0 +1,1198 @@
+import { useMemo, useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { api, recommendationApi, orgApi, toApiError } from '@/lib/api'
+import { useOrg } from '@/lib/auth'
+import { useOrgTimezone } from '@/lib/dates'
+import { useLang, type Lang } from '@/lib/i18n'
+import { categoryLabel } from '@/lib/findingLabels'
+import type { Recommendation, RecommendationStatus } from '@/lib/types'
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageHeader,
+  WebsitePicker,
+  fmtDate,
+  statusVariant,
+  useWebsites,
+} from '@/components/common'
+import { Alert, Badge } from '@/components/ui/misc'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent } from '@/components/ui/card'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/misc'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+
+const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: {
+    title: 'Khuyến nghị',
+    desc: 'Khuyến nghị cải thiện được tạo từ phát hiện đã xác nhận, funnel và bottleneck — chấm điểm bằng BPS.',
+    formula: 'BPS = 0.40·I + 0.30·R + 0.20·F + 0.10·C',
+    formulaNote:
+      'BPS-1.0 là mô hình học thuật đề xuất, không phải chuẩn ngành. Trọng số được chuẩn hoá lại theo các thành phần có dữ liệu.',
+    generate: 'Tạo khuyến nghị',
+    generating: 'Đang tạo…',
+    generated: 'Đã tạo mới',
+    skipped: 'đã bỏ qua (đã có khuyến nghị đang mở cho cùng nguồn)',
+    bps: 'Điểm BPS',
+    priority: 'Ưu tiên',
+    status: 'Trạng thái',
+    source: 'Nguồn',
+    action: 'Hành động đề xuất',
+    problem: 'Vấn đề',
+    expected: 'Kết quả kỳ vọng',
+    evidence: 'Bằng chứng',
+    components: 'Thành phần BPS',
+    history: 'Lịch sử trạng thái',
+    assignee: 'Người phụ trách',
+    dueDate: 'Hạn hoàn thành',
+    unassigned: 'Chưa giao',
+    saveAssignment: 'Lưu giao việc',
+    details: 'Chi tiết khuyến nghị',
+    noRecs: 'Chưa có khuyến nghị nào cho website này. Nhấn “Tạo khuyến nghị” để tạo từ dữ liệu thật.',
+    moveTo: 'Chuyển sang',
+    note: 'Ghi chú (tùy chọn)',
+    terminal: 'Khuyến nghị đã ở trạng thái cuối, không thể chỉnh sửa.',
+    approvalNote:
+      'Phê duyệt / từ chối là quyết định quản lý — chỉ Owner / Admin được thực hiện. Analyst sẽ nhận lỗi 403.',
+    editNote:
+      'Nội dung chỉ sửa được khi còn ở trạng thái Draft; giao việc và hạn hoàn thành sửa được cho tới khi kết thúc.',
+    plainTitle: 'Giải thích đơn giản',
+    plainOverallJourney:
+      'Khuyến nghị này đề nghị giảm số phiên bỏ dở ở bước “{step}” (từ “{from}”). Mức ưu tiên {priority} — điểm BPS {score} trên 100.',
+    plainOverallBottleneck:
+      'Khuyến nghị này đề nghị tìm hiểu vì sao khách chờ lâu ở chuyển đổi “{from} → {to}”. Mức ưu tiên {priority} — điểm BPS {score} trên 100.',
+    plainOverallFinding:
+      'Khuyến nghị này đề nghị sửa mẫu “{rule}” đã được phát hiện. Mức ưu tiên {priority} — điểm BPS {score} trên 100.',
+    plainOverallUnknown:
+      'Khuyến nghị này có mức ưu tiên {priority} — điểm BPS {score} trên 100.',
+    plainNoScore: 'Khuyến nghị này chưa tính được điểm BPS vì thiếu dữ liệu đầu vào.',
+    plainNoEvidence: 'Khuyến nghị này không có bằng chứng nào được ghi lại.',
+    plainJourneyNumbers:
+      '{dropoff} trong {before} phiên bỏ dở ở bước này ({pct}% số phiên tới được bước trước).',
+    plainJourneyConversion: 'Tổng cộng chỉ {pct}% phiên đi hết tới bước đặt hàng.',
+    plainBottleneckNumbers:
+      'Chuyển đổi này xuất hiện trong {traces} trong {total} case; thời gian chờ trung vị là {dur} (trung bình {mean}).',
+    plainFindingNumbers:
+      '{same} trong {total} phát hiện được tính cùng theo một quy tắc; mức nghiêm trọng {severity}, độ tin cậy {confidence} trên 100.',
+    plainDriver:
+      'Yếu tố ảnh hưởng nhiều nhất tới điểm là {name} (đóng góp {points} điểm).',
+    plainDriverZero: 'Điểm bằng 0 vì mọi thành phần đều bằng 0.',
+    plainNextLabel: 'Nên làm tiếp theo:',
+    plainNextJourney:
+      'Xem lại bước “{from} → {step}” trước tiên, sửa chỗ vướng nhất rồi đo lại phễu.',
+    plainNextBottleneck:
+      'Xem lại chuyển đổi “{from} → {to}” trước tiên, rút ngắn hoặc bỏ bước chờ rồi chạy lại process mining.',
+    plainNextFinding:
+      'Sửa mẫu này trên trang rồi quét lại để kiểm tra nó đã hết chưa.',
+    plainNextNone: 'Chưa có gợi ý cụ thể nào từ dữ liệu hiện tại.',
+    plainFeasibilityNote:
+      'Lưu ý: khả thi là giá trị cố định do mô hình BPS-1.0 tự đặt, không phải chi phí đo được.',
+    plainNameImpact: 'tác động',
+    plainNameRisk: 'rủi ro (điểm TRS)',
+    plainNameFrequency: 'tần suất',
+    plainNameFeasibility: 'khả thi',
+    priorityLow: 'thấp',
+    priorityMedium: 'trung bình',
+    priorityHigh: 'cao',
+    priorityCritical: 'rất cao',
+    sevHigh: 'cao',
+    sevMedium: 'trung bình',
+    sevLow: 'thấp',
+    durMinute: 'phút',
+    durSecond: 'giây',
+    rawJson: 'JSON gốc',
+    colComponent: 'Thành phần',
+    colValue: 'Giá trị',
+    colWeight: 'Trọng số',
+    colContribution: 'Đóng góp',
+    colTotal: 'Tổng (điểm BPS)',
+    compImpact: 'Tác động (I)',
+    compRisk: 'Rủi ro (R)',
+    compFrequency: 'Tần suất (F)',
+    compFeasibility: 'Khả thi (C)',
+    evStep: 'Bước phễu',
+    evFrom: 'Từ bước',
+    evTo: 'Tới bước',
+    evReachedBefore: 'Phiên tới bước trước',
+    evReached: 'Phiên tới bước này',
+    evDropoff: 'Phiên bỏ dở',
+    evDropoffRate: 'Tỉ lệ bỏ dở',
+    evTotalSessions: 'Tổng số phiên',
+    evOverallConversion: 'Tỉ lệ chuyển đổi tổng thể',
+    evDataset: 'Dataset',
+    evRiskAssessment: 'Đánh giá rủi ro',
+    evTrs: 'Điểm TRS',
+    evMedianWait: 'Thời gian chờ trung vị',
+    evMeanWait: 'Thời gian chờ trung bình',
+    evTransitionCount: 'Số lượt chuyển đổi',
+    evTotalTransitions: 'Tổng số lượt chuyển đổi',
+    evTracesWith: 'Case có chuyển đổi này',
+    evTotalTraces: 'Tổng số case',
+    evFitness: 'Độ phù hợp tổng thể',
+    evTotalCases: 'Tổng số case',
+    evNonConforming: 'Case không phù hợp',
+    evCategory: 'Nhóm',
+    evSeverity: 'Mức nghiêm trọng',
+    evRule: 'Quy tắc',
+    evPage: 'Trang',
+    evMatched: 'Đoạn text khớp',
+    evConfidence: 'Độ tin cậy',
+    evSameRule: 'Phát hiện cùng quy tắc',
+    evTotalCounted: 'Tổng phát hiện được tính',
+    evDetectionRun: 'Lượt phát hiện',
+    evAuditJob: 'Audit',
+  },
+  en: {
+    title: 'Recommendations',
+    desc: 'Improvement recommendations generated from confirmed findings, funnel drop-offs and bottlenecks — scored with BPS.',
+    formula: 'BPS = 0.40·I + 0.30·R + 0.20·F + 0.10·C',
+    formulaNote:
+      'BPS-1.0 is a proposed academic model, not an industry standard. Weights are renormalised over the components that have data.',
+    generate: 'Generate recommendations',
+    generating: 'Generating…',
+    generated: 'newly created',
+    skipped: 'skipped (an open recommendation already exists for the same source)',
+    bps: 'BPS score',
+    priority: 'Priority',
+    status: 'Status',
+    source: 'Source',
+    action: 'Suggested action',
+    problem: 'Problem',
+    expected: 'Expected outcome',
+    evidence: 'Evidence',
+    components: 'BPS components',
+    history: 'Status history',
+    assignee: 'Assignee',
+    dueDate: 'Due date',
+    unassigned: 'Unassigned',
+    saveAssignment: 'Save assignment',
+    details: 'Recommendation details',
+    noRecs: 'No recommendations for this website yet. Click “Generate recommendations” to build them from real data.',
+    moveTo: 'Move to',
+    note: 'Note (optional)',
+    terminal: 'This recommendation is in a terminal state and cannot be edited.',
+    approvalNote:
+      'Approving / rejecting is a management decision — only Owner / Admin may do it. An Analyst gets a 403.',
+    editNote:
+      'Content can only be edited while in Draft; assignee and due date can be changed until the recommendation is terminal.',
+    plainTitle: 'In plain language',
+    plainOverallJourney:
+      'This recommendation asks to reduce drop-offs at the “{step}” step (from “{from}”). Priority {priority} — BPS score {score} out of 100.',
+    plainOverallBottleneck:
+      'This recommendation asks to find out why customers wait so long on the “{from} → {to}” transition. Priority {priority} — BPS score {score} out of 100.',
+    plainOverallFinding:
+      'This recommendation asks to fix the detected “{rule}” pattern. Priority {priority} — BPS score {score} out of 100.',
+    plainOverallUnknown:
+      'This recommendation has priority {priority} — BPS score {score} out of 100.',
+    plainNoScore: 'No BPS score could be computed for this recommendation yet — its input data is missing.',
+    plainNoEvidence: 'No evidence was recorded for this recommendation.',
+    plainJourneyNumbers:
+      '{dropoff} of {before} sessions dropped off at this step ({pct}% of the sessions that reached the previous step).',
+    plainJourneyConversion: 'Only {pct}% of sessions complete the whole checkout.',
+    plainBottleneckNumbers:
+      'This transition appears in {traces} of {total} cases; the median wait is {dur} (mean {mean}).',
+    plainFindingNumbers:
+      '{same} of {total} counted findings follow the same rule; severity {severity}, confidence {confidence} out of 100.',
+    plainDriver:
+      'The biggest driver of the score is {name} (contributing {points} points).',
+    plainDriverZero: 'The score is 0 because every component is 0.',
+    plainNextLabel: 'What to do next:',
+    plainNextJourney:
+      'Review the “{from} → {step}” step first, fix the biggest friction, then re-measure the funnel.',
+    plainNextBottleneck:
+      'Review the “{from} → {to}” transition first, shorten or remove the wait, then re-run process mining.',
+    plainNextFinding:
+      'Fix this pattern on the page, then re-audit to check it is gone.',
+    plainNextNone: 'No specific next step follows from the current data.',
+    plainFeasibilityNote:
+      'Note: feasibility is a fixed value set by the BPS-1.0 model, not a measured cost.',
+    plainNameImpact: 'impact',
+    plainNameRisk: 'risk (TRS score)',
+    plainNameFrequency: 'frequency',
+    plainNameFeasibility: 'feasibility',
+    priorityLow: 'low',
+    priorityMedium: 'medium',
+    priorityHigh: 'high',
+    priorityCritical: 'critical',
+    sevHigh: 'high',
+    sevMedium: 'medium',
+    sevLow: 'low',
+    durMinute: 'min',
+    durSecond: 's',
+    rawJson: 'Raw JSON',
+    colComponent: 'Component',
+    colValue: 'Value',
+    colWeight: 'Weight',
+    colContribution: 'Contribution',
+    colTotal: 'Total (BPS score)',
+    compImpact: 'Impact (I)',
+    compRisk: 'Risk (R)',
+    compFrequency: 'Frequency (F)',
+    compFeasibility: 'Feasibility (C)',
+    evStep: 'Funnel step',
+    evFrom: 'From step',
+    evTo: 'To step',
+    evReachedBefore: 'Sessions that reached the previous step',
+    evReached: 'Sessions that reached this step',
+    evDropoff: 'Sessions dropped off',
+    evDropoffRate: 'Drop-off rate',
+    evTotalSessions: 'Total sessions',
+    evOverallConversion: 'Overall conversion',
+    evDataset: 'Dataset',
+    evRiskAssessment: 'Risk assessment',
+    evTrs: 'TRS score',
+    evMedianWait: 'Median wait',
+    evMeanWait: 'Mean wait',
+    evTransitionCount: 'Transitions',
+    evTotalTransitions: 'Total transitions',
+    evTracesWith: 'Cases with this transition',
+    evTotalTraces: 'Total cases',
+    evFitness: 'Overall fitness',
+    evTotalCases: 'Total cases',
+    evNonConforming: 'Non-conforming cases',
+    evCategory: 'Category',
+    evSeverity: 'Severity',
+    evRule: 'Rule',
+    evPage: 'Page',
+    evMatched: 'Matched text',
+    evConfidence: 'Confidence',
+    evSameRule: 'Findings sharing the rule',
+    evTotalCounted: 'Total counted findings',
+    evDetectionRun: 'Detection run',
+    evAuditJob: 'Audit job',
+  },
+}
+
+/** The backend lifecycle. A status with no outgoing transitions is terminal. */
+const VALID_TRANSITIONS: Record<RecommendationStatus, RecommendationStatus[]> = {
+  draft: ['pending_review', 'cancelled'],
+  pending_review: ['draft', 'approved', 'rejected', 'cancelled'],
+  approved: ['in_progress', 'cancelled'],
+  in_progress: ['completed', 'cancelled'],
+  completed: [],
+  rejected: [],
+  cancelled: [],
+}
+
+const TERMINAL: RecommendationStatus[] = ['completed', 'rejected', 'cancelled']
+
+/** Wire shape returned by the backend. The shared Recommendation type
+ *  names the text fields `problem` / `action`; the API actually
+ *  returns `problem_description` / `suggested_action`. */
+type RecWire = Recommendation & {
+  problem_description?: string | null
+  suggested_action?: string | null
+  source_key?: string | null
+  components?: Record<string, unknown> | null
+}
+
+function asWire(r: Recommendation): RecWire {
+  return r as unknown as RecWire
+}
+
+function priorityVariant(
+  p: string | null,
+): 'success' | 'warning' | 'destructive' | 'secondary' {
+  if (p === 'critical' || p === 'high') return 'destructive'
+  if (p === 'medium') return 'warning'
+  if (p === 'low') return 'success'
+  return 'secondary'
+}
+
+/* ---------- formatted components + evidence + plain-language explanation ---------- */
+/* Batch #10 (2026-12-06): "Thành phần BPS" and "Bằng chứng" used to render
+ * as raw JSON. They now render as tables (same pattern as the Risk page
+ * batch #9) with the raw JSON kept as a collapsed <details>. The
+ * plain-language section is deterministic: every sentence is built from
+ * the recommendation's real data only — no invented numbers, no LLM. */
+
+function asRecord(v: unknown): Record<string, unknown> {
+  return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {}
+}
+
+function asNum(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
+function asStr(v: unknown): string | null {
+  return typeof v === 'string' && v.length > 0 ? v : null
+}
+
+/** One decimal, trailing ".0" trimmed: 16.9792 -> "17", 54.3333 -> "54.3". */
+function fmt1(v: number): string {
+  const rounded = Math.round(v * 10) / 10
+  return Number.isInteger(rounded) ? String(rounded) : String(rounded)
+}
+
+/** A number as stored: integers plain, others to 4 decimals. */
+function fmtNum(v: number): string {
+  return Number.isInteger(v) ? String(v) : String(parseFloat(v.toFixed(4)))
+}
+
+function cell(v: unknown): string {
+  if (v === null || v === undefined) return '—'
+  if (typeof v === 'number') return fmtNum(v)
+  if (typeof v === 'string') return v.length > 0 ? v : '—'
+  return '—'
+}
+
+/** A fraction (0.2) as a percentage ("20%"). */
+function fmtPct(v: unknown): string {
+  const n = asNum(v)
+  return n === null ? '—' : `${fmt1(n * 100)}%`
+}
+
+function fmtDuration(seconds: number, minute: string, second: string): string {
+  if (seconds >= 60) return `${fmt1(seconds / 60)} ${minute}`
+  return `${fmt1(seconds)} ${second}`
+}
+
+function fill(template: string, vars: Record<string, string | number>): string {
+  let out = template
+  for (const [k, v] of Object.entries(vars)) {
+    out = out.split(`{${k}}`).join(String(v))
+  }
+  return out
+}
+
+/** The backend nests weights_used inside components; read it defensively. */
+function weightsUsed(c: Record<string, unknown>): Record<string, number> {
+  const nested = asRecord(c.weights_used)
+  const out: Record<string, number> = {}
+  for (const [k, v] of Object.entries(nested)) {
+    const n = asNum(v)
+    if (n !== null) out[k] = n
+  }
+  return out
+}
+
+const COMPONENT_KEYS = ['impact', 'risk', 'frequency', 'feasibility'] as const
+const COMPONENT_LABELS: Record<string, string> = {
+  impact: 'compImpact',
+  risk: 'compRisk',
+  frequency: 'compFrequency',
+  feasibility: 'compFeasibility',
+}
+
+/** BPS components as a table. The weight shown is the renormalised
+ *  weight (stored weight / sum of stored weights), so that
+ *  value × weight = contribution per row and the total row equals the
+ *  displayed BPS score — exactly like the backend's compute_bps. The
+ *  total is summed from the unrounded contributions, so rounding the
+ *  per-row values to 1 decimal can never move it by 0.1. */
+function ComponentsTable({
+  components,
+  bpsScore,
+  s,
+}: {
+  components: Record<string, unknown>
+  bpsScore: number | null
+  s: Record<string, string>
+}) {
+  const weights = weightsUsed(components)
+  const totalW = Object.values(weights).reduce((sum, w) => sum + w, 0)
+  const rows = COMPONENT_KEYS.map((key) => {
+    const value = asNum(components[key])
+    const w = weights[key]
+    const renorm = totalW > 0 && w !== undefined ? w / totalW : null
+    const contrib = value !== null && renorm !== null ? value * renorm : null
+    return { key, value, weight: renorm, contrib }
+  })
+  const total = rows.reduce((sum, r) => sum + (r.contrib ?? 0), 0)
+  return (
+    <div>
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{s.colComponent}</TableHead>
+            <TableHead>{s.colValue}</TableHead>
+            <TableHead>{s.colWeight}</TableHead>
+            <TableHead>{s.colContribution}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((r) => (
+            <TableRow key={r.key}>
+              <TableCell>{s[COMPONENT_LABELS[r.key]] ?? r.key}</TableCell>
+              <TableCell>{r.value === null ? '—' : fmtNum(r.value)}</TableCell>
+              <TableCell>{r.weight === null ? '—' : fmtNum(r.weight)}</TableCell>
+              <TableCell>{r.contrib === null ? '—' : fmt1(r.contrib)}</TableCell>
+            </TableRow>
+          ))}
+          <TableRow>
+            <TableCell className="font-medium">{s.colTotal}</TableCell>
+            <TableCell colSpan={2} />
+            <TableCell className="font-medium">
+              {bpsScore === null ? '—' : fmt1(total)}
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>
+      <details className="mt-2 rounded-md border p-3">
+        <summary className="cursor-pointer text-sm font-medium">{s.rawJson}</summary>
+        <pre className="mt-3 max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs">
+          {JSON.stringify(components, null, 2)}
+        </pre>
+      </details>
+    </div>
+  )
+}
+
+function EvidenceKv({ rows }: { rows: [string, string][] }) {
+  return (
+    <div className="overflow-x-auto">
+      <Table>
+        <TableBody>
+          {rows.map(([k, v]) => (
+            <TableRow key={k}>
+              <TableCell className="w-48 font-medium">{k}</TableCell>
+              <TableCell className="break-words">{v}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+
+/** Evidence as a readable field list. The shape depends on the source
+ *  (see _finding_candidate / _journey_candidates /
+ *  _bottleneck_candidate in recommendation_service.py); the source
+ *  type decides the layout, with a key-presence fallback and a generic
+ *  scalar key/value list for unknown shapes. */
+function EvidenceDetail({
+  evidence,
+  sourceType,
+  s,
+  lang,
+}: {
+  evidence: Record<string, unknown>
+  sourceType: string
+  s: Record<string, string>
+  lang: Lang
+}) {
+  if (Object.keys(evidence).length === 0) {
+    return <p className="text-sm text-muted-foreground">—</p>
+  }
+  const kind =
+    sourceType === 'journey' || 'funnel_step' in evidence
+      ? 'journey'
+      : sourceType === 'bottleneck' || 'median_seconds' in evidence
+        ? 'bottleneck'
+        : sourceType === 'finding' || 'rule_id' in evidence
+          ? 'finding'
+          : 'generic'
+
+  let rows: [string, string][] = []
+  if (kind === 'journey') {
+    rows = [
+      [s.evStep, cell(evidence.funnel_step)],
+      [s.evFrom, cell(evidence.from_activity)],
+      [s.evReachedBefore, cell(evidence.sessions_reached_before)],
+      [s.evReached, cell(evidence.sessions_reached)],
+      [s.evDropoff, cell(evidence.dropoff_sessions)],
+      [s.evDropoffRate, fmtPct(evidence.dropoff_rate)],
+      [s.evTotalSessions, cell(evidence.total_sessions)],
+      [s.evOverallConversion, fmtPct(evidence.overall_conversion)],
+      [s.evDataset, cell(evidence.dataset_id)],
+      [s.evRiskAssessment, cell(evidence.risk_assessment_id)],
+      [s.evTrs, cell(evidence.trs_score)],
+    ]
+  } else if (kind === 'bottleneck') {
+    const median = asNum(evidence.median_seconds)
+    const mean = asNum(evidence.mean_seconds)
+    rows = [
+      [s.evFrom, cell(evidence.from_activity)],
+      [s.evTo, cell(evidence.to_activity)],
+      [
+        s.evMedianWait,
+        median === null ? '—' : fmtDuration(median, s.durMinute, s.durSecond),
+      ],
+      [
+        s.evMeanWait,
+        mean === null ? '—' : fmtDuration(mean, s.durMinute, s.durSecond),
+      ],
+      [s.evTransitionCount, cell(evidence.count)],
+      [s.evTotalTransitions, cell(evidence.total_transitions)],
+      [s.evTracesWith, cell(evidence.traces_with_transition)],
+      [s.evTotalTraces, cell(evidence.total_traces)],
+      [s.evFitness, fmtPct(evidence.overall_fitness)],
+      [s.evTotalCases, cell(evidence.total_cases)],
+      [s.evNonConforming, cell(evidence.non_conforming_cases)],
+      [s.evRiskAssessment, cell(evidence.risk_assessment_id)],
+      [s.evTrs, cell(evidence.trs_score)],
+    ]
+  } else if (kind === 'finding') {
+    const cat = asStr(evidence.category)
+    const sev = asStr(evidence.severity)
+    const sevWord =
+      sev === 'high' ? s.sevHigh : sev === 'medium' ? s.sevMedium : sev === 'low' ? s.sevLow : '—'
+    const ruleId = asStr(evidence.rule_id)
+    const ruleName = asStr(evidence.rule_name)
+    const rule =
+      ruleId !== null && ruleName !== null && ruleName !== ruleId
+        ? `${ruleId} — ${ruleName}`
+        : (ruleId ?? ruleName ?? '—')
+    rows = [
+      [s.evCategory, cat === null ? '—' : categoryLabel(cat, lang)],
+      [s.evSeverity, sevWord],
+      [s.evRule, rule],
+      [s.evPage, cell(evidence.page_url)],
+      [s.evMatched, cell(evidence.matched_text)],
+      [s.evConfidence, cell(evidence.confidence)],
+      [s.evSameRule, cell(evidence.same_rule_counted_findings)],
+      [s.evTotalCounted, cell(evidence.total_counted_findings)],
+      [s.evDetectionRun, cell(evidence.detection_run_id)],
+      [s.evAuditJob, cell(evidence.audit_job_id)],
+      [s.evRiskAssessment, cell(evidence.risk_assessment_id)],
+      [s.evTrs, cell(evidence.trs_score)],
+    ]
+  } else {
+    rows = Object.entries(evidence)
+      .filter(
+        ([, v]) =>
+          typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean',
+      )
+      .map(([k, v]) => [k, cell(v)] as [string, string])
+  }
+
+  return (
+    <div>
+      {rows.length > 0 ? (
+        <EvidenceKv rows={rows} />
+      ) : (
+        <p className="text-sm text-muted-foreground">—</p>
+      )}
+      <details className="mt-2 rounded-md border p-3">
+        <summary className="cursor-pointer text-sm font-medium">{s.rawJson}</summary>
+        <pre className="mt-3 max-h-64 overflow-auto rounded-md bg-muted p-3 text-xs">
+          {JSON.stringify(evidence, null, 2)}
+        </pre>
+      </details>
+    </div>
+  )
+}
+
+type PlainExplanation = {
+  intro: string
+  bullets: string[]
+  next: string[]
+}
+
+/** Deterministic plain-language explanation of one recommendation,
+ *  built only from its real data (components, evidence, score,
+ *  priority, source type). The next step names the step/transition
+ *  to look at first and says to re-measure afterwards — it never
+ *  invents a specific cause. */
+function plainExplanation(
+  rec: Recommendation,
+  wire: RecWire,
+  s: Record<string, string>,
+): PlainExplanation {
+  const ev = asRecord(wire.evidence)
+  const comps = asRecord(wire.components)
+  const emptyEv = Object.keys(ev).length === 0
+  const priorityWord =
+    rec.priority === 'low'
+      ? s.priorityLow
+      : rec.priority === 'medium'
+        ? s.priorityMedium
+        : rec.priority === 'high'
+          ? s.priorityHigh
+          : rec.priority === 'critical'
+            ? s.priorityCritical
+            : (rec.priority ?? '—')
+  const score = rec.bps_score === null ? null : fmt1(rec.bps_score)
+
+  let intro: string
+  if (score === null) {
+    intro = s.plainNoScore
+  } else if (rec.source_type === 'journey' || 'funnel_step' in ev) {
+    intro = fill(s.plainOverallJourney, {
+      step: asStr(ev.funnel_step) ?? '—',
+      from: asStr(ev.from_activity) ?? '—',
+      priority: priorityWord,
+      score,
+    })
+  } else if (rec.source_type === 'bottleneck' || 'median_seconds' in ev) {
+    intro = fill(s.plainOverallBottleneck, {
+      from: asStr(ev.from_activity) ?? '—',
+      to: asStr(ev.to_activity) ?? '—',
+      priority: priorityWord,
+      score,
+    })
+  } else if (rec.source_type === 'finding' || 'rule_id' in ev) {
+    intro = fill(s.plainOverallFinding, {
+      rule: asStr(ev.rule_name) ?? asStr(ev.rule_id) ?? '—',
+      priority: priorityWord,
+      score,
+    })
+  } else {
+    intro = fill(s.plainOverallUnknown, { priority: priorityWord, score })
+  }
+
+  const bullets: string[] = []
+  if (emptyEv) {
+    bullets.push(s.plainNoEvidence)
+  } else if (rec.source_type === 'journey' || 'funnel_step' in ev) {
+    const dropoff = asNum(ev.dropoff_sessions)
+    const before = asNum(ev.sessions_reached_before)
+    const rate = asNum(ev.dropoff_rate)
+    if (dropoff !== null && before !== null && rate !== null) {
+      bullets.push(
+        fill(s.plainJourneyNumbers, { dropoff, before, pct: fmt1(rate * 100) }),
+      )
+    }
+    const conv = asNum(ev.overall_conversion)
+    if (conv !== null) {
+      bullets.push(fill(s.plainJourneyConversion, { pct: fmt1(conv * 100) }))
+    }
+  } else if (rec.source_type === 'bottleneck' || 'median_seconds' in ev) {
+    const median = asNum(ev.median_seconds)
+    const mean = asNum(ev.mean_seconds)
+    if (median !== null) {
+      bullets.push(
+        fill(s.plainBottleneckNumbers, {
+          traces: asNum(ev.traces_with_transition) ?? '—',
+          total: asNum(ev.total_traces) ?? '—',
+          dur: fmtDuration(median, s.durMinute, s.durSecond),
+          mean:
+            mean === null ? '—' : fmtDuration(mean, s.durMinute, s.durSecond),
+        }),
+      )
+    }
+  } else if (rec.source_type === 'finding' || 'rule_id' in ev) {
+    const same = asNum(ev.same_rule_counted_findings)
+    const total = asNum(ev.total_counted_findings)
+    const sev = asStr(ev.severity)
+    const sevWord =
+      sev === 'high' ? s.sevHigh : sev === 'medium' ? s.sevMedium : sev === 'low' ? s.sevLow : '—'
+    const conf = asNum(ev.confidence)
+    if (same !== null && total !== null) {
+      bullets.push(
+        fill(s.plainFindingNumbers, {
+          same,
+          total,
+          severity: sevWord,
+          confidence: conf === null ? '—' : fmtNum(conf),
+        }),
+      )
+    }
+  }
+
+  // What drives the score most: value x renormalised weight, the same
+  // weights the components table shows. Score 0 means every present
+  // component is 0, so no driver exists.
+  if (rec.bps_score !== null) {
+    if (rec.bps_score === 0) {
+      bullets.push(s.plainDriverZero)
+    } else {
+      const weights = weightsUsed(comps)
+      const totalW = Object.values(weights).reduce((sum, w) => sum + w, 0)
+      if (totalW > 0) {
+        const names: Record<string, string> = {
+          impact: s.plainNameImpact,
+          risk: s.plainNameRisk,
+          frequency: s.plainNameFrequency,
+          feasibility: s.plainNameFeasibility,
+        }
+        const contrib: [string, number][] = []
+        for (const key of COMPONENT_KEYS) {
+          const v = asNum(comps[key])
+          const w = weights[key]
+          if (v !== null && w !== undefined && w > 0) {
+            contrib.push([key, (v * w) / totalW])
+          }
+        }
+        contrib.sort((x, y) => y[1] - x[1])
+        const top = contrib[0]
+        if (top) {
+          bullets.push(fill(s.plainDriver, { name: names[top[0]], points: fmt1(top[1]) }))
+        }
+      }
+    }
+    // Feasibility is a fixed proposed value of the BPS-1.0 model,
+    // not a measured cost — say so plainly when it is present.
+    if (asNum(comps.feasibility) !== null) {
+      bullets.push(s.plainFeasibilityNote)
+    }
+  }
+
+  // Next step, only from data actually in the evidence.
+  const next: string[] = []
+  if (rec.source_type === 'journey' || 'funnel_step' in ev) {
+    const step = asStr(ev.funnel_step)
+    const from = asStr(ev.from_activity)
+    if (step !== null && from !== null) {
+      next.push(fill(s.plainNextJourney, { from, step }))
+    }
+  } else if (rec.source_type === 'bottleneck' || 'median_seconds' in ev) {
+    const from = asStr(ev.from_activity)
+    const to = asStr(ev.to_activity)
+    if (from !== null && to !== null) {
+      next.push(fill(s.plainNextBottleneck, { from, to }))
+    }
+  } else if (rec.source_type === 'finding' || 'rule_id' in ev) {
+    next.push(s.plainNextFinding)
+  }
+  if (next.length === 0) {
+    next.push(s.plainNextNone)
+  }
+  return { intro, bullets, next }
+}
+
+export function RecommendationsPage() {
+  const { lang, t } = useLang()
+  const s = STRINGS[lang]
+  const { org, orgsLoading } = useOrg()
+  const timeZone = useOrgTimezone()
+  const queryClient = useQueryClient()
+  const [selected, setSelected] = useState<string | null>(null)
+  const [detailId, setDetailId] = useState<string | null>(null)
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [generateInfo, setGenerateInfo] = useState<string | null>(null)
+  const { data: websites } = useWebsites()
+  const websiteId = selected ?? websites?.[0]?.id ?? null
+
+  const listQuery = useQuery({
+    queryKey: ['recommendations', org?.id, websiteId, lang],
+    queryFn: () => recommendationApi.list(org!.id, websiteId!, lang),
+    enabled: !!org && !!websiteId,
+  })
+
+  const generate = useMutation({
+    mutationFn: () => recommendationApi.generate(org!.id, websiteId!, lang),
+    onSuccess: (res) => {
+      const created = Array.isArray(res.created) ? res.created.length : 0
+      const skipped = Array.isArray(res.skipped) ? res.skipped.length : 0
+      setGenerateInfo(`${created} ${s.generated} · ${skipped} ${s.skipped}`)
+      setActionError(null)
+      void queryClient.invalidateQueries({ queryKey: ['recommendations'] })
+    },
+    onError: (err) => setActionError(toApiError(err).message),
+  })
+
+  const sorted = useMemo(() => {
+    const items = [...(listQuery.data?.items ?? [])]
+    items.sort((a, b) => (b.bps_score ?? -1) - (a.bps_score ?? -1))
+    return items
+  }, [listQuery.data])
+
+  const detail = detailId
+    ? (sorted.find((r) => r.id === detailId) ?? null)
+    : null
+
+  if (orgsLoading) return <LoadingState />
+  if (!org) {
+    return (
+      <>
+        <PageHeader title={s.title} description={s.desc} />
+        <EmptyState message={t.noOrganization} />
+      </>
+    )
+  }
+
+  return (
+    <>
+      <PageHeader
+        title={s.title}
+        description={s.desc}
+        actions={
+          <Button
+            onClick={() => void generate.mutate()}
+            disabled={!websiteId || generate.isPending}
+          >
+            {generate.isPending ? s.generating : s.generate}
+          </Button>
+        }
+      />
+
+      <div className="mb-4">
+        <WebsitePicker value={selected} onChange={setSelected} />
+      </div>
+
+      <Alert tone="info" className="mb-4">
+        <p className="font-mono font-medium">{s.formula}</p>
+        <p className="mt-1">{s.formulaNote}</p>
+        <p className="mt-1">{s.approvalNote}</p>
+      </Alert>
+
+      {actionError ? (
+        <Alert className="mb-4">
+          {t.error}: {actionError}
+        </Alert>
+      ) : null}
+      {generateInfo ? (
+        <Alert tone="success" className="mb-4">
+          {generateInfo}
+        </Alert>
+      ) : null}
+
+      {listQuery.isLoading ? (
+        <LoadingState />
+      ) : listQuery.error ? (
+        <ErrorState
+          message={listQuery.error.message}
+          onRetry={() => void listQuery.refetch()}
+        />
+      ) : sorted.length === 0 ? (
+        <EmptyState message={s.noRecs} />
+      ) : (
+        <Card>
+          <CardContent className="pt-6">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{s.bps}</TableHead>
+                  <TableHead>{s.priority}</TableHead>
+                  <TableHead>Title</TableHead>
+                  <TableHead>{s.source}</TableHead>
+                  <TableHead>{s.status}</TableHead>
+                  <TableHead>{s.dueDate}</TableHead>
+                  <TableHead>{t.actions}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {sorted.map((r) => (
+                  <TableRow key={r.id}>
+                    <TableCell className="font-medium">
+                      {r.bps_score === null ? '—' : r.bps_score}
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={priorityVariant(r.priority)}>
+                        {r.priority ?? '—'}
+                      </Badge>
+                    </TableCell>
+                    <TableCell className="max-w-xs">{r.title}</TableCell>
+                    <TableCell>{r.source_type}</TableCell>
+                    <TableCell>
+                      <Badge variant={statusVariant(r.status)}>{r.status}</Badge>
+                    </TableCell>
+                    <TableCell>{r.due_date ? fmtDate(r.due_date, timeZone) : '—'}</TableCell>
+                    <TableCell>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setDetailId(r.id)}
+                      >
+                        {t.viewDetails}
+                      </Button>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      )}
+
+      {detail && org && websiteId ? (
+        <RecommendationDialog
+          rec={detail}
+          orgId={org.id}
+          websiteId={websiteId}
+          s={s}
+          t={t}
+          lang={lang}
+          onClose={() => setDetailId(null)}
+          onChanged={(msg) => {
+            setActionError(msg)
+            void queryClient.invalidateQueries({
+              queryKey: ['recommendations'],
+            })
+          }}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function RecommendationDialog({
+  rec,
+  orgId,
+  websiteId,
+  s,
+  t,
+  lang,
+  onClose,
+  onChanged,
+}: {
+  rec: Recommendation
+  orgId: string
+  websiteId: string
+  s: Record<string, string>
+  t: { error: string; save: string; cancel: string }
+  lang: Lang
+  onClose: () => void
+  onChanged: (error: string | null) => void
+}) {
+  const wire = asWire(rec)
+  const timeZone = useOrgTimezone()
+  const [note, setNote] = useState('')
+  const [localError, setLocalError] = useState<string | null>(null)
+  const [assigneeId, setAssigneeId] = useState(rec.assignee_id ?? '')
+  const [dueDate, setDueDate] = useState(rec.due_date ? rec.due_date.slice(0, 10) : '')
+  const isTerminal = TERMINAL.includes(rec.status)
+  const transitions = VALID_TRANSITIONS[rec.status] ?? []
+
+  const membersQuery = useQuery({
+    queryKey: ['members', orgId],
+    queryFn: () => orgApi.members(orgId),
+  })
+
+  const historyQuery = useQuery({
+    queryKey: ['recommendation-history', orgId, websiteId, rec.id],
+    queryFn: () => recommendationApi.history(orgId, websiteId, rec.id),
+  })
+
+  const changeStatus = useMutation({
+    mutationFn: (to: RecommendationStatus) =>
+      // NOTE: the shared recommendationApi.changeStatus sends
+      // { to_status } but the backend ChangeStatusRequest requires
+      // { status } — that call would fail with 422. Use the shared
+      // axios instance with the correct field name instead.
+      api
+        .patch<Recommendation>(
+          `/organizations/${orgId}/websites/${websiteId}/recommendations/${rec.id}/status`,
+          { status: to, note: note || undefined },
+        )
+        .then((res) => res.data),
+    onSuccess: () => {
+      setLocalError(null)
+      onChanged(null)
+    },
+    onError: (err) => setLocalError(toApiError(err).message),
+  })
+
+  const updateAssignment = useMutation({
+    mutationFn: () =>
+      recommendationApi.update(orgId, websiteId, rec.id, {
+        assignee_id: assigneeId || null,
+        due_date: dueDate || null,
+      }),
+    onSuccess: () => {
+      setLocalError(null)
+      onChanged(null)
+    },
+    onError: (err) => setLocalError(toApiError(err).message),
+  })
+
+  const components = (wire.components ?? {}) as Record<string, unknown>
+  const evidence = (wire.evidence ?? {}) as Record<string, unknown>
+  const expl = plainExplanation(rec, wire, s)
+
+  return (
+    <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
+      <DialogContent className="max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>{s.details}</DialogTitle>
+          <DialogDescription>
+            {rec.formula_version} · {fmtDate(rec.created_at, timeZone)}
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="max-h-[60vh] space-y-4 overflow-auto pr-1">
+          {localError ? (
+            <Alert>
+              {t.error}: {localError}
+            </Alert>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Badge variant={priorityVariant(rec.priority)}>
+              {rec.priority ?? '—'}
+            </Badge>
+            <Badge variant={statusVariant(rec.status)}>{rec.status}</Badge>
+            <span className="text-sm text-muted-foreground">
+              {s.bps}: {rec.bps_score === null ? '—' : rec.bps_score}
+            </span>
+            <span className="text-sm text-muted-foreground">
+              {s.source}: {rec.source_type}
+              {wire.source_key ? ` (${wire.source_key})` : ''}
+            </span>
+          </div>
+
+          <div>
+            <h3 className="font-medium">{rec.title}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">{s.problem}: </span>
+              {wire.problem_description ?? rec.problem ?? '—'}
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">{s.action}: </span>
+              {wire.suggested_action ?? rec.action ?? '—'}
+            </p>
+            <p className="mt-1 text-sm text-muted-foreground">
+              <span className="font-medium text-foreground">{s.expected}: </span>
+              {rec.expected_outcome ?? '—'}
+            </p>
+          </div>
+
+          <div>
+            <h4 className="mb-1 text-sm font-medium">{s.plainTitle}</h4>
+            <p className="text-sm">{expl.intro}</p>
+            {expl.bullets.length > 0 ? (
+              <ul className="mt-2 list-disc space-y-1 pl-5 text-sm">
+                {expl.bullets.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            ) : null}
+            <p className="mt-3 text-sm font-medium">{s.plainNextLabel}</p>
+            <ul className="mt-1 list-disc space-y-1 pl-5 text-sm">
+              {expl.next.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ul>
+          </div>
+
+          <div>
+            <h4 className="mb-1 text-sm font-medium">{s.components}</h4>
+            <ComponentsTable components={components} bpsScore={rec.bps_score} s={s} />
+          </div>
+
+          <div>
+            <h4 className="mb-1 text-sm font-medium">{s.evidence}</h4>
+            <EvidenceDetail
+              evidence={evidence}
+              sourceType={rec.source_type}
+              s={s}
+              lang={lang}
+            />
+          </div>
+
+          {!isTerminal ? (
+            <>
+              <div className="space-y-3 rounded-md border p-3">
+                <p className="text-sm text-muted-foreground">{s.editNote}</p>
+                <div className="grid gap-3 md:grid-cols-2">
+                  <div className="space-y-1">
+                    <Label>{s.assignee}</Label>
+                    <Select
+                      value={assigneeId || 'none'}
+                      onValueChange={(v) => setAssigneeId(v === 'none' ? '' : v)}
+                    >
+                      <SelectTrigger>
+                        <SelectValue placeholder={s.unassigned} />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="none">{s.unassigned}</SelectItem>
+                        {(membersQuery.data?.items ?? []).map((m) => (
+                          <SelectItem key={m.user_id} value={m.user_id}>
+                            {m.name ? `${m.name} (${m.email})` : m.email} — {m.role}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="space-y-1">
+                    <Label>{s.dueDate}</Label>
+                    <Input
+                      type="date"
+                      value={dueDate}
+                      onChange={(e) => setDueDate(e.target.value)}
+                    />
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  disabled={updateAssignment.isPending}
+                  onClick={() => void updateAssignment.mutate()}
+                >
+                  {s.saveAssignment}
+                </Button>
+              </div>
+
+              <div className="space-y-2 rounded-md border p-3">
+                <Label>{s.moveTo}</Label>
+                <Input
+                  placeholder={s.note}
+                  value={note}
+                  onChange={(e) => setNote(e.target.value)}
+                />
+                <div className="flex flex-wrap gap-2">
+                  {transitions.length === 0 ? (
+                    <p className="text-sm text-muted-foreground">{s.terminal}</p>
+                  ) : (
+                    transitions.map((to) => (
+                      <Button
+                        key={to}
+                        size="sm"
+                        variant={to === 'rejected' || to === 'cancelled' ? 'destructive' : 'outline'}
+                        disabled={changeStatus.isPending}
+                        onClick={() => void changeStatus.mutate(to)}
+                      >
+                        {to}
+                      </Button>
+                    ))
+                  )}
+                </div>
+              </div>
+            </>
+          ) : (
+            <Alert tone="info">{s.terminal}</Alert>
+          )}
+
+          <div>
+            <h4 className="mb-1 text-sm font-medium">{s.history}</h4>
+            {historyQuery.isLoading ? (
+              <LoadingState />
+            ) : historyQuery.error ? (
+              <Alert>
+                {t.error}: {historyQuery.error.message}
+              </Alert>
+            ) : (historyQuery.data?.items ?? []).length === 0 ? (
+              <EmptyState message="—" />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>From</TableHead>
+                    <TableHead>To</TableHead>
+                    <TableHead>Note</TableHead>
+                    <TableHead>Date</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {(historyQuery.data?.items ?? []).map((h, i) => {
+                    const row = h as Record<string, unknown>
+                    return (
+                      <TableRow key={String(row.id ?? i)}>
+                        <TableCell>{String(row.from_status ?? '—')}</TableCell>
+                        <TableCell>{String(row.to_status ?? '—')}</TableCell>
+                        <TableCell>{String(row.note ?? '—')}</TableCell>
+                        <TableCell>{fmtDate(String(row.created_at ?? ''), timeZone)}</TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            )}
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}

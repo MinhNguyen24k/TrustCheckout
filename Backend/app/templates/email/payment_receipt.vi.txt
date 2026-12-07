@@ -1,0 +1,16 @@
+Subject: Biên nhận thanh toán TrustCheckout — Gói {plan_name}
+
+Chào {name},
+
+Cảm ơn bạn đã thanh toán. Gói {plan_name} của bạn đã được kích hoạt.
+
+Số tiền: {amount_vnd} VND
+Mã giao dịch: {txn_ref}
+Thời gian thanh toán: {paid_at}
+
+Bạn có thể xem gói đăng ký của mình tại:
+
+{app_url}
+
+Trân trọng,
+Đội ngũ TrustCheckout

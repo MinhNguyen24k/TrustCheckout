@@ -3,22 +3,49 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "trustcheckout-mcp-server"
-version = "0.1.0"
-description = "TrustCheckout MCP Server (Phase 1 skeleton — stub only)"
-requires-python = ">=3.12,<3.14"
-# No MCP SDK dependency is declared in Phase 1. The SDK (and its
-# exact version/API) is verified and added in Phase 12, when the
-# server is actually implemented. Declaring it now would be fake.
-dependencies = []
+name = "trustcheckout-mcp"
+version = "0.12.0"
+description = "TrustCheckout MCP Server — AI tools, resources and prompts over the TrustCheckout backend (Phase 12)"
+requires-python = ">=3.12"
+dependencies = [
+    # Official MCP Python SDK, v2 API (MCPServer; FastMCP was renamed
+    # in mcp 2.x — see docs/phase12/DECISIONS.md).
+    "mcp==2.3.0",
+    # The server imports the Backend package (app.*) directly and
+    # calls its service layer; install the backend in the same venv:
+    #   pip install -e Backend
+    "trustcheckout-backend>=0.1.0",
+    "starlette>=0.37",
+    "uvicorn[standard]>=0.30",
+]
 
 [project.optional-dependencies]
 dev = [
-    "pytest>=8.0,<9",
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "ruff>=0.6",
+    "aiosqlite>=0.20",
+    "httpx>=0.27",
 ]
 
 [project.scripts]
 trustcheckout-mcp = "server.main:main"
 
+[tool.setuptools.packages.find]
+include = ["server*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto"
+# Pin the event-loop scope for async fixtures to "function" (the
+# behaviour pytest-asyncio has always used). Without this,
+# pytest-asyncio 1.x emits a PytestDeprecationWarning on every run
+# that the default will change in a future version.
+asyncio_default_fixture_loop_scope = "function"
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

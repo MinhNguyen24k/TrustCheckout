@@ -1,159 +1,163 @@
-"""Website routes (Phase 2). Thin handlers over
-app/services/website_service.py.
-
-Two URL families share this router: org-scoped creation/listing
-(``/organizations/{org_id}/websites``) and website-scoped detail /
-verification (``/websites/{website_id}/...``).
+"""Website API — /api/v1/organizations/{org_id}/websites (Phase 2,
+Workflow 2). All routes are organization-scoped and role-checked.
+No scanning happens here (Phase 5); verification only proves the caller
+controls the site.
 """
 
+from __future__ import annotations
+
 import uuid
+from typing import Annotated
 
-from fastapi import APIRouter, Depends, Query, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Body, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.deps import get_current_user, get_db
-from app.models.user import User
-from app.models.website import VerificationMethod
-from app.schemas.website import (
-    VerificationCheckResponse,
-    VerificationOut,
-    VerificationStartRequest,
-    VerificationStartResponse,
+from app.core.database import get_db
+from app.core.deps import require_permission
+from app.models.website import WebsiteStatus
+from app.schemas.pagination import page_params, paginate
+from app.schemas.websites import (
+    VerificationAttemptRequest,
+    VerificationAttemptResponse,
+    VerificationCreate,
+    VerificationResponse,
     WebsiteCreate,
-    WebsiteListResponse,
-    WebsiteOut,
+    WebsiteResponse,
     WebsiteUpdate,
 )
-from app.services import website_service
+from app.services import website_service as service
 
-router = APIRouter(tags=["websites"])
+router = APIRouter(prefix="/organizations/{org_id}/websites", tags=["websites"])
 
 
-@router.post(
-    "/organizations/{org_id}/websites",
-    response_model=WebsiteOut,
-    status_code=status.HTTP_201_CREATED,
-)
-def create_website(
-    org_id: uuid.UUID,
+@router.post("", status_code=201)
+async def create_website(
     payload: WebsiteCreate,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> WebsiteOut:
-    website = website_service.create_website(
-        db, org_id=org_id, user=user, name=payload.name, url=payload.url,
-        business_category=payload.business_category, description=payload.description,
+    org_and_member: Annotated[tuple, Depends(require_permission("website.create"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, _ = org_and_member
+    website, verification = await service.create_website(
+        db, org.id, payload.name, str(payload.url), payload.category, payload.description
     )
-    return WebsiteOut.model_validate(website)
+    return {
+        "website": service.website_response(website),
+        "verification": {
+            "method": verification.method.value,
+            "token": verification.token,
+            "instructions": service.verification_instructions(website, verification),
+            "attempts": verification.attempts,
+            "verified_at": None,
+        },
+    }
 
 
-@router.get("/organizations/{org_id}/websites", response_model=WebsiteListResponse)
-def list_websites(
-    org_id: uuid.UUID,
-    status: str | None = Query(default=None),
-    skip: int = Query(0, ge=0),
-    limit: int = Query(20, ge=1, le=100),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> WebsiteListResponse:
-    items, total = website_service.list_websites(
-        db, org_id=org_id, user=user, status=status, skip=skip, limit=limit
-    )
-    return WebsiteListResponse(
-        items=[WebsiteOut.model_validate(w) for w in items],
-        total=total, skip=skip, limit=limit,
-    )
+@router.get("", response_model=dict)
+async def list_websites(
+    org_and_member: Annotated[tuple, Depends(require_permission("website.read"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    pagination: Annotated[tuple[int, int], Depends(page_params)] = (1, 20),
+    status: Annotated[WebsiteStatus | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=200)] = None,
+):
+    org, _ = org_and_member
+    page, page_size = pagination
+    rows, total = await service.list_websites(db, org.id, page, page_size, status, q)
+    return paginate([service.website_response(w) for w in rows], total, page, page_size)
 
 
-@router.get("/websites/{website_id}", response_model=WebsiteOut)
-def get_website(
+@router.get("/{website_id}", response_model=WebsiteResponse)
+async def get_website(
     website_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> WebsiteOut:
-    website = website_service.get_website(db, website_id=website_id, user=user)
-    return WebsiteOut.model_validate(website)
+    org_and_member: Annotated[tuple, Depends(require_permission("website.read"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, _ = org_and_member
+    website = await service.get_website(db, org.id, website_id)
+    return WebsiteResponse(**service.website_response(website))
 
 
-@router.patch("/websites/{website_id}", response_model=WebsiteOut)
-def update_website(
-    website_id: uuid.UUID,
+@router.patch("/{website_id}", response_model=WebsiteResponse)
+async def update_website(
     payload: WebsiteUpdate,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> WebsiteOut:
-    website = website_service.update_website(
-        db, website_id=website_id, user=user, name=payload.name,
-        business_category=payload.business_category, description=payload.description,
+    website_id: uuid.UUID,
+    org_and_member: Annotated[tuple, Depends(require_permission("website.update"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, _ = org_and_member
+    website = await service.get_website(db, org.id, website_id)
+    website = await service.update_website(
+        db,
+        website,
+        payload.name,
+        str(payload.url) if payload.url is not None else None,
+        payload.category,
+        payload.description,
     )
-    return WebsiteOut.model_validate(website)
+    return WebsiteResponse(**service.website_response(website))
 
 
-@router.post("/websites/{website_id}/archive", response_model=WebsiteOut)
-def archive_website(
+@router.post("/{website_id}/archive", response_model=WebsiteResponse)
+async def archive_website(
     website_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> WebsiteOut:
-    website = website_service.archive_website(db, website_id=website_id, user=user)
-    return WebsiteOut.model_validate(website)
+    org_and_member: Annotated[tuple, Depends(require_permission("website.archive"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, _ = org_and_member
+    website = await service.get_website(db, org.id, website_id)
+    website = await service.set_website_status(db, website, WebsiteStatus.ARCHIVED)
+    return WebsiteResponse(**service.website_response(website))
 
 
-@router.post("/websites/{website_id}/restore", response_model=WebsiteOut)
-def restore_website(
+@router.post("/{website_id}/suspend", response_model=WebsiteResponse)
+async def suspend_website(
     website_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> WebsiteOut:
-    website = website_service.restore_website(db, website_id=website_id, user=user)
-    return WebsiteOut.model_validate(website)
+    org_and_member: Annotated[tuple, Depends(require_permission("website.archive"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, _ = org_and_member
+    website = await service.get_website(db, org.id, website_id)
+    website = await service.set_website_status(db, website, WebsiteStatus.SUSPENDED)
+    return WebsiteResponse(**service.website_response(website))
 
 
-@router.post(
-    "/websites/{website_id}/verification/start",
-    response_model=VerificationStartResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-def start_verification(
+@router.post("/{website_id}/verification", response_model=VerificationResponse)
+async def create_verification(
+    payload: VerificationCreate,
     website_id: uuid.UUID,
-    payload: VerificationStartRequest | None = None,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> VerificationStartResponse:
-    record, token, instructions = website_service.start_verification(
-        db, website_id=website_id, user=user,
-        method=VerificationMethod(payload.method) if payload else VerificationMethod.META_TAG,
-    )
-    return VerificationStartResponse(
-        website_id=website_id,
-        method=record.method,
-        token=token,
-        instructions=instructions,
-        expires_at=record.expires_at,
-    )
-
-
-@router.post("/websites/{website_id}/verification/check", response_model=VerificationCheckResponse)
-def check_verification(
-    website_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> VerificationCheckResponse:
-    record = website_service.check_verification(db, website_id=website_id, user=user)
-    return VerificationCheckResponse(
-        website_id=website_id,
-        status=record.status,
-        verified_at=record.verified_at,
-        attempts=record.attempts,
-        last_error=record.last_error,
+    org_and_member: Annotated[tuple, Depends(require_permission("website.update"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, _ = org_and_member
+    website = await service.get_website(db, org.id, website_id)
+    verification = await service.get_or_create_verification(db, website, payload.method)
+    return VerificationResponse(
+        method=verification.method.value,
+        token=verification.token,
+        instructions=service.verification_instructions(website, verification),
+        attempts=verification.attempts,
+        verified_at=verification.verified_at.isoformat() if verification.verified_at else None,
     )
 
 
-@router.get("/websites/{website_id}/verification", response_model=VerificationOut)
-def get_verification(
+@router.post("/{website_id}/verify", response_model=VerificationAttemptResponse)
+async def verify_website(
     website_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> VerificationOut:
-    record = website_service.get_verification(db, website_id=website_id, user=user)
-    return VerificationOut.model_validate(record)
+    payload: Annotated[VerificationAttemptRequest | None, Body()] = None,
+    org_and_member: Annotated[tuple, Depends(require_permission("website.update"))] = None,
+    db: Annotated[AsyncSession, Depends(get_db)] = None,
+):
+    org, _ = org_and_member
+    website = await service.get_website(db, org.id, website_id)
+    method = payload.method if payload is not None else None
+    verification = await service.get_latest_verification(db, website, method)
+    if verification is None:
+        verification = await service.get_or_create_verification(db, website, method)
+    ok, detail = await service.attempt_verification(db, website, verification)
+    return VerificationAttemptResponse(
+        website_id=str(website.id),
+        status=website.status.value,
+        verified=ok,
+        detail=detail,
+        attempts=verification.attempts,
+    )

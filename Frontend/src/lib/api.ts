@@ -1,842 +1,758 @@
-import axios, {
-  type AxiosError,
-  type AxiosInstance,
-  type InternalAxiosRequestConfig,
-} from "axios";
-import i18n from "./i18n";
+import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios'
 import type {
-  Audit,
-  AuditEvidence,
-  AuditFinding,
-  AuditPage,
-  CanonicalField,
+  ActivityLogEntry,
+  AdminActionLogEntry,
+  AdminCustomerDetail,
+  AdminHealth,
+  AdminOrganization,
+  AdminOverview,
+  AdminPaymentOrder,
+  AdminPlan,
+  AdminSubscription,
+  AdminUser,
+  AuditJob,
+  AuditReport,
+  BrowserScanListItem,
+  BrowserScanReport,
+  BrowserScanResult,
+  ChatReply,
   Dataset,
-  DatasetDetail,
-  DatasetEvent,
-  FieldMapping,
+  DetectionRun,
+  Entitlements,
+  EventRow,
+  Finding,
+  FunnelResponse,
   ImportJob,
-  MappingResponse,
   Member,
+  ModuleStatus,
+  OrgSettings,
   Organization,
-  OrganizationOverview,
-  PaginatedResponse,
-  Role,
-  StartAuditRequest,
-  StartAuditResponse,
+  Overview,
+  Page,
+  PaymentOrder,
+  PaymentProvider,
+  Plan,
+  PublicTopic,
+  Recommendation,
+  Report,
+  RiskAssessment,
+  SessionRow,
+  Subscription,
   User,
-  ValidationError,
-  VerificationCheck,
-  VerificationRecord,
-  VerificationStart,
   Website,
-  WebsiteOverview,
-  WebsiteStatus,
-} from "../types";
+} from './types'
 
-/** Centralised API layer (Phase 2).
- *
- * Every Backend call in TrustCheckout must go through this module —
- * never `fetch()` directly from a component, and never a hardcoded
- * URL. Auth uses HttpOnly cookies (`tc_access`, `tc_refresh`), so
- * `withCredentials: true` is required. The access token is ALSO kept
- * in memory (see `setAccessToken`) and sent as a Bearer header when
- * present; it is never written to localStorage.
- *
- * 401 handling: a failed request is retried once after a silent
- * refresh. If the refresh fails, the user is sent to /login (except
- * when already on an auth page). Auth endpoints never trigger the
- * refresh/retry loop.
- */
+export const API_URL =
+  import.meta.env.VITE_API_URL ?? 'http://localhost:8000'
 
-export const api: AxiosInstance = axios.create({
-  baseURL: import.meta.env.VITE_API_URL ?? "http://localhost:8000",
-  // Verification checks fetch a homepage server-side with a 10 s
-  // timeout, so the client timeout must be comfortably larger.
-  timeout: 30_000,
-  headers: { "Content-Type": "application/json" },
+/** Absolute URL for a relative API path (e.g. a screenshot URL
+ * returned as `/api/v1/...`). Plain <img>/<a> navigation: the
+ * auth cookies are HttpOnly SameSite=Lax, so a same-site request
+ * carries them — same pattern as `evidenceFileUrl` (batch #8). */
+export const apiUrl = (path: string) => `${API_URL}${path}`
+
+/** Single axios instance for the whole app (cookies = JWT HttpOnly).
+ * 15s timeout: without one, a hung request hangs forever on the
+ * skeleton (React Query only retries after a failure, and a request
+ * that never settles never fails) — seen 2026-12-05 as pages that
+ * stayed blank until a manual reload. */
+export const api = axios.create({
+  baseURL: `${API_URL}/api/v1`,
   withCredentials: true,
-});
+  timeout: 15_000,
+  headers: { 'Content-Type': 'application/json' },
+})
 
-/* ------------------------------------------------------------------ */
-/* Access token (in-memory only)                                       */
-/* ------------------------------------------------------------------ */
-
-let accessToken: string | null = null;
-
-/** Called by the auth store on login/logout/refresh. Never persist. */
-export function setAccessToken(token: string | null): void {
-  accessToken = token;
-}
-
-api.interceptors.request.use((config: InternalAxiosRequestConfig) => {
-  if (accessToken) {
-    config.headers.set("Authorization", `Bearer ${accessToken}`);
-  }
-  return config;
-});
-
-/* ------------------------------------------------------------------ */
-/* Error shape: {"error": {"code": "string", "message": "string"}}     */
-/* ------------------------------------------------------------------ */
-
-export interface ApiErrorBody {
-  error: { code: string; message: string };
-}
-
-/** Human-readable message from any thrown API error. */
-export function apiErrorMessage(error: unknown): string {
-  if (axios.isAxiosError<ApiErrorBody>(error)) {
-    const message = error.response?.data?.error?.message;
-    if (message) return message;
-    if (error.message) return error.message;
-  }
-  if (error instanceof Error) return error.message;
-  return i18n.t("common.unknownError");
-}
-
-/** Machine-readable error code (validation_error, unauthorized, …). */
-export function apiErrorCode(error: unknown): string | undefined {
-  if (axios.isAxiosError<ApiErrorBody>(error)) {
-    return error.response?.data?.error?.code;
-  }
-  return undefined;
-}
-
-/* ------------------------------------------------------------------ */
-/* 401 -> refresh once -> redirect to /login                           */
-/* ------------------------------------------------------------------ */
-
-const AUTH_PATHS = ["/login", "/register", "/verify-email"];
+/** Silent token refresh (batch #8, 2026-12-06). The access JWT
+ * (HttpOnly cookie `tc_access`) lasts 15 minutes; the backend
+ * already rotates a 30-day refresh token via POST /auth/refresh,
+ * but nothing ever called it — every session silently died after
+ * 15 minutes with 401 "Authentication required" and the only
+ * recovery was a manual re-login. This interceptor fixes that:
+ * on a 401 it refreshes once and retries the original request
+ * once, invisibly to the user.
+ *
+ * Rules: concurrent 401s share one in-flight refresh (no refresh
+ * storm); the auth endpoints themselves are never intercepted
+ * (a failing login/refresh must stay a plain 401, never loop);
+ * exactly one retry per request; a failed refresh rejects, so
+ * the app treats the user as logged out exactly as before. */
 const AUTH_ENDPOINTS = [
-  "/auth/login",
-  "/auth/register",
-  "/auth/refresh",
-  "/auth/verify-email",
-  "/auth/resend-verification",
-];
+  '/auth/login',
+  '/auth/register',
+  '/auth/refresh',
+  '/auth/google',
+  '/auth/verify-email',
+]
 
-function redirectToLogin(): void {
-  if (
-    typeof window !== "undefined" &&
-    !AUTH_PATHS.includes(window.location.pathname)
-  ) {
-    window.location.href = "/login";
-  }
+function isAuthEndpoint(url: string | undefined): boolean {
+  if (!url) return false
+  const path = url.split('?')[0]
+  return AUTH_ENDPOINTS.some((p) => path === p || path.endsWith(p))
 }
 
-let refreshPromise: Promise<string> | null = null;
+type RetryableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
 
-function doRefresh(): Promise<string> {
+let refreshPromise: Promise<void> | null = null
+
+function refreshAccessToken(): Promise<void> {
   if (!refreshPromise) {
-    refreshPromise = api
-      .post<RefreshResponse>("/api/v1/auth/refresh")
-      .then((response) => {
-        setAccessToken(response.data.access_token);
-        return response.data.access_token;
-      })
-      .finally(() => {
-        refreshPromise = null;
-      });
+    const attempt = api.post('/auth/refresh').then(() => undefined)
+    refreshPromise = attempt
+    // Clear the shared promise once it settles, so the next 401
+    // starts a fresh refresh instead of reusing a stale one. The
+    // derived promise always resolves (clear returns undefined),
+    // so a failed refresh leaves no unhandled rejection behind.
+    const clear = () => {
+      if (refreshPromise === attempt) refreshPromise = null
+    }
+    void attempt.then(clear, clear)
   }
-  return refreshPromise;
-}
-
-interface RetryableConfig extends InternalAxiosRequestConfig {
-  _retry?: boolean;
+  return refreshPromise
 }
 
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
-    const config = error.config as RetryableConfig | undefined;
-    if (error.response?.status !== 401 || !config) throw error;
-    const url = config.url ?? "";
-    // Auth endpoints manage their own failures; never loop on them.
-    if (AUTH_ENDPOINTS.some((path) => url.includes(path))) throw error;
-    // Already retried once: session is gone.
-    if (config._retry) {
-      redirectToLogin();
-      throw error;
+    const config = error.config as RetryableConfig | undefined
+    if (
+      !config ||
+      config._retried ||
+      error.response?.status !== 401 ||
+      isAuthEndpoint(config.url)
+    ) {
+      return Promise.reject(error)
     }
-    config._retry = true;
+    config._retried = true
     try {
-      await doRefresh();
-      return api(config);
+      await refreshAccessToken()
     } catch {
-      setAccessToken(null);
-      redirectToLogin();
-      throw error;
+      return Promise.reject(error)
     }
+    return api.request(config)
   },
-);
+)
 
-/* ------------------------------------------------------------------ */
-/* Shared request types                                                */
-/* ------------------------------------------------------------------ */
-
-export interface ListParams {
-  skip?: number;
-  limit?: number;
+export class ApiError extends Error {
+  status: number
+  code?: string
+  constructor(message: string, status: number, code?: string) {
+    super(message)
+    this.status = status
+    this.code = code
+  }
 }
 
-function paginationParams(params: ListParams): Record<string, number> {
-  return { skip: params.skip ?? 0, limit: params.limit ?? 20 };
+export function toApiError(err: unknown): ApiError {
+  if (err instanceof AxiosError) {
+    if (err.code === 'ECONNABORTED') {
+      return new ApiError(
+        'Request timed out — the server did not respond within 15 seconds',
+        0,
+        'timeout',
+      )
+    }
+    const data = err.response?.data as
+      | {
+          detail?: string | { message?: string; code?: string }
+          error?: { message?: string; code?: string }
+        }
+      | undefined
+    const detail = data?.detail
+    const error = data?.error
+    const message =
+      typeof detail === 'string'
+        ? detail
+        : detail?.message ?? error?.message ?? err.message
+    const code =
+      typeof detail === 'object' ? detail.code : error?.code
+    return new ApiError(message, err.response?.status ?? 0, code)
+  }
+  if (err instanceof Error) return new ApiError(err.message, 0)
+  return new ApiError('Unknown error', 0)
 }
 
-/* ------------------------------------------------------------------ */
-/* Health (Phase 1, kept)                                              */
-/* ------------------------------------------------------------------ */
-
-export interface HealthResponse {
-  status: string;
-  service: string;
+async function req<T>(fn: () => Promise<{ data: T }>): Promise<T> {
+  try {
+    const res = await fn()
+    return res.data
+  } catch (err) {
+    throw toApiError(err)
+  }
 }
 
-/** GET /api/v1/health */
-export async function getHealth(): Promise<HealthResponse> {
-  const response = await api.get<HealthResponse>("/api/v1/health");
-  return response.data;
+/* ---------------- Auth ---------------- */
+
+export const authApi = {
+  register: (body: { name: string; email: string; password: string }) =>
+    req<{ user: User; dev_verification_url?: string | null; message?: string }>(
+      () => api.post('/auth/register', body),
+    ),
+  verifyEmail: (token: string) =>
+    req<{ user: User }>(() => api.post('/auth/verify-email', { token })),
+  login: (body: { email: string; password: string }) =>
+    req<{ user: User }>(() => api.post('/auth/login', body)),
+  loginGoogle: (idToken: string) =>
+    req<{ user: User }>(() =>
+      api.post('/auth/google', { id_token: idToken }),
+    ),
+  logout: () => req(() => api.post('/auth/logout')),
+  logoutAll: () => req(() => api.post('/auth/logout-all')),
+  me: () => req<User>(() => api.get('/auth/me')),
 }
 
-/* ------------------------------------------------------------------ */
-/* Auth                                                                */
-/* ------------------------------------------------------------------ */
+/* ---------------- Organizations ---------------- */
 
-export interface RegisterRequest {
-  email: string;
-  password: string;
-  full_name: string;
+export const orgApi = {
+  list: () => req<Page<Organization>>(() => api.get('/organizations')),
+  create: (name: string) =>
+    req<Organization>(() => api.post('/organizations', { name })),
+  get: (orgId: string) =>
+    req<Organization>(() => api.get(`/organizations/${orgId}`)),
+  members: (orgId: string) =>
+    req<Page<Member>>(() => api.get(`/organizations/${orgId}/members`)),
+  addMember: (orgId: string, email: string, role: string) =>
+    req<Member>(() =>
+      api.post(`/organizations/${orgId}/members`, { email, role }),
+    ),
+  changeRole: (orgId: string, userId: string, role: string) =>
+    req<Member>(() =>
+      api.patch(`/organizations/${orgId}/members/${userId}`, { role }),
+    ),
+  removeMember: (orgId: string, userId: string) =>
+    req(() => api.delete(`/organizations/${orgId}/members/${userId}`)),
+  overview: (orgId: string) =>
+    req<Overview>(() => api.get(`/organizations/${orgId}/overview`)),
 }
 
-export interface RegisterResponse {
-  user: User;
-  /** Dev-only: present only while no SMTP is configured. */
-  verification_url?: string;
+/* ---------------- Websites ---------------- */
+
+export const websiteApi = {
+  list: (orgId: string) =>
+    req<Page<Website>>(() =>
+      api.get(`/organizations/${orgId}/websites`),
+    ),
+  create: (
+    orgId: string,
+    body: { name: string; url: string; category?: string; description?: string },
+  ) =>
+    req<{ website: Website; verification: Record<string, unknown> }>(() =>
+      api.post(`/organizations/${orgId}/websites`, body),
+    ),
+  get: (orgId: string, websiteId: string) =>
+    req<Website>(() =>
+      api.get(`/organizations/${orgId}/websites/${websiteId}`),
+    ),
+  update: (orgId: string, websiteId: string, body: Partial<Website>) =>
+    req<Website>(() =>
+      api.patch(`/organizations/${orgId}/websites/${websiteId}`, body),
+    ),
+  archive: (orgId: string, websiteId: string) =>
+    req<Website>(() =>
+      api.post(`/organizations/${orgId}/websites/${websiteId}/archive`),
+    ),
+  suspend: (orgId: string, websiteId: string) =>
+    req<Website>(() =>
+      api.post(`/organizations/${orgId}/websites/${websiteId}/suspend`),
+    ),
+  verification: (orgId: string, websiteId: string, method?: string) =>
+    req<Record<string, unknown>>(() =>
+      api.post(
+        `/organizations/${orgId}/websites/${websiteId}/verification`,
+        { method: method ?? 'meta_tag' },
+      ),
+    ),
+  verify: (orgId: string, websiteId: string, method?: string) =>
+    req<Record<string, unknown>>(() =>
+      api.post(`/organizations/${orgId}/websites/${websiteId}/verify`, {
+        method,
+      }),
+    ),
 }
 
-/** POST /api/v1/auth/register -> 201 */
-export async function register(
-  payload: RegisterRequest,
-): Promise<RegisterResponse> {
-  const response = await api.post<RegisterResponse>(
-    "/api/v1/auth/register",
-    payload,
-  );
-  return response.data;
+/* ---------------- Audits + findings ---------------- */
+
+export const auditApi = {
+  create: (
+    orgId: string,
+    websiteId: string,
+    body: { max_pages?: number; max_depth?: number; capture_screenshots?: boolean },
+  ) =>
+    req<{ job: AuditJob; execution_mode?: string }>(() =>
+      api.post(
+        `/organizations/${orgId}/websites/${websiteId}/audits`,
+        body,
+      ),
+    ),
+  list: (orgId: string, websiteId: string) =>
+    req<Page<AuditJob>>(() =>
+      api.get(`/organizations/${orgId}/websites/${websiteId}/audits`),
+    ),
+  get: (orgId: string, websiteId: string, auditId: string) =>
+    req<AuditJob>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/audits/${auditId}`,
+      ),
+    ),
+  report: (orgId: string, websiteId: string, auditId: string) =>
+    req<AuditReport>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/audits/${auditId}/report`,
+      ),
+    ),
+  // Full URL for one evidence file (screenshot PNG or HTML
+  // snapshot). Plain <img>/<a> navigation: the auth cookies are
+  // HttpOnly SameSite=Lax, path "/", so a same-site request from
+  // localhost:5173 to localhost:8000 carries them — no fetch+blob
+  // workaround is needed (batch #8, 2026-12-06).
+  evidenceFileUrl: (orgId: string, websiteId: string, auditId: string, evidenceId: string) =>
+    `${API_URL}/api/v1/organizations/${orgId}/websites/${websiteId}/audits/${auditId}/evidence/${evidenceId}`,
+  cancel: (orgId: string, websiteId: string, auditId: string) =>
+    req<AuditJob>(() =>
+      api.post(
+        `/organizations/${orgId}/websites/${websiteId}/audits/${auditId}/cancel`,
+      ),
+    ),
+  detect: (orgId: string, websiteId: string, auditId: string) =>
+    req<Record<string, unknown>>(() =>
+      api.post(
+        `/organizations/${orgId}/websites/${websiteId}/audits/${auditId}/detect`,
+      ),
+    ),
+  // Browser scan (batch #13): scan HTML the user supplies — pasted
+  // in the app or captured by the Chrome extension — instead of a
+  // server-side crawl. No AuditJob, no quota consumed. The
+  // extension may also attach a screenshot data URL (batch #20).
+  browserScan: (
+    orgId: string,
+    websiteId: string,
+    body: { url: string; html: string; title?: string; screenshot?: string },
+  ) =>
+    req<BrowserScanResult>(() =>
+      api.post(
+        `/organizations/${orgId}/websites/${websiteId}/browser-scans`,
+        body,
+      ),
+    ),
+  // Browser-scan history + per-scan report (batch #23). The list
+  // is most recent first; the report is the browser equivalent of
+  // the audit report — run + URL + time + screenshot + the run's
+  // real findings grouped by category/severity/status + the stored
+  // HTML path. Both are read-only; a scan with no findings reports
+  // zero, never an invented number. Built against the endpoint
+  // shape specified for batch #23 (the backend adds these two
+  // GETs alongside the existing POST /browser-scans).
+  browserScans: (orgId: string, websiteId: string) =>
+    req<Page<BrowserScanListItem>>(() =>
+      api.get(`/organizations/${orgId}/websites/${websiteId}/browser-scans`),
+    ),
+  browserScanReport: (orgId: string, websiteId: string, runId: string) =>
+    req<BrowserScanReport>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/browser-scans/${runId}`,
+      ),
+    ),
+  detectionRuns: (orgId: string, websiteId: string, auditId: string) =>
+    req<Page<DetectionRun>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/audits/${auditId}/detection-runs`,
+      ),
+    ),
+  auditFindings: (orgId: string, websiteId: string, auditId: string) =>
+    req<Page<Finding>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/audits/${auditId}/findings`,
+      ),
+    ),
+  orgFindings: (orgId: string, params?: Record<string, string>) =>
+    req<Page<Finding>>(() =>
+      api.get(`/organizations/${orgId}/findings`, { params }),
+    ),
+  getFinding: (orgId: string, findingId: string, lang?: string) =>
+    req<Finding>(() =>
+      api.get(`/organizations/${orgId}/findings/${findingId}`, {
+        params: lang ? { lang } : undefined,
+      }),
+    ),
+  reviewFinding: (
+    orgId: string,
+    findingId: string,
+    body: { status: string; note?: string },
+  ) =>
+    req<Finding>(() =>
+      api.post(`/organizations/${orgId}/findings/${findingId}/review`, body),
+    ),
 }
 
-export interface LoginRequest {
-  email: string;
-  password: string;
+/* ---------------- Data management ---------------- */
+
+export const dataApi = {
+  uploadImport: (orgId: string, websiteId: string, file: File, name?: string) => {
+    const form = new FormData()
+    form.append('file', file)
+    form.append('website_id', websiteId)
+    if (name) form.append('name', name)
+    return req<Record<string, unknown>>(() =>
+      api.post(`/organizations/${orgId}/imports`, form, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      }),
+    )
+  },
+  listImports: (orgId: string) =>
+    req<Page<ImportJob>>(() => api.get(`/organizations/${orgId}/imports`)),
+  getImport: (orgId: string, importId: string) =>
+    req<ImportJob>(() =>
+      api.get(`/organizations/${orgId}/imports/${importId}`),
+    ),
+  importErrors: (orgId: string, importId: string) =>
+    req<Page<Record<string, unknown>>>(() =>
+      api.get(`/organizations/${orgId}/imports/${importId}/errors`),
+    ),
+  previewImport: (orgId: string, importId: string, mapping: Record<string, string>) =>
+    req<Record<string, unknown>>(() =>
+      api.post(`/organizations/${orgId}/imports/${importId}/preview`, {
+        mapping,
+      }),
+    ),
+  confirmImport: (orgId: string, importId: string) =>
+    req<{ import_job: ImportJob; dataset: Dataset }>(() =>
+      api.post(`/organizations/${orgId}/imports/${importId}/confirm`, {}),
+    ),
+  listDatasets: (orgId: string) =>
+    req<Page<Dataset>>(() => api.get(`/organizations/${orgId}/datasets`)),
+  getDataset: (orgId: string, datasetId: string) =>
+    req<Dataset>(() =>
+      api.get(`/organizations/${orgId}/datasets/${datasetId}`),
+    ),
+  listEvents: (orgId: string, datasetId: string, params?: Record<string, string>) =>
+    req<Page<EventRow>>(() =>
+      api.get(`/organizations/${orgId}/datasets/${datasetId}/events`, {
+        params,
+      }),
+    ),
+  deleteDataset: (orgId: string, datasetId: string) =>
+    req(() => api.delete(`/organizations/${orgId}/datasets/${datasetId}`)),
 }
 
-export interface LoginResponse {
-  access_token: string;
-  token_type: string;
-  user: User;
+/* ---------------- Journey + process mining ---------------- */
+
+export const journeyApi = {
+  funnel: (orgId: string, websiteId: string, params?: Record<string, string>) =>
+    req<FunnelResponse>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/journey/funnel`,
+        { params },
+      ),
+    ),
+  sessions: (orgId: string, websiteId: string, params?: Record<string, string>) =>
+    req<Page<SessionRow> & { funnel?: FunnelResponse }>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/journey/sessions`,
+        { params },
+      ),
+    ),
 }
 
-/** POST /api/v1/auth/login -> 200 + Set-Cookie tc_access, tc_refresh */
-export async function login(payload: LoginRequest): Promise<LoginResponse> {
-  const response = await api.post<LoginResponse>("/api/v1/auth/login", payload);
-  return response.data;
+export const processMiningApi = {
+  dfg: (orgId: string, websiteId: string, params?: Record<string, string>) =>
+    req<Record<string, unknown>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/dfg`,
+        { params },
+      ),
+    ),
+  variants: (orgId: string, websiteId: string, params?: Record<string, string>) =>
+    req<Record<string, unknown>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/variants`,
+        { params },
+      ),
+    ),
+  bottlenecks: (orgId: string, websiteId: string, params?: Record<string, string>) =>
+    req<Record<string, unknown>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/bottlenecks`,
+        { params },
+      ),
+    ),
+  conformance: (orgId: string, websiteId: string, params?: Record<string, string>) =>
+    req<Record<string, unknown>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/conformance`,
+        { params },
+      ),
+    ),
+  caseTimes: (orgId: string, websiteId: string, params?: Record<string, string>) =>
+    req<Record<string, unknown>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/case-times`,
+        { params },
+      ),
+    ),
+  compare: (
+    orgId: string,
+    websiteId: string,
+    datasetAId: string,
+    datasetBId: string,
+    params?: Record<string, string>,
+  ) =>
+    req<Record<string, unknown>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/compare`,
+        { params: { dataset_a_id: datasetAId, dataset_b_id: datasetBId, ...params } },
+      ),
+    ),
 }
 
-export interface RefreshResponse {
-  access_token: string;
-  token_type: string;
+/* ---------------- Risk + recommendations ---------------- */
+
+export const riskApi = {
+  compute: (orgId: string, websiteId: string, body: Record<string, unknown> = {}) =>
+    req<RiskAssessment>(() =>
+      api.post(
+        `/organizations/${orgId}/websites/${websiteId}/risk/compute`,
+        body,
+      ),
+    ),
+  list: (orgId: string, websiteId: string) =>
+    req<Page<RiskAssessment>>(() =>
+      api.get(`/organizations/${orgId}/websites/${websiteId}/risk`),
+    ),
+  latest: (orgId: string, websiteId: string) =>
+    req<RiskAssessment>(() =>
+      api.get(`/organizations/${orgId}/websites/${websiteId}/risk/latest`),
+    ),
 }
 
-/** POST /api/v1/auth/refresh -> 200 (rotates the refresh token) */
-export async function refresh(): Promise<RefreshResponse> {
-  const response = await api.post<RefreshResponse>("/api/v1/auth/refresh");
-  return response.data;
+export const recommendationApi = {
+  generate: (orgId: string, websiteId: string, lang: string) =>
+    req<Record<string, unknown>>(() =>
+      api.post(
+        `/organizations/${orgId}/websites/${websiteId}/recommendations/generate?lang=${lang}`,
+      ),
+    ),
+  list: (orgId: string, websiteId: string, lang: string, params?: Record<string, string>) =>
+    req<Page<Recommendation>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/recommendations`,
+        { params: { lang, ...params } },
+      ),
+    ),
+  get: (orgId: string, websiteId: string, id: string, lang: string) =>
+    req<Recommendation>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/recommendations/${id}?lang=${lang}`,
+      ),
+    ),
+  history: (orgId: string, websiteId: string, id: string) =>
+    req<Page<Record<string, unknown>>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/recommendations/${id}/history`,
+      ),
+    ),
+  changeStatus: (
+    orgId: string,
+    websiteId: string,
+    id: string,
+    body: { status: string; note?: string },
+  ) =>
+    req<Recommendation>(() =>
+      api.patch(
+        `/organizations/${orgId}/websites/${websiteId}/recommendations/${id}/status`,
+        body,
+      ),
+    ),
+  update: (
+    orgId: string,
+    websiteId: string,
+    id: string,
+    body: Record<string, unknown>,
+  ) =>
+    req<Recommendation>(() =>
+      api.patch(
+        `/organizations/${orgId}/websites/${websiteId}/recommendations/${id}`,
+        body,
+      ),
+    ),
 }
 
-/** POST /api/v1/auth/logout -> 200 {ok:true}, revokes session */
-export async function logout(): Promise<{ ok: boolean }> {
-  const response = await api.post<{ ok: boolean }>("/api/v1/auth/logout");
-  return response.data;
+/* ---------------- Reports + settings ---------------- */
+
+export const reportApi = {
+  create: (
+    orgId: string,
+    body: { report_type: string; website_id?: string },
+  ) => req<Report>(() => api.post(`/organizations/${orgId}/reports`, body)),
+  list: (orgId: string) =>
+    req<Page<Report>>(() => api.get(`/organizations/${orgId}/reports`)),
+  get: (orgId: string, reportId: string) =>
+    req<Report>(() => api.get(`/organizations/${orgId}/reports/${reportId}`)),
+  exportUrl: (orgId: string, reportId: string, format: string) =>
+    `${API_URL}/api/v1/organizations/${orgId}/reports/${reportId}/export?format=${format}`,
 }
 
-/** GET /api/v1/auth/me -> 200 user (requires auth) */
-export async function getMe(): Promise<User> {
-  const response = await api.get<User>("/api/v1/auth/me");
-  return response.data;
+export const settingsApi = {
+  get: (orgId: string) =>
+    req<OrgSettings>(() => api.get(`/organizations/${orgId}/settings`)),
+  update: (orgId: string, body: Partial<OrgSettings>) =>
+    req<OrgSettings>(() => api.patch(`/organizations/${orgId}/settings`, body)),
+  roles: (orgId: string) =>
+    req<Record<string, unknown>>(() =>
+      api.get(`/organizations/${orgId}/roles`),
+    ),
+  activityLog: (orgId: string, params?: Record<string, string>) =>
+    req<Page<ActivityLogEntry>>(() =>
+      api.get(`/organizations/${orgId}/activity-log`, { params }),
+    ),
 }
 
-export interface VerifyEmailResponse {
-  ok: boolean;
-  email: string;
-}
+/* ---------------- Billing ---------------- */
 
-/** GET /api/v1/auth/verify-email?token=... -> 200 */
-export async function verifyEmail(token: string): Promise<VerifyEmailResponse> {
-  const response = await api.get<VerifyEmailResponse>(
-    "/api/v1/auth/verify-email",
-    { params: { token } },
-  );
-  return response.data;
-}
-
-/** POST /api/v1/auth/verify-email {token} -> 200 (accepted by contract) */
-export async function verifyEmailPost(
-  token: string,
-): Promise<VerifyEmailResponse> {
-  const response = await api.post<VerifyEmailResponse>(
-    "/api/v1/auth/verify-email",
-    { token },
-  );
-  return response.data;
-}
-
-export interface ResendVerificationResponse {
-  ok: boolean;
-  /** Dev-only: present only while no SMTP is configured. */
-  verification_url?: string;
-}
-
-/** POST /api/v1/auth/resend-verification {email} -> 200 (always ok:true) */
-export async function resendVerification(
-  email: string,
-): Promise<ResendVerificationResponse> {
-  const response = await api.post<ResendVerificationResponse>(
-    "/api/v1/auth/resend-verification",
-    { email },
-  );
-  return response.data;
-}
-
-/* ------------------------------------------------------------------ */
-/* Organizations                                                       */
-/* ------------------------------------------------------------------ */
-
-export interface CreateOrganizationRequest {
-  name: string;
-}
-
-/** POST /api/v1/organizations {name} -> 201, creator becomes Owner */
-export async function createOrganization(
-  payload: CreateOrganizationRequest,
-): Promise<Organization> {
-  const response = await api.post<Organization>(
-    "/api/v1/organizations",
-    payload,
-  );
-  return response.data;
-}
-
-/** GET /api/v1/organizations -> list my orgs (paginated) */
-export async function listOrganizations(
-  params: ListParams = {},
-): Promise<PaginatedResponse<Organization>> {
-  const response = await api.get<PaginatedResponse<Organization>>(
-    "/api/v1/organizations",
-    { params: paginationParams(params) },
-  );
-  return response.data;
-}
-
-/** GET /api/v1/organizations/{org_id} -> org detail (member only) */
-export async function getOrganization(orgId: string): Promise<Organization> {
-  const response = await api.get<Organization>(`/api/v1/organizations/${orgId}`);
-  return response.data;
-}
-
-/**
- * GET /api/v1/organizations/{org_id}/members -> list members.
- * The contract shows the member objects without pinning a wrapper;
- * accept both a bare array and a paginated {items} response.
- */
-export async function listMembers(orgId: string): Promise<Member[]> {
-  const response = await api.get<
-    Member[] | PaginatedResponse<Member>
-  >(`/api/v1/organizations/${orgId}/members`);
-  const data = response.data;
-  return Array.isArray(data) ? data : data.items;
-}
-
-export interface UpdateMemberRequest {
-  role: Role;
-}
-
-/**
- * PATCH /api/v1/organizations/{org_id}/members/{user_id} {role}.
- * Owner/Admin only; cannot change Owner, cannot demote last Owner
- * (enforced by the backend).
- */
-export async function updateMember(
-  orgId: string,
-  userId: string,
-  payload: UpdateMemberRequest,
-): Promise<Member> {
-  const response = await api.patch<Member>(
-    `/api/v1/organizations/${orgId}/members/${userId}`,
-    payload,
-  );
-  return response.data;
-}
-
-/**
- * DELETE /api/v1/organizations/{org_id}/members/{user_id}.
- * Owner/Admin only; cannot remove last Owner (enforced by backend).
- */
-export async function removeMember(orgId: string, userId: string): Promise<void> {
-  await api.delete(`/api/v1/organizations/${orgId}/members/${userId}`);
-}
-
-/* ------------------------------------------------------------------ */
-/* Websites                                                            */
-/* ------------------------------------------------------------------ */
-
-export interface CreateWebsiteRequest {
-  name: string;
-  url: string;
-  business_category?: string;
-  description?: string;
-}
-
-export interface UpdateWebsiteRequest {
-  name?: string;
-  business_category?: string;
-  description?: string;
-}
-
-/** POST /api/v1/organizations/{org_id}/websites -> 201, status pending_verification */
-export async function createWebsite(
-  orgId: string,
-  payload: CreateWebsiteRequest,
-): Promise<Website> {
-  const response = await api.post<Website>(
-    `/api/v1/organizations/${orgId}/websites`,
-    payload,
-  );
-  return response.data;
-}
-
-export interface ListWebsitesParams extends ListParams {
-  status?: WebsiteStatus;
-}
-
-/** GET /api/v1/organizations/{org_id}/websites -> list, filter ?status= */
-export async function listWebsites(
-  orgId: string,
-  params: ListWebsitesParams = {},
-): Promise<PaginatedResponse<Website>> {
-  const response = await api.get<PaginatedResponse<Website>>(
-    `/api/v1/organizations/${orgId}/websites`,
-    {
-      params: {
-        ...paginationParams(params),
-        ...(params.status ? { status: params.status } : {}),
-      },
+export const billingApi = {
+  plans: () => req<Plan[]>(() => api.get('/billing/plans')),
+  publicPlans: () => req<Plan[]>(() => api.get('/billing/public/plans')),
+  providers: () => req<PaymentProvider[]>(() => api.get('/billing/providers')),
+  createOrder: (
+    orgId: string,
+    body: {
+      plan_code: string
+      provider?: string
+      billing_period?: string
+      return_url?: string
+      confirm_plan_change?: boolean
     },
-  );
-  return response.data;
+  ) =>
+    req<PaymentOrder>(() =>
+      api.post(`/organizations/${orgId}/billing/orders`, body),
+    ),
+  listOrders: (orgId: string) =>
+    req<Page<PaymentOrder>>(() =>
+      api.get(`/organizations/${orgId}/billing/orders`),
+    ),
+  getOrder: (orgId: string, orderId: string) =>
+    req<PaymentOrder>(() =>
+      api.get(`/organizations/${orgId}/billing/orders/${orderId}`),
+    ),
+  subscription: (orgId: string) =>
+    req<Subscription | null>(() =>
+      api.get(`/organizations/${orgId}/billing/subscription`),
+    ),
+  cancelSubscription: (orgId: string) =>
+    req<Subscription>(() =>
+      api.post(`/organizations/${orgId}/billing/subscription/cancel`),
+    ),
+  entitlements: (orgId: string) =>
+    req<Entitlements>(() =>
+      api.get(`/organizations/${orgId}/billing/entitlements`),
+    ),
 }
 
-/** GET /api/v1/websites/{website_id} -> detail (member of its org only) */
-export async function getWebsite(websiteId: string): Promise<Website> {
-  const response = await api.get<Website>(`/api/v1/websites/${websiteId}`);
-  return response.data;
+/* ---------------- Platform admin ---------------- */
+
+export const adminApi = {
+  overview: () => req<AdminOverview>(() => api.get('/admin/overview')),
+  users: (params?: Record<string, string>) =>
+    req<Page<AdminUser>>(() => api.get('/admin/users', { params })),
+  user: (userId: string) =>
+    req<AdminUser>(() => api.get(`/admin/users/${userId}`)),
+  organizations: (params?: Record<string, string>) =>
+    req<Page<AdminOrganization>>(() =>
+      api.get('/admin/organizations', { params }),
+    ),
+  organization: (orgId: string) =>
+    req<AdminOrganization>(() => api.get(`/admin/organizations/${orgId}`)),
+  subscriptions: (params?: Record<string, string>) =>
+    req<Page<AdminSubscription>>(() =>
+      api.get('/admin/subscriptions', { params }),
+    ),
+  paymentOrders: (params?: Record<string, string>) =>
+    req<Page<AdminPaymentOrder>>(() =>
+      api.get('/admin/payment-orders', { params }),
+    ),
+  plans: () => req<AdminPlan[]>(() => api.get('/admin/plans')),
+  createPlan: (body: Record<string, unknown>) =>
+    req<AdminPlan>(() => api.post('/admin/plans', body)),
+  updatePlan: (planId: string, body: Record<string, unknown>) =>
+    req<AdminPlan>(() => api.patch(`/admin/plans/${planId}`, body)),
+  deletePlan: (planId: string) =>
+    req<{ id: string; code: string; name: string }>(() =>
+      api.delete(`/admin/plans/${planId}`),
+    ),
+  assignSubscription: (
+    orgId: string,
+    body: { plan_code: string; billing_period: string; end_at?: string },
+  ) =>
+    req<AdminSubscription>(() =>
+      api.post(`/admin/organizations/${orgId}/subscriptions`, body),
+    ),
+  updateSubscription: (
+    subscriptionId: string,
+    body: Record<string, unknown>,
+  ) =>
+    req<AdminSubscription>(() =>
+      api.patch(`/admin/subscriptions/${subscriptionId}`, body),
+    ),
+  cancelSubscription: (subscriptionId: string) =>
+    req<AdminSubscription>(() =>
+      api.delete(`/admin/subscriptions/${subscriptionId}`),
+    ),
+  customerDetail: (userId: string) =>
+    req<AdminCustomerDetail>(() =>
+      api.get(`/admin/users/${userId}/customer-detail`),
+    ),
+  createUser: (body: { name: string; email: string; password: string }) =>
+    req<AdminUser>(() => api.post('/admin/users', body)),
+  updateUser: (userId: string, body: Record<string, unknown>) =>
+    req<AdminUser>(() => api.patch(`/admin/users/${userId}`, body)),
+  deleteUser: (userId: string) =>
+    req<{ id: string; email: string }>(() =>
+      api.delete(`/admin/users/${userId}`),
+    ),
+  deleteOrganization: (orgId: string) =>
+    req<{ id: string; name: string }>(() =>
+      api.delete(`/admin/organizations/${orgId}`),
+    ),
+  setUserLocked: (userId: string, isActive: boolean) =>
+    req<AdminUser>(() =>
+      api.patch(`/admin/users/${userId}/lock`, { is_active: isActive }),
+    ),
+  setUserPlatformAdmin: (userId: string, isPlatformAdmin: boolean) =>
+    req<AdminUser>(() =>
+      api.patch(`/admin/users/${userId}/platform-admin`, {
+        is_platform_admin: isPlatformAdmin,
+      }),
+    ),
+  health: () => req<AdminHealth>(() => api.get('/admin/health')),
+  activity: (params?: Record<string, string>) =>
+    req<Page<AdminActionLogEntry>>(() =>
+      api.get('/admin/activity', { params }),
+    ),
 }
 
-/**
- * PATCH /api/v1/websites/{website_id} {name?, business_category?, description?}.
- * Analyst+. URL cannot be changed in Phase 2.
- */
-export async function updateWebsite(
-  websiteId: string,
-  payload: UpdateWebsiteRequest,
-): Promise<Website> {
-  const response = await api.patch<Website>(
-    `/api/v1/websites/${websiteId}`,
-    payload,
-  );
-  return response.data;
+/* ---------------- Chatbots ---------------- */
+
+export const chatApi = {
+  publicTopics: (language: string) =>
+    req<PublicTopic[]>(() =>
+      api.get('/chat/public/topics', { params: { language } }),
+    ),
+  publicChat: (message: string, language: string) =>
+    req<ChatReply>(() =>
+      api.post('/chat/public', { message, language }),
+    ),
+  assistantChat: (
+    orgId: string,
+    message: string,
+    language: string,
+    websiteId?: string,
+  ) =>
+    req<ChatReply>(() =>
+      api.post(`/organizations/${orgId}/chat/assistant`, {
+        message,
+        language,
+        website_id: websiteId ?? null,
+      }),
+    ),
 }
 
-/** POST /api/v1/websites/{website_id}/archive -> Analyst+, status archived */
-export async function archiveWebsite(websiteId: string): Promise<Website> {
-  const response = await api.post<Website>(
-    `/api/v1/websites/${websiteId}/archive`,
-  );
-  return response.data;
-}
-
-/**
- * POST /api/v1/websites/{website_id}/restore -> Analyst+.
- * Restored websites go back to pending_verification and must re-verify.
- */
-export async function restoreWebsite(websiteId: string): Promise<Website> {
-  const response = await api.post<Website>(
-    `/api/v1/websites/${websiteId}/restore`,
-  );
-  return response.data;
-}
-
-/**
- * POST /api/v1/websites/{website_id}/verification/start -> 201/200
- * {method, token, instructions:{meta_tag, well_known_url}, expires_at}.
- * Analyst+; website must not be archived.
- */
-export async function startVerification(
-  websiteId: string,
-): Promise<VerificationStart> {
-  const response = await api.post<VerificationStart>(
-    `/api/v1/websites/${websiteId}/verification/start`,
-  );
-  return response.data;
-}
-
-/**
- * POST /api/v1/websites/{website_id}/verification/check -> 200
- * {status, verified_at?, attempts, last_error?}.
- * Analyst+. On success status=verified; on failure it stays
- * pending_verification (or verification_failed after 5 failures).
- */
-export async function checkVerification(
-  websiteId: string,
-): Promise<VerificationCheck> {
-  const response = await api.post<VerificationCheck>(
-    `/api/v1/websites/${websiteId}/verification/check`,
-  );
-  return response.data;
-}
-
-/** GET /api/v1/websites/{website_id}/verification -> current record */
-export async function getVerification(
-  websiteId: string,
-): Promise<VerificationRecord> {
-  const response = await api.get<VerificationRecord>(
-    `/api/v1/websites/${websiteId}/verification`,
-  );
-  return response.data;
-}
-
-/* ------------------------------------------------------------------ */
-/* Business Overview (Phase 3)                                         */
-/*                                                                     */
-/* Both endpoints return ONLY real data: website/verification state,  */
-/* member counts and ActivityLog rows. Future modules (audits, dark   */
-/* patterns, journeys, billing) come back as `not_available` — never */
-/* as invented numbers. Datasets stopped being "not available" in    */
-/* Phase 4 (see the Data Management API below); an older backend may */
-/* still list them, and the overview page filters that entry out.    */
-/* ------------------------------------------------------------------ */
-
-/** GET /api/v1/websites/{website_id}/overview -> website overview */
-export async function getWebsiteOverview(
-  websiteId: string,
-): Promise<WebsiteOverview> {
-  const response = await api.get<WebsiteOverview>(
-    `/api/v1/websites/${websiteId}/overview`,
-  );
-  return response.data;
-}
-
-/** GET /api/v1/organizations/{org_id}/overview -> org overview */
-export async function getOrganizationOverview(
-  orgId: string,
-): Promise<OrganizationOverview> {
-  const response = await api.get<OrganizationOverview>(
-    `/api/v1/organizations/${orgId}/overview`,
-  );
-  return response.data;
-}
-
-/* ------------------------------------------------------------------ */
-/* Data Management (Phase 4)                                           */
-/*                                                                     */
-/* CSV import jobs, field mappings and datasets. The upload is the    */
-/* only multipart call in the app: it overrides the instance's       */
-/* JSON Content-Type with multipart/form-data for that request only. */
-/* ------------------------------------------------------------------ */
-
-/**
- * POST /api/v1/websites/{website_id}/imports (multipart, field `file`)
- * -> 201. The backend detects the header row and returns the column
- * names in `columns`.
- */
-export async function uploadImport(
-  websiteId: string,
-  file: File,
-): Promise<ImportJob> {
-  const formData = new FormData();
-  formData.append("file", file);
-  const response = await api.post<ImportJob>(
-    `/api/v1/websites/${websiteId}/imports`,
-    formData,
-    { headers: { "Content-Type": "multipart/form-data" } },
-  );
-  return response.data;
-}
-
-/** GET /api/v1/websites/{website_id}/imports -> import jobs, newest first */
-export async function listImports(
-  websiteId: string,
-  params: ListParams = {},
-): Promise<PaginatedResponse<ImportJob>> {
-  const response = await api.get<PaginatedResponse<ImportJob>>(
-    `/api/v1/websites/${websiteId}/imports`,
-    { params: paginationParams(params) },
-  );
-  return response.data;
-}
-
-/** GET /api/v1/imports/{job_id} -> job detail incl. quality report */
-export async function getImportJob(jobId: string): Promise<ImportJob> {
-  const response = await api.get<ImportJob>(`/api/v1/imports/${jobId}`);
-  return response.data;
-}
-
-export interface SubmitMappingRequest {
-  /** csv_column -> canonical field. */
-  mapping: Record<string, CanonicalField>;
-  /** Reuse a saved mapping instead of / in addition to `mapping`. */
-  saved_mapping_id?: string;
-  /** Save this mapping under a name for reuse. */
-  save_as_name?: string;
-}
-
-/**
- * POST /api/v1/imports/{job_id}/mapping -> {job, quality_report}.
- * Required canonical fields (case_id, activity, timestamp) must
- * each be mapped; the backend validates and returns 422 otherwise.
- * On success the job is status `validated` and the dry-run quality
- * report is attached to it (also refetched via GET job).
- */
-export async function submitMapping(
-  jobId: string,
-  payload: SubmitMappingRequest,
-): Promise<MappingResponse> {
-  const response = await api.post<MappingResponse>(
-    `/api/v1/imports/${jobId}/mapping`,
-    payload,
-  );
-  return response.data;
-}
-
-/** GET /api/v1/imports/{job_id}/validation-errors?skip&limit */
-export async function listValidationErrors(
-  jobId: string,
-  params: ListParams = {},
-): Promise<PaginatedResponse<ValidationError>> {
-  const response = await api.get<PaginatedResponse<ValidationError>>(
-    `/api/v1/imports/${jobId}/validation-errors`,
-    { params: paginationParams(params) },
-  );
-  return response.data;
-}
-
-/** POST /api/v1/imports/{job_id}/confirm -> job (status running) */
-export async function confirmImport(jobId: string): Promise<ImportJob> {
-  const response = await api.post<ImportJob>(`/api/v1/imports/${jobId}/confirm`);
-  return response.data;
-}
-
-/** POST /api/v1/imports/{job_id}/rerun -> job (re-runs a failed job) */
-export async function rerunImport(jobId: string): Promise<ImportJob> {
-  const response = await api.post<ImportJob>(`/api/v1/imports/${jobId}/rerun`);
-  return response.data;
-}
-
-/** GET /api/v1/websites/{website_id}/field-mappings -> saved mappings */
-export async function listFieldMappings(
-  websiteId: string,
-): Promise<FieldMapping[]> {
-  const response = await api.get<
-    FieldMapping[] | PaginatedResponse<FieldMapping>
-  >(`/api/v1/websites/${websiteId}/field-mappings`);
-  const data = response.data;
-  return Array.isArray(data) ? data : data.items;
-}
-
-export interface SaveFieldMappingRequest {
-  name: string;
-  mapping: Record<string, CanonicalField>;
-}
-
-/** POST /api/v1/websites/{website_id}/field-mappings {name, mapping} */
-export async function saveFieldMapping(
-  websiteId: string,
-  payload: SaveFieldMappingRequest,
-): Promise<FieldMapping> {
-  const response = await api.post<FieldMapping>(
-    `/api/v1/websites/${websiteId}/field-mappings`,
-    payload,
-  );
-  return response.data;
-}
-
-export interface ListDatasetsParams extends ListParams {
-  /** Archived datasets are excluded by the backend by default;
-   * the management page wants to see (and restore) them. */
-  includeArchived?: boolean;
-}
-
-/**
- * GET /api/v1/websites/{website_id}/datasets -> datasets.
- * `include_archived=true` by default so archived datasets stay
- * visible in the management list with their archived badge.
- */
-export async function listDatasets(
-  websiteId: string,
-  params: ListDatasetsParams = {},
-): Promise<PaginatedResponse<Dataset>> {
-  const response = await api.get<PaginatedResponse<Dataset>>(
-    `/api/v1/websites/${websiteId}/datasets`,
-    {
-      params: {
-        ...paginationParams(params),
-        include_archived: params.includeArchived ?? true,
-      },
-    },
-  );
-  return response.data;
-}
-
-/** GET /api/v1/datasets/{dataset_id} -> detail incl. quality + samples */
-export async function getDataset(datasetId: string): Promise<DatasetDetail> {
-  const response = await api.get<DatasetDetail>(`/api/v1/datasets/${datasetId}`);
-  return response.data;
-}
-
-/** POST /api/v1/datasets/{dataset_id}/archive -> dataset (archived) */
-export async function archiveDataset(datasetId: string): Promise<Dataset> {
-  const response = await api.post<Dataset>(`/api/v1/datasets/${datasetId}/archive`);
-  return response.data;
-}
-
-/** POST /api/v1/datasets/{dataset_id}/restore -> dataset */
-export async function restoreDataset(datasetId: string): Promise<Dataset> {
-  const response = await api.post<Dataset>(`/api/v1/datasets/${datasetId}/restore`);
-  return response.data;
-}
-
-export interface ListDatasetEventsParams extends ListParams {
-  case_id?: string;
-  activity?: string;
-}
-
-/** GET /api/v1/datasets/{dataset_id}/events?skip&limit&case_id&activity */
-export async function listDatasetEvents(
-  datasetId: string,
-  params: ListDatasetEventsParams = {},
-): Promise<PaginatedResponse<DatasetEvent>> {
-  const response = await api.get<PaginatedResponse<DatasetEvent>>(
-    `/api/v1/datasets/${datasetId}/events`,
-    {
-      params: {
-        ...paginationParams(params),
-        ...(params.case_id ? { case_id: params.case_id } : {}),
-        ...(params.activity ? { activity: params.activity } : {}),
-      },
-    },
-  );
-  return response.data;
-}
-
-/* ------------------------------------------------------------------ */
-/* Website Audit (Phase 5)                                             */
-/*                                                                     */
-/* Endpoints follow the contract agreed with the Backend agent       */
-/* (API_CONTRACT_PHASE5.md did not exist when the frontend was      */
-/* written). Audit statuses: queued, running, completed,            */
-/* partially_succeeded, failed, cancelled. Writes need Analyst+;  */
-/* Viewer is read-only (403, enforced by the backend).              */
-/* ------------------------------------------------------------------ */
-
-/**
- * POST /api/v1/websites/{website_id}/audits -> 202
- * {job_id, status: "queued"}. Body: start_url (defaults to the
- * website URL server-side), max_pages (default 20, max 100),
- * max_depth (default 2, max 3).
- */
-export async function startAudit(
-  websiteId: string,
-  payload: StartAuditRequest,
-): Promise<StartAuditResponse> {
-  const response = await api.post<StartAuditResponse>(
-    `/api/v1/websites/${websiteId}/audits`,
-    payload,
-  );
-  return response.data;
-}
-
-/** GET /api/v1/websites/{website_id}/audits -> audits, newest first */
-export async function listAudits(
-  websiteId: string,
-  params: ListParams = {},
-): Promise<PaginatedResponse<Audit>> {
-  const response = await api.get<PaginatedResponse<Audit>>(
-    `/api/v1/websites/${websiteId}/audits`,
-    { params: paginationParams(params) },
-  );
-  return response.data;
-}
-
-/** GET /api/v1/audits/{audit_id} -> audit detail (status, progress, counts, config) */
-export async function getAudit(auditId: string): Promise<Audit> {
-  const response = await api.get<Audit>(`/api/v1/audits/${auditId}`);
-  return response.data;
-}
-
-/** GET /api/v1/audits/{audit_id}/pages -> crawled pages */
-export async function listAuditPages(
-  auditId: string,
-  params: ListParams = {},
-): Promise<PaginatedResponse<AuditPage>> {
-  const response = await api.get<PaginatedResponse<AuditPage>>(
-    `/api/v1/audits/${auditId}/pages`,
-    { params: paginationParams(params) },
-  );
-  return response.data;
-}
-
-/** GET /api/v1/audits/{audit_id}/findings -> crawl findings */
-export async function listAuditFindings(
-  auditId: string,
-  params: ListParams = {},
-): Promise<PaginatedResponse<AuditFinding>> {
-  const response = await api.get<PaginatedResponse<AuditFinding>>(
-    `/api/v1/audits/${auditId}/findings`,
-    { params: paginationParams(params) },
-  );
-  return response.data;
-}
-
-/** GET /api/v1/audits/{audit_id}/evidence -> evidence items */
-export async function listAuditEvidence(
-  auditId: string,
-  params: ListParams = {},
-): Promise<PaginatedResponse<AuditEvidence>> {
-  const response = await api.get<PaginatedResponse<AuditEvidence>>(
-    `/api/v1/audits/${auditId}/evidence`,
-    { params: paginationParams(params) },
-  );
-  return response.data;
-}
-
-/**
- * GET /api/v1/audits/{audit_id}/evidence/{evidence_id}/file ->
- * image/file bytes. Fetched through axios (not a plain <img> src)
- * so the HttpOnly cookie / Bearer token is sent with the request;
- * callers turn the Blob into an object URL.
- */
-export async function fetchEvidenceFile(
-  auditId: string,
-  evidenceId: string,
-): Promise<Blob> {
-  const response = await api.get<Blob>(
-    `/api/v1/audits/${auditId}/evidence/${evidenceId}/file`,
-    { responseType: "blob" },
-  );
-  return response.data;
-}
-
-/** POST /api/v1/audits/{audit_id}/cancel -> audit (cancelled) */
-export async function cancelAudit(auditId: string): Promise<Audit> {
-  const response = await api.post<Audit>(`/api/v1/audits/${auditId}/cancel`);
-  return response.data;
-}
+export type { ModuleStatus }

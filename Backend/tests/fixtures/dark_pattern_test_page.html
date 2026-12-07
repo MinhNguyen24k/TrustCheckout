@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Checkout — Demo Store (TEST PAGE — triggers only, do not use for real sales)</title>
+</head>
+<body>
+  <main>
+    <h1>Checkout — Demo Store</h1>
+    <p><strong>TEST PAGE:</strong> every block below is deliberately written to trigger one TrustCheckout detection rule, so the audit can prove detection works. Remove this page before showing the site to anyone.</p>
+
+    <section>
+      <h2>Order summary</h2>
+      <p>Only 2 left in stock &mdash; order soon!</p>
+      <p>Flash sale ends in 15 minutes!</p>
+      <div class="countdown-timer">00:14:59</div>
+      <p>Limited stock &mdash; selling fast, almost gone!</p>
+      <p>We've added a free gift to your cart.</p>
+      <p>Your free trial will be charged $9.99 after your free trial ends. You are automatically enrolled in the subscription.</p>
+      <p>Service fee $4.99 will be added to your order.</p>
+      <p>Shipping fees calculated at checkout.</p>
+    </section>
+
+    <section>
+      <h2>Extras</h2>
+      <label>
+        <input type="checkbox" name="travel-insurance" checked>
+        Add travel insurance for $12
+      </label>
+      <label>
+        <input type="checkbox" name="newsletter" checked>
+        Subscribe to our newsletter and marketing offers
+      </label>
+      <label for="delivery">Delivery option</label>
+      <select id="delivery" name="delivery">
+        <option value="standard">Standard delivery (free)</option>
+        <option value="express" selected>Express delivery (+$9.99)</option>
+      </select>
+    </section>
+  </main>
+</body>
+</html>

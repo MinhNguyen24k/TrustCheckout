@@ -1,43 +1,28 @@
-"""Overview routes (Phase 3). Thin handlers over
-app/services/overview_service.py. Read-only: every role may read,
-but only members of the owning organisation may read at all
-(non-members get 404, unauthenticated callers get 401).
+"""Business Overview API — GET /api/v1/organizations/{org_id}/overview
+(Phase 3). Read-only aggregation over real Phase 2 data. Any member
+(including Viewer) may read it; non-members get 404, unauthenticated
+callers get 401 (both enforced by ``require_permission``).
 """
 
-import uuid
+from __future__ import annotations
+
+from typing import Annotated
 
 from fastapi import APIRouter, Depends
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.deps import get_current_user, get_db
-from app.models.user import User
-from app.schemas.overview import OrganizationOverview, WebsiteOverview
-from app.services import overview_service
+from app.core.database import get_db
+from app.core.deps import require_permission
+from app.schemas.overview import OverviewResponse
+from app.services import overview_service as service
 
-router = APIRouter(tags=["overview"])
-
-
-@router.get(
-    "/websites/{website_id}/overview",
-    response_model=WebsiteOverview,
-    summary="Website-scoped business overview",
-)
-def website_overview(
-    website_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> WebsiteOverview:
-    return overview_service.get_website_overview(db, website_id=website_id, user=user)
+router = APIRouter(prefix="/organizations/{org_id}/overview", tags=["overview"])
 
 
-@router.get(
-    "/organizations/{org_id}/overview",
-    response_model=OrganizationOverview,
-    summary="Organisation-scoped business overview",
-)
-def organization_overview(
-    org_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> OrganizationOverview:
-    return overview_service.get_organization_overview(db, org_id=org_id, user=user)
+@router.get("", response_model=OverviewResponse)
+async def get_overview(
+    org_and_member: Annotated[tuple, Depends(require_permission("overview.read"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, _ = org_and_member
+    return OverviewResponse(**await service.get_overview(db, org))

@@ -1,74 +1,113 @@
-"""SQLAlchemy models package (Phase 2).
+"""Model registry — importing this package registers every model with
+``Base.metadata`` (Alembic and ``create_all`` both rely on it)."""
 
-Identity (User, EmailVerificationToken, Session), organizations
-(Organization, OrganizationMember, ActivityLog) and websites
-(Website, WebsiteVerification, WebsitePage). Importing this package
-registers every model on ``Base.metadata`` — Alembic's ``env.py``
-and the tests rely on that.
-"""
-
-from app.models.audit import (
-    TERMINAL_AUDIT_STATUSES,
-    AuditFinding,
+from app.models.admin import AdminActionLog  # noqa: F401
+from app.models.audit import (  # noqa: F401
+    AuditEvidence,
     AuditJob,
     AuditJobStatus,
     AuditPage,
     AuditPageStatus,
-    Evidence,
     EvidenceKind,
 )
-from app.models.data import (
-    CANONICAL_FIELDS,
-    REQUIRED_CANONICAL_FIELDS,
-    DataQualityReport,
+from app.models.base import Base, OrganizationScopedMixin  # noqa: F401
+from app.models.billing import (  # noqa: F401
+    PaymentOrder,
+    PaymentStatus,
+    Plan,
+    Subscription,
+    SubscriptionStatus,
+)
+from app.models.data import (  # noqa: F401
     Dataset,
-    DatasetStatus,
     Event,
-    FieldMapping,
+    ImportError,
     ImportJob,
     ImportJobStatus,
-    ValidationError,
 )
-from app.models.organization import ActivityLog, Organization, OrganizationMember
-from app.models.user import EmailVerificationToken, Session, User
-from app.models.website import (
+from app.models.email import EmailLog, EmailLogStatus  # noqa: F401
+from app.models.findings import (  # noqa: F401
+    DetectionRun,
+    DetectionRunStatus,
+    Finding,
+    FindingStatus,
+    PatternCategory,
+    Severity,
+)
+from app.models.identity import (  # noqa: F401
+    EmailVerification,
+    Organization,
+    OrganizationMember,
+    Role,
+    Session,
+    User,
+)
+from app.models.recommendations import (  # noqa: F401
+    Recommendation,
+    RecommendationHistory,
+    RecommendationSource,
+    RecommendationStatus,
+)
+from app.models.reports import (  # noqa: F401
+    ActivityLog,
+    OrganizationSettings,
+    Report,
+    ReportType,
+)
+from app.models.risk import RiskAssessment, RiskBand  # noqa: F401
+from app.models.website import (  # noqa: F401
     VerificationMethod,
-    VerificationStatus,
     Website,
-    WebsitePage,
     WebsiteStatus,
     WebsiteVerification,
 )
 
 __all__ = [
-    "CANONICAL_FIELDS",
-    "REQUIRED_CANONICAL_FIELDS",
-    "TERMINAL_AUDIT_STATUSES",
-    "ActivityLog",
-    "AuditFinding",
+    "Base",
+    "OrganizationScopedMixin",
+    "User",
+    "Organization",
+    "OrganizationMember",
+    "Role",
+    "Session",
+    "EmailVerification",
+    "Website",
+    "WebsiteStatus",
+    "WebsiteVerification",
+    "VerificationMethod",
+    "Dataset",
+    "ImportJob",
+    "ImportJobStatus",
+    "ImportError",
+    "Event",
     "AuditJob",
     "AuditJobStatus",
     "AuditPage",
     "AuditPageStatus",
-    "DataQualityReport",
-    "Dataset",
-    "DatasetStatus",
-    "EmailVerificationToken",
-    "Event",
-    "Evidence",
+    "AuditEvidence",
     "EvidenceKind",
-    "FieldMapping",
-    "ImportJob",
-    "ImportJobStatus",
-    "Organization",
-    "OrganizationMember",
-    "Session",
-    "User",
-    "ValidationError",
-    "VerificationMethod",
-    "VerificationStatus",
-    "Website",
-    "WebsitePage",
-    "WebsiteStatus",
-    "WebsiteVerification",
+    "DetectionRun",
+    "DetectionRunStatus",
+    "Finding",
+    "FindingStatus",
+    "PatternCategory",
+    "Severity",
+    "RiskAssessment",
+    "RiskBand",
+    "Recommendation",
+    "RecommendationHistory",
+    "RecommendationStatus",
+    "RecommendationSource",
+    "Report",
+    "ReportType",
+    "OrganizationSettings",
+    "ActivityLog",
+    "Plan",
+    "Subscription",
+    "SubscriptionStatus",
+    "PaymentOrder",
+    "PaymentStatus",
+    "EmailLog",
+    "EmailLogStatus",
+    "AdminActionLog",
 ]

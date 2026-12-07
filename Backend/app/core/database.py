@@ -1,56 +1,51 @@
-"""Database engine / session / declarative base (Phase 2).
+"""SQLAlchemy 2 async engine / session.
 
-``create_engine`` is lazy: importing this module never opens a
-connection, so importing the app without a running PostgreSQL is
-fine. Tests override the ``get_db`` dependency with an in-memory
-SQLite session instead of touching this engine.
+Phase 1: infrastructure only. No business tables exist yet; the engine is
+used by the /api/v1/health database check (``SELECT 1``).
 """
 
-from collections.abc import Generator
-from datetime import UTC, datetime
+from __future__ import annotations
 
-from sqlalchemy import DateTime, create_engine, func
-from sqlalchemy.orm import DeclarativeBase, Session, mapped_column, sessionmaker
+from collections.abc import AsyncIterator
 
-from app.core.config import get_settings
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-settings = get_settings()
+from app.core.config import Settings, get_settings
 
-
-def ensure_aware(value: datetime) -> datetime:
-    """Return an aware datetime. SQLite stores datetimes naive (it
-    has no timestamptz), while PostgreSQL returns aware ones; expiry
-    comparisons must work on both, so naive values are read as UTC."""
-    if value.tzinfo is None:
-        return value.replace(tzinfo=UTC)
-    return value
-
-engine = create_engine(settings.database_url, pool_pre_ping=True)
-SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False)
+_engine = None
+_session_factory = None
 
 
-class Base(DeclarativeBase):
-    """Declarative base for all TrustCheckout models."""
+def get_engine(settings: Settings):
+    global _engine
+    if _engine is None:
+        _engine = create_async_engine(
+            settings.database_url,
+            pool_pre_ping=True,
+            pool_size=5,
+            max_overflow=5,
+        )
+    return _engine
 
 
-class TimestampMixin:
-    """created_at / updated_at (timestamptz), server-managed."""
-
-    created_at = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
-    )
-    updated_at = mapped_column(
-        DateTime(timezone=True),
-        server_default=func.now(),
-        onupdate=func.now(),
-        nullable=False,
-    )
+def get_session_factory(settings: Settings) -> async_sessionmaker[AsyncSession]:
+    global _session_factory
+    if _session_factory is None:
+        _session_factory = async_sessionmaker(
+            get_engine(settings), class_=AsyncSession, expire_on_commit=False
+        )
+    return _session_factory
 
 
-def get_db() -> Generator[Session, None, None]:
-    """FastAPI dependency: one session per request, always closed."""
-    db = SessionLocal()
-    try:
-        yield db
-    finally:
-        db.close()
+async def get_db() -> AsyncIterator[AsyncSession]:
+    """FastAPI dependency. Phase 2 services use this for real queries.
+
+    NOTE: this function deliberately takes no parameters. An earlier
+    version accepted ``settings`` as a plain parameter, and FastAPI
+    treated it as a body field of every endpoint using ``get_db``,
+    which made request bodies require a ``{"payload": ...}`` wrapper.
+    Settings are read inside, via ``get_settings()``.
+    """
+    factory = get_session_factory(get_settings())
+    async with factory() as session:
+        yield session

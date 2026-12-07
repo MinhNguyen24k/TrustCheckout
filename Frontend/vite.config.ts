@@ -1,24 +1,28 @@
-import { defineConfig } from "vite";
-import react from "@vitejs/plugin-react";
-import tailwindcss from "@tailwindcss/vite";
-import path from "node:path";
+import tailwindcss from '@tailwindcss/vite'
+import react from '@vitejs/plugin-react'
+import path from 'node:path'
+import { defineConfig } from 'vite'
 
-// TrustCheckout Frontend — Vite config (Phase 1 skeleton).
-// Dev server runs on port 5173, matching the Shadcn Admin template
-// Alan runs locally. The API base URL is read from VITE_API_URL
-// (see .env.example); no proxy is configured in Phase 1.
+// https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: {
     alias: {
-      "@": path.resolve(__dirname, "./src"),
+      '@': path.resolve(import.meta.dirname, './src'),
     },
   },
   server: {
     port: 5173,
-    host: true,
+  },
+  build: {
+    // Entry chunk is the framework baseline (React + router + query +
+    // axios, ~513 kB); every page is code-split into its own small
+    // chunk, so 600 kB is the honest warning threshold here.
+    chunkSizeWarningLimit: 600,
   },
   preview: {
-    port: 4173,
+    // Same port as the dev server: the backend's default CORS_ORIGINS
+    // allow http://localhost:5173, so preview must use it too.
+    port: 5173,
   },
-});
+})

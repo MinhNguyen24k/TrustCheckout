@@ -1,107 +1,220 @@
-"""Overview service (Phase 3): website-scoped and organisation-scoped
-Business Overview, built ONLY from data that really exists.
+"""Business overview service — Phase 3, extended in Phases 4–11.
 
-Rules:
-- Tenant isolation first: a non-member gets 404, exactly like the
-  Phase 2 website/organisation services (a foreign organisation is
-  indistinguishable from a missing one).
-- Read-only for every role: ``websites:read`` /
-  ``organizations:read`` are granted to all four roles (Owner,
-  Admin, Analyst, Viewer), so any member can read the overview.
-- No invented metrics: counts are COUNT(*) over real rows,
-  ``pages_count`` is the real ``website_pages`` row count (still 0:
-  Phase 5 collects pages into the audit-scoped ``audit_pages``
-  table, not ``website_pages``), and future modules are listed
-  under ``not_available`` instead of being reported as zeros.
+Aggregates only data that actually exists in the database (Phase 2
+organizations, memberships, websites, verification attempts; Phase 4
+datasets; Phase 5 audits; Phase 6 findings; Phase 7 journey sessions;
+Phase 8 traces; Phase 9 assessments; Phase 10 recommendations;
+Phase 11 reports). Every module now has a real data source, so no
+module is reported as ``not_implemented`` any more.
 """
 
-import uuid
+from __future__ import annotations
 
-from sqlalchemy.orm import Session
+from datetime import UTC, datetime
 
-from app.models.organization import ActivityLog
-from app.models.user import User
-from app.repositories.overview import OverviewRepository
-from app.repositories.website import WebsiteVerificationRepository
-from app.schemas.overview import (
-    ActivityItem,
-    MembersByRole,
-    OrganizationOverview,
-    VerificationSummary,
-    WebsiteOverview,
-    WebsiteStatusCounts,
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.data import Dataset
+from app.models.identity import Organization, OrganizationMember, Role
+from app.models.website import Website, WebsiteStatus, WebsiteVerification
+from app.services import (
+    audit_service,
+    detection_service,
+    journey_service,
+    process_mining_service,
+    recommendation_service,
+    report_service,
+    risk_service,
+    website_service,
 )
-from app.schemas.website import WebsiteOut
-from app.security.permissions import Role, require_permission
-from app.services.organization_service import get_organization_for_member
-from app.services.website_service import _get_website_for_user
+
+# Modules with no data source yet: none — every module in the
+# overview now has a real data source (reports arrived in Phase 11).
+NOT_IMPLEMENTED_MODULES: tuple[tuple[str, int, str], ...] = ()
+
+# How many recent items the overview returns. Fixed, not user-supplied:
+# the overview is a snapshot, not a list endpoint (lists stay paginated).
+RECENT_LIMIT = 5
 
 
-def _to_activity_item(entry: ActivityLog, actor_email: str | None) -> ActivityItem:
-    return ActivityItem(
-        id=entry.id,
-        action=entry.action,
-        entity_type=entry.entity_type,
-        entity_id=entry.entity_id,
-        user_id=entry.user_id,
-        actor_email=actor_email,
-        created_at=entry.created_at,
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value is not None else None
+
+
+async def get_overview(db: AsyncSession, org: Organization) -> dict:
+    org_id = org.id
+
+    # --- Websites: one GROUP BY, counted from real rows. ----------------
+    status_rows = await db.execute(
+        select(Website.status, func.count())
+        .where(Website.organization_id == org_id)
+        .group_by(Website.status)
     )
+    by_status = {status.value: 0 for status in WebsiteStatus}
+    for status, count in status_rows.all():
+        by_status[status.value] = int(count)
+    total_websites = sum(by_status.values())
+    verified = by_status[WebsiteStatus.VERIFIED.value]
+    verified_percentage = round(100 * verified / total_websites, 1) if total_websites else None
 
+    # --- Members: one GROUP BY. ------------------------------------------
+    role_rows = await db.execute(
+        select(OrganizationMember.role, func.count())
+        .where(OrganizationMember.organization_id == org_id)
+        .group_by(OrganizationMember.role)
+    )
+    by_role = {role.value: 0 for role in Role}
+    for role, count in role_rows.all():
+        by_role[role.value] = int(count)
+    total_members = sum(by_role.values())
 
-def get_website_overview(
-    db: Session, *, website_id: uuid.UUID, user: User
-) -> WebsiteOverview:
-    """Website-scoped overview for one website the caller may see."""
-    website, member = _get_website_for_user(db, website_id, user)
-    require_permission(Role(member.role), "websites:read")
-    repo = OverviewRepository(db)
-    record = WebsiteVerificationRepository(db).get_by_website(website.id)
-    activity = [
-        _to_activity_item(entry, email)
-        for entry, email in repo.recent_activity_for_website(website.id)
+    # --- Recent websites (newest first). ---------------------------------
+    recent_rows = await db.execute(
+        select(Website)
+        .where(Website.organization_id == org_id)
+        .order_by(Website.created_at.desc())
+        .limit(RECENT_LIMIT)
+    )
+    recent_websites = [website_service.website_response(w) for w in recent_rows.scalars().all()]
+
+    # --- Verification attempts: only rows with at least one attempt. -----
+    attempt_rows = await db.execute(
+        select(WebsiteVerification, Website)
+        .join(Website, Website.id == WebsiteVerification.website_id)
+        .where(
+            Website.organization_id == org_id,
+            WebsiteVerification.attempts > 0,
+        )
+        .order_by(WebsiteVerification.last_attempt_at.desc())
+        .limit(RECENT_LIMIT)
+    )
+    recent_attempts = [
+        {
+            "website_id": str(website.id),
+            "website_name": website.name,
+            "domain": website.domain,
+            "website_status": website.status.value,
+            "method": verification.method.value,
+            "attempts": verification.attempts,
+            "last_attempt_at": _iso(verification.last_attempt_at),
+            "verified_at": _iso(verification.verified_at),
+            "last_error": verification.last_error,
+            "verified": verification.verified_at is not None,
+        }
+        for verification, website in attempt_rows.all()
     ]
-    return WebsiteOverview(
-        website=WebsiteOut.model_validate(website),
-        verification=(
-            VerificationSummary.model_validate(record) if record is not None else None
-        ),
-        pages_count=repo.pages_count(website.id),
-        recent_activity=activity,
+    total_attempts_row = await db.execute(
+        select(func.coalesce(func.sum(WebsiteVerification.attempts), 0))
+        .join(Website, Website.id == WebsiteVerification.website_id)
+        .where(Website.organization_id == org_id)
     )
-
-
-def get_organization_overview(
-    db: Session, *, org_id: uuid.UUID, user: User
-) -> OrganizationOverview:
-    """Organisation-scoped overview: website/member counts and
-    the organisation's recent activity."""
-    org, member = get_organization_for_member(db, org_id, user)
-    require_permission(Role(member.role), "organizations:read")
-    repo = OverviewRepository(db)
-    status_counts = repo.website_status_counts(org.id)
-    role_counts = repo.members_by_role(org.id)
-    activity = [
-        _to_activity_item(entry, email)
-        for entry, email in repo.recent_activity_for_org(org.id)
-    ]
-    return OrganizationOverview(
-        organization_id=org.id,
-        organization_name=org.name,
-        websites=WebsiteStatusCounts(
-            total=sum(status_counts.values()),
-            pending_verification=status_counts.get("pending_verification", 0),
-            verified=status_counts.get("verified", 0),
-            verification_failed=status_counts.get("verification_failed", 0),
-            suspended=status_counts.get("suspended", 0),
-            archived=status_counts.get("archived", 0),
-        ),
-        members_total=sum(role_counts.values()),
-        members_by_role=MembersByRole(
-            owner=role_counts.get("owner", 0),
-            admin=role_counts.get("admin", 0),
-            analyst=role_counts.get("analyst", 0),
-            viewer=role_counts.get("viewer", 0),
-        ),
-        recent_activity=activity,
+    total_attempts = int(total_attempts_row.scalar_one())
+    successful_row = await db.execute(
+        select(func.count())
+        .select_from(WebsiteVerification)
+        .join(Website, Website.id == WebsiteVerification.website_id)
+        .where(
+            Website.organization_id == org_id,
+            WebsiteVerification.verified_at.is_not(None),
+        )
     )
+    successful_verifications = int(successful_row.scalar_one())
+    attempted_row = await db.execute(
+        select(func.count(func.distinct(WebsiteVerification.website_id)))
+        .join(Website, Website.id == WebsiteVerification.website_id)
+        .where(
+            Website.organization_id == org_id,
+            WebsiteVerification.attempts > 0,
+        )
+    )
+    websites_with_attempts = int(attempted_row.scalar_one())
+
+    # --- Datasets (Phase 4): a real count of validated datasets. -------
+    dataset_count_row = await db.execute(
+        select(func.count()).select_from(Dataset).where(Dataset.organization_id == org_id)
+    )
+    dataset_count = int(dataset_count_row.scalar_one())
+
+    modules: dict[str, dict] = {
+        key: {
+            "status": "not_implemented",
+            "phase": phase,
+            "label": f"{label} is not implemented yet (Phase {phase}). "
+            "No data exists for this organization.",
+            "count": None,
+        }
+        for key, phase, label in NOT_IMPLEMENTED_MODULES
+    }
+    modules["datasets"] = {
+        "status": "available",
+        "phase": 4,
+        "label": "Data Management (CSV import) is available.",
+        "count": dataset_count,
+    }
+    modules["audits"] = {
+        "status": "available",
+        "phase": 5,
+        "label": "Website Audit (Playwright crawl) is available.",
+        "count": await audit_service.count_audits_for_org(db, org_id),
+    }
+    modules["dark_patterns"] = {
+        "status": "available",
+        "phase": 6,
+        "label": "Dark Pattern Detection (rule-based findings) is available.",
+        "count": await detection_service.count_findings_for_org(db, org_id),
+    }
+    modules["customer_journey"] = {
+        "status": "available",
+        "phase": 7,
+        "label": "Customer Journey Analytics is available.",
+        "count": await journey_service.count_sessions_for_org(db, org_id),
+    }
+    modules["process_mining"] = {
+        "status": "available",
+        "phase": 8,
+        "label": "Process Mining is available.",
+        "count": await process_mining_service.count_traces_for_org(db, org_id),
+    }
+    modules["risk_assessments"] = {
+        "status": "available",
+        "phase": 9,
+        "label": "Risk Assessment (TRS) is available.",
+        "count": await risk_service.count_assessments_for_org(db, org_id),
+    }
+    modules["recommendations"] = {
+        "status": "available",
+        "phase": 10,
+        "label": "Recommendation Engine (BPS) is available.",
+        "count": await recommendation_service.count_recommendations_for_org(db, org_id),
+    }
+    modules["reports"] = {
+        "status": "available",
+        "phase": 11,
+        "label": "Reports and Settings are available.",
+        "count": await report_service.count_reports_for_org(db, org_id),
+    }
+
+    return {
+        "organization": {"id": str(org.id), "name": org.name, "slug": org.slug},
+        "generated_at": datetime.now(UTC).isoformat(),
+        "websites": {
+            "total": total_websites,
+            "by_status": by_status,
+            "verified": verified,
+            "pending_verification": by_status[WebsiteStatus.PENDING_VERIFICATION.value],
+            "verification_failed": by_status[WebsiteStatus.VERIFICATION_FAILED.value],
+            "suspended": by_status[WebsiteStatus.SUSPENDED.value],
+            "archived": by_status[WebsiteStatus.ARCHIVED.value],
+            "verified_percentage": verified_percentage,
+        },
+        "members": {"total": total_members, "by_role": by_role},
+        "recent_websites": recent_websites,
+        "verification": {
+            "total_attempts": total_attempts,
+            "successful_verifications": successful_verifications,
+            "websites_with_attempts": websites_with_attempts,
+            "recent_attempts": recent_attempts,
+        },
+        "modules": modules,
+    }

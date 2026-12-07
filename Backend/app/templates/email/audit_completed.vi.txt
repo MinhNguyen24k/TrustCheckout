@@ -1,0 +1,16 @@
+Subject: [TrustCheckout] Kiểm toán {website_url} đã hoàn thành
+
+Chào {name},
+
+Quá trình kiểm tra website {website_url} đã hoàn tất với trạng thái: {status}.
+
+Số trang đã thu thập: {pages_collected}
+Số trang lỗi: {pages_failed}
+Số phát hiện dark pattern: {findings_count}
+
+Xem chi tiết tại:
+
+{audit_url}
+
+Trân trọng,
+Đội ngũ TrustCheckout

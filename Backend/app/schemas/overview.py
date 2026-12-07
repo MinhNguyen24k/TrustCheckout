@@ -1,106 +1,75 @@
-"""Overview schemas (Phase 3, updated Phase 4).
+"""Pydantic schemas for the Business Overview (Phase 3).
 
-Business Overview reports ONLY data that really exists in the
-database: website/verification state, member counts and the
-append-only ActivityLog. There is deliberately NO field for dark patterns, journeys,
-scores or trends — those modules do not exist yet (Phases 6-10).
-Datasets stopped being "not available" in Phase 4 (CSV import
-exists now) and audits stopped being "not available" in Phase 5
-(website audits exist now); both were removed from
-``not_available``. Both overview responses still carry
-``not_available``: the stable list of future modules, so the
-frontend can show an honest "not yet available" section instead of
-inventing numbers.
+Every number in the response is aggregated from real Phase 2 rows.
+Modules whose data does not exist yet are ``ModuleStatus`` with
+``status="not_implemented"`` and ``count=None`` — the API never invents
+a KPI for them.
 """
 
-from datetime import datetime
-from uuid import UUID
+from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict
+from typing import Literal
 
-from app.schemas.website import WebsiteOut
+from pydantic import BaseModel
 
-# Future modules, named by their stable keys. The frontend renders
-# these as "not yet available" — never as zero-valued metrics.
-# Phase 4 removed "datasets": datasets now exist (CSV import).
-# Phase 5 removed "audits": website audits now exist.
-NOT_AVAILABLE_MODULES: list[str] = [
-    "dark_patterns",
-    "journeys",
-    "billing",
-]
+from app.schemas.websites import WebsiteResponse
 
 
-class WebsiteStatusCounts(BaseModel):
-    """Counts of an organisation's websites, by status. All counts
-    are real rows in the ``websites`` table — nothing is estimated."""
-
-    total: int = 0
-    pending_verification: int = 0
-    verified: int = 0
-    verification_failed: int = 0
-    suspended: int = 0
-    archived: int = 0
+class OrganizationSummary(BaseModel):
+    id: str
+    name: str
+    slug: str
 
 
-class MembersByRole(BaseModel):
-    """Counts of an organisation's members, by role."""
+class WebsiteCounts(BaseModel):
+    total: int
+    by_status: dict[str, int]
+    verified: int
+    pending_verification: int
+    verification_failed: int
+    suspended: int
+    archived: int
+    # Null when the organization has no websites at all (no denominator).
+    verified_percentage: float | None
 
-    owner: int = 0
-    admin: int = 0
-    analyst: int = 0
-    viewer: int = 0
+
+class MemberCounts(BaseModel):
+    total: int
+    by_role: dict[str, int]
 
 
-class ActivityItem(BaseModel):
-    """One row of the append-only ActivityLog, with the actor's
-    email resolved when the user still exists (``actor_email`` is
-    None when the user was deleted — the log row itself survives)."""
-
-    id: UUID
-    action: str
-    entity_type: str | None
-    entity_id: UUID | None
-    user_id: UUID | None
-    actor_email: str | None = None
-    created_at: datetime
+class VerificationAttemptSummary(BaseModel):
+    website_id: str
+    website_name: str
+    domain: str
+    website_status: str
+    method: str
+    attempts: int
+    last_attempt_at: str | None
+    verified_at: str | None
+    last_error: str | None
+    verified: bool
 
 
 class VerificationSummary(BaseModel):
-    """Current verification record for a website, without the
-    token (the token is returned only by the start endpoint)."""
-
-    model_config = ConfigDict(from_attributes=True)
-
-    method: str
-    status: str
-    attempts: int
-    last_error: str | None
-    verified_at: datetime | None
-    expires_at: datetime | None
+    total_attempts: int
+    successful_verifications: int
+    websites_with_attempts: int
+    recent_attempts: list[VerificationAttemptSummary]
 
 
-class WebsiteOverview(BaseModel):
-    """Website-scoped overview: the website itself, its
-    verification state, how many pages have been collected for it
-    (0 until the Phase 5 audit worker populates ``website_pages``),
-    and its recent activity."""
-
-    website: WebsiteOut
-    verification: VerificationSummary | None
-    pages_count: int
-    recent_activity: list[ActivityItem]
-    not_available: list[str] = NOT_AVAILABLE_MODULES
+class ModuleStatus(BaseModel):
+    status: Literal["not_implemented", "available"]
+    phase: int
+    label: str
+    count: int | None = None
 
 
-class OrganizationOverview(BaseModel):
-    """Organisation-scoped overview: website counts by status,
-    member counts by role, and the organisation's recent activity."""
-
-    organization_id: UUID
-    organization_name: str
-    websites: WebsiteStatusCounts
-    members_total: int
-    members_by_role: MembersByRole
-    recent_activity: list[ActivityItem]
-    not_available: list[str] = NOT_AVAILABLE_MODULES
+class OverviewResponse(BaseModel):
+    organization: OrganizationSummary
+    generated_at: str
+    websites: WebsiteCounts
+    members: MemberCounts
+    recent_websites: list[WebsiteResponse]
+    verification: VerificationSummary
+    modules: dict[str, ModuleStatus]

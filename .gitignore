@@ -1,11 +1,33 @@
-public
-.cache
-node_modules
-*DS_Store
-*.env
-*.log
-**/*.envrc
-.idea
-*.mob*
-install-state.gz
-frontend/tests/playwright/auth-state.json
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+*.egg-info/
+dist/
+build/
+
+# Env / secrets — never commit these
+.env
+.env.local
+*.pem
+*.key
+
+# Frontend (arrives with the migration in docs/phase1/MIGRATION.md)
+Frontend/node_modules/
+Frontend/dist/
+Frontend/.env
+
+# Docker / data
+*.sqlite3
+*.db
+trustcheckout.db
+trustcheckout-db-data/
+storage/
+
+# Tooling
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+coverage.xml
+htmlcov/

@@ -1,0 +1,17 @@
+Subject: [TrustCheckout] Recommendation approved: {title}
+
+Hi {name},
+
+The following recommendation has been approved:
+
+{title}
+
+BPS score: {bps_score}
+Website: {website_url}
+
+See the details at:
+
+{recommendation_url}
+
+Best regards,
+The TrustCheckout team

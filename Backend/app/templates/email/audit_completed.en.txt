@@ -1,0 +1,16 @@
+Subject: [TrustCheckout] Audit of {website_url} completed
+
+Hi {name},
+
+The audit of {website_url} has finished with status: {status}.
+
+Pages collected: {pages_collected}
+Pages failed: {pages_failed}
+Dark-pattern findings: {findings_count}
+
+See the details at:
+
+{audit_url}
+
+Best regards,
+The TrustCheckout team

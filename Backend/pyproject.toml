@@ -4,53 +4,69 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "trustcheckout-backend"
-version = "0.5.0"
-description = "TrustCheckout Backend — FastAPI modular monolith (Phase 5 website audit)"
-requires-python = ">=3.12,<3.14"
+version = "0.1.0"
+description = "TrustCheckout — E-Commerce Trust & Checkout Intelligence Platform (Phase 1 backend skeleton)"
+requires-python = ">=3.12"
 dependencies = [
-    # Versions pinned to the range verified in the repository audit
-    # for the OpenReplay api/ (FastAPI 0.161.1 on Python 3.13).
-    # They are declared here for the new TrustCheckout backend;
-    # they are not copied from OpenReplay.
-    "fastapi>=0.161.1,<0.170",
-    "uvicorn[standard]>=0.54.0,<0.60",
-    "pydantic>=2.14.1,<3",
-    "pydantic-settings>=2.0,<3",
-    # Declared now, used from Phase 2 onwards (first models / Alembic):
-    "sqlalchemy>=2.0,<3",
-    "alembic>=1.13,<2",
-    "psycopg[binary,pool]>=3.3,<4",
-    "redis>=8.1,<9",
-    "httpx>=0.28,<0.29",
-    # Phase 2: auth / verification
-    "bcrypt>=4.1,<5",
-    "PyJWT>=2.10,<3",
-    "email-validator>=2.0,<3",
-    # Phase 4: CSV import (multipart upload) + background jobs (RQ)
-    "python-multipart>=0.0.18,<1",
-    "rq>=1.15,<2",
-    # Phase 5: website audit (Playwright, headless Chromium).
-    # Worker-only and LAZY-imported inside app/workers/audit_worker.py
-    # (collect_page), so the API and pytest never require Playwright
-    # to be installed; the audit-worker image installs the browsers.
-    "playwright>=1.49,<2",
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.30",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "email-validator>=2.0",
+    "sqlalchemy[asyncio]>=2.0",
+    "alembic>=1.13",
+    "psycopg[binary,pool]>=3.2",
+    "redis>=5.0",
+    "httpx>=0.27",
+    "argon2-cffi>=23.1",
+    "PyJWT>=2.8",
+    "google-auth>=2.30",
+    "python-multipart>=0.0.9",
+    # Phase 5: Playwright page collection + RQ background jobs.
+    # The playwright *library* is a runtime dependency; the browser
+    # binaries are not — they are installed separately with
+    # `playwright install chromium` (see README / Dockerfile).
+    "playwright>=1.49",
+    "rq>=1.15",
+    # Phase 8: PM4Py process mining (DFG discovery, variants,
+    # token-based replay conformance). Heavy: pulls pandas, numpy and
+    # scipy. AGPL v3 — see docs/phase8/DECISIONS.md.
+    "pm4py>=2.7",
+    # PDF report export: reportlab platypus (pure Python, no system
+    # libraries needed). DejaVu Sans is used for Vietnamese glyphs
+    # when installed on the system — see docs/pdf/DECISIONS.md.
+    "reportlab>=4.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "ruff>=0.6",
+    "aiosqlite>=0.20",
+    # PDF export tests only: extract text from generated PDFs to
+    # assert the real content is in them.
+    "pypdf>=5.0",
+    # Phase 5: fake Redis for the RQ dispatch tests (no server needed).
+    "fakeredis>=2.20",
 ]
 
 [tool.setuptools.packages.find]
 include = ["app*"]
 
-[project.optional-dependencies]
-dev = [
-    "pytest>=8.0,<9",
-    "httpx>=0.28,<0.29",
-    "ruff>=0.9,<1",
-]
-
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+asyncio_mode = "auto"
+# Pin the event-loop scope for async fixtures to "function" (the
+# behaviour pytest-asyncio has always used). Without this,
+# pytest-asyncio 1.x emits a PytestDeprecationWarning on every run
+# that the default will change in a future version.
+asyncio_default_fixture_loop_scope = "function"
 
 [tool.ruff]
 line-length = 100
 target-version = "py312"
-# B008: FastAPI's `Depends(...)` in defaults is the framework idiom, not a bug.
-ignore = ["B008"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

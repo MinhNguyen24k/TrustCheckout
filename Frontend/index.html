@@ -2,25 +2,16 @@
 <html lang="vi">
   <head>
     <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TrustCheckout</title>
-    <script>
-      // Apply the stored theme (or the OS preference) BEFORE the app
-      // loads, so there is no flash of the wrong theme. Mirrors
-      // src/lib/theme.ts; keep the storage key in sync.
-      (function () {
-        try {
-          var stored = localStorage.getItem("trustcheckout-theme");
-          var dark =
-            stored === "dark" ||
-            (stored !== "light" &&
-              window.matchMedia("(prefers-color-scheme: dark)").matches);
-          if (dark) document.documentElement.classList.add("dark");
-        } catch (e) {
-          /* Storage unavailable: stay on the light theme. */
-        }
-      })();
-    </script>
+    <meta name="description" content="TrustCheckout — Biến checkout thành niềm tin. Website audit, phát hiện dark pattern, phân tích hành trình và chấm điểm rủi ro." />
+    <title>TrustCheckout — Biến checkout thành niềm tin</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@500;600&display=swap"
+      rel="stylesheet"
+    />
   </head>
   <body>
     <div id="root"></div>

@@ -1,266 +1,251 @@
-"""Website service (Phase 2): CRUD, archive/restore, verification.
+"""Website service — CRUD + verification workflow (Phase 2, Workflow 2).
 
-Rules from the contract:
-- URL is validated at creation (http/https, no credentials, no
-  localhost/private IP literal) and normalised (lowercase host,
-  no trailing slash, no default port, no fragment).
-- The domain duplicate rule is GLOBAL: a domain already registered
-  by ANY organization returns 409, to prevent duplicate scanning.
-- Verification: ``meta_tag`` primary, ``well_known_file`` fallback.
-  Fetching uses the SSRF guard (resolve + reject private targets,
-  timeout 10 s, max 3 redirects, max 1 MB). After 5 failed attempts
-  the website status becomes ``verification_failed``.
-- Restore from archive returns the website to ``pending_verification``
-  and it must be re-verified (``verified_at`` is cleared).
+All queries are organization-scoped: a website row is only ever read,
+updated or archived when its ``organization_id`` matches the caller's
+organization. There is no scanning here — that is Phase 5.
 """
 
-import secrets
+from __future__ import annotations
+
 import uuid
-from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from urllib.parse import urlparse
 
-from sqlalchemy.orm import Session
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.database import ensure_aware
-from app.core.exceptions import conflict, not_found
-from app.models.organization import OrganizationMember
-from app.models.user import User
-from app.models.website import (
-    VerificationMethod,
-    Website,
-    WebsiteStatus,
-    WebsiteVerification,
-)
-from app.repositories.organization import log_activity
-from app.repositories.website import WebsiteRepository, WebsiteVerificationRepository
-from app.security.permissions import Role, require_permission
-from app.security.ssrf import (
-    WELL_KNOWN_PATH,
-    FetchError,
-    SSRFError,
-    extract_domain,
-    fetch_url_content,
-    meta_tag_matches,
-    normalize_url,
-    well_known_file_matches,
-)
-from app.services.auth_service import require_verified_email
-from app.services.organization_service import get_membership_or_404
-
-VERIFICATION_TOKEN_EXPIRE_DAYS = 7
-MAX_VERIFICATION_ATTEMPTS = 5
+from app.core.security import generate_token
+from app.models.website import VerificationMethod, Website, WebsiteStatus, WebsiteVerification
+from app.services import billing_service
+from app.services import website_verification as verifier
 
 
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
+def normalize_url(raw: str) -> tuple[str, str]:
+    """Return (normalized_url, domain). Raises ValueError on bad input."""
+    parsed = urlparse(raw.strip())
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        raise ValueError("URL must be an http:// or https:// URL with a hostname")
+    host = parsed.hostname.lower()
+    if host in {"localhost"} or host.endswith(".local"):
+        raise ValueError("Localhost URLs cannot be registered")
+    path = parsed.path.rstrip("/") or ""
+    normalized = f"{parsed.scheme}://{host}"
+    if parsed.port and parsed.port not in {80, 443}:
+        normalized += f":{parsed.port}"
+    normalized += path
+    if parsed.query:
+        normalized += f"?{parsed.query}"
+    return normalized, host
 
 
-def _get_website_for_user(
-    db: Session, website_id: uuid.UUID, user: User
-) -> tuple[Website, OrganizationMember]:
-    """Load a website and the caller's membership of its org.
-
-    404 for a missing website AND for a website in an org the caller
-    is not a member of (tenant isolation).
-    """
-    website = WebsiteRepository(db).get_by_id(website_id)
-    if website is None:
-        raise not_found("Website not found")
-    member = get_membership_or_404(db, website.organization_id, user.id)
-    return website, member
-
-
-def create_website(
-    db: Session, *, org_id: uuid.UUID, user: User, name: str, url: str,
-    business_category: str | None = None, description: str | None = None,
-) -> Website:
-    member = get_membership_or_404(db, org_id, user.id)
-    require_verified_email(user)
-    require_permission(Role(member.role), "websites:manage")
-    normalized = normalize_url(url)
-    domain = extract_domain(normalized)
-    websites = WebsiteRepository(db)
-    if websites.get_by_domain(domain) is not None:
-        raise conflict(f"Domain '{domain}' is already registered")
-    website = websites.create(
-        organization_id=org_id, name=name, url=normalized, domain=domain,
-        business_category=business_category, description=description,
-    )
-    log_activity(db, organization_id=org_id, user_id=user.id,
-                 action="website.created", entity_type="website", entity_id=website.id)
-    db.commit()
-    return website
-
-
-def list_websites(
-    db: Session, *, org_id: uuid.UUID, user: User, status: str | None = None,
-    skip: int = 0, limit: int = 20,
-) -> tuple[list[Website], int]:
-    get_membership_or_404(db, org_id, user.id)
-    return WebsiteRepository(db).list_for_org(org_id, status=status, skip=skip, limit=limit)
-
-
-def get_website(db: Session, *, website_id: uuid.UUID, user: User) -> Website:
-    website, _member = _get_website_for_user(db, website_id, user)
-    return website
-
-
-def update_website(
-    db: Session, *, website_id: uuid.UUID, user: User,
-    name: str | None = None, business_category: str | None = None,
-    description: str | None = None,
-) -> Website:
-    website, member = _get_website_for_user(db, website_id, user)
-    require_permission(Role(member.role), "websites:manage")
-    fields: dict[str, object] = {}
-    if name is not None:
-        fields["name"] = name
-    if business_category is not None:
-        fields["business_category"] = business_category
-    if description is not None:
-        fields["description"] = description
-    if fields:
-        WebsiteRepository(db).update(website, **fields)
-        log_activity(db, organization_id=website.organization_id, user_id=user.id,
-                     action="website.updated", entity_type="website", entity_id=website.id)
-        db.commit()
-    return website
-
-
-def archive_website(db: Session, *, website_id: uuid.UUID, user: User) -> Website:
-    website, member = _get_website_for_user(db, website_id, user)
-    require_permission(Role(member.role), "websites:manage")
-    if website.status == WebsiteStatus.ARCHIVED.value:
-        raise conflict("Website is already archived")
-    WebsiteRepository(db).update(website, status=WebsiteStatus.ARCHIVED.value)
-    log_activity(db, organization_id=website.organization_id, user_id=user.id,
-                 action="website.archived", entity_type="website", entity_id=website.id)
-    db.commit()
-    return website
-
-
-def restore_website(db: Session, *, website_id: uuid.UUID, user: User) -> Website:
-    website, member = _get_website_for_user(db, website_id, user)
-    require_permission(Role(member.role), "websites:manage")
-    if website.status != WebsiteStatus.ARCHIVED.value:
-        raise conflict("Only an archived website can be restored")
-    WebsiteRepository(db).update(
-        website,
-        status=WebsiteStatus.PENDING_VERIFICATION.value,
-        verified_at=None,
-    )
-    log_activity(db, organization_id=website.organization_id, user_id=user.id,
-                 action="website.restored", entity_type="website", entity_id=website.id)
-    db.commit()
-    return website
-
-
-def start_verification(
-    db: Session, *, website_id: uuid.UUID, user: User,
-    method: VerificationMethod = VerificationMethod.META_TAG,
-) -> tuple[WebsiteVerification, str, dict[str, str]]:
-    """Start (or restart) verification. Returns (record, token, instructions)."""
-    website, member = _get_website_for_user(db, website_id, user)
-    require_permission(Role(member.role), "verification:manage")
-    if website.status == WebsiteStatus.ARCHIVED.value:
-        raise conflict("Archived websites cannot be verified")
-    token = secrets.token_urlsafe(32)
-    expires_at = _utcnow() + timedelta(days=VERIFICATION_TOKEN_EXPIRE_DAYS)
-    record = WebsiteVerificationRepository(db).upsert_start(
-        website_id=website.id, method=method, token=token, expires_at=expires_at
-    )
-    if website.status == WebsiteStatus.VERIFICATION_FAILED.value:
-        WebsiteRepository(db).update(
-            website, status=WebsiteStatus.PENDING_VERIFICATION.value
-        )
-    parsed = urlparse(website.url)
-    origin = f"{parsed.scheme}://{website.domain}"
-    instructions = {
-        "meta_tag": f'<meta name="trustcheckout-verification" content="{token}">',
-        "well_known_url": f"{origin}{WELL_KNOWN_PATH}",
-    }
-    log_activity(db, organization_id=website.organization_id, user_id=user.id,
-                 action="website.verification_started",
-                 entity_type="website", entity_id=website.id)
-    db.commit()
-    return record, token, instructions
-
-
-def check_verification(
-    db: Session, *, website_id: uuid.UUID, user: User,
-    fetcher: Callable[[str], str] | None = None,
-) -> WebsiteVerification:
-    """Fetch the site and compare the published token.
-
-    ``fetcher`` is an injectable ``url -> body`` callable used by
-    tests to avoid real network access; production uses
-    ``fetch_url_content`` (SSRF-guarded httpx).
-    """
-    website, member = _get_website_for_user(db, website_id, user)
-    require_permission(Role(member.role), "verification:manage")
-    if website.status == WebsiteStatus.ARCHIVED.value:
-        raise conflict("Archived websites cannot be verified")
-    records = WebsiteVerificationRepository(db)
-    record = records.get_by_website(website.id)
-    if record is None:
-        raise not_found("Verification has not been started for this website")
-    fetch = fetcher or fetch_url_content
-    if record.method == VerificationMethod.WELL_KNOWN_FILE.value:
-        parsed = urlparse(website.url)
-        target_url = f"{parsed.scheme}://{website.domain}{WELL_KNOWN_PATH}"
-
-        def match(body: str) -> bool:
-            return well_known_file_matches(body, record.token)
-    else:
-        target_url = website.url
-
-        def match(body: str) -> bool:
-            return meta_tag_matches(body, record.token)
-    error: str | None = None
-    matched = False
+async def create_website(
+    db: AsyncSession,
+    organization_id: uuid.UUID,
+    name: str,
+    url: str,
+    category: str | None,
+    description: str | None,
+) -> tuple[Website, WebsiteVerification]:
     try:
-        if record.expires_at is not None and ensure_aware(record.expires_at) < _utcnow():
-            raise FetchError("Verification token has expired; start verification again")
-        body = fetch(target_url)
-        matched = match(body)
-        if not matched:
-            error = (
-                "Verification token not found at the expected location "
-                "(meta tag on the homepage, or the well-known file)"
-            )
-    except (SSRFError, FetchError) as exc:
-        error = str(exc)
-    except Exception as exc:  # noqa: BLE001 - network errors from a custom fetcher
-        error = f"Verification fetch failed: {exc}"
-    if matched:
-        records.record_attempt(record, success=True, verified_at=_utcnow())
-        WebsiteRepository(db).update(
-            website,
-            status=WebsiteStatus.VERIFIED.value,
-            verified_at=_utcnow(),
+        normalized_url, domain = normalize_url(url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    # Duplicate domain is a 409 even when the org is also at its
+    # website quota: the caller must hear "already registered", not
+    # a misleading quota error. So the duplicate check runs first.
+    existing = await db.execute(
+        select(Website).where(
+            Website.organization_id == organization_id,
+            Website.domain == domain,
+            Website.status != WebsiteStatus.ARCHIVED,
         )
-        log_activity(db, organization_id=website.organization_id, user_id=user.id,
-                     action="website.verified", entity_type="website", entity_id=website.id)
-    else:
-        records.record_attempt(record, success=False, error=error)
-        db.refresh(record)
-        if record.attempts >= MAX_VERIFICATION_ATTEMPTS:
-            WebsiteRepository(db).update(
-                website, status=WebsiteStatus.VERIFICATION_FAILED.value
+    )
+    if existing.scalar_one_or_none() is not None:
+        raise HTTPException(
+            status_code=409, detail="This domain is already registered in this organization"
+        )
+    # Phase B: the current plan's website quota (Free: 1 website).
+    await billing_service.check_website_limit(db, organization_id)
+    website = Website(
+        organization_id=organization_id,
+        name=name.strip(),
+        url=normalized_url,
+        domain=domain,
+        category=category,
+        description=description,
+        status=WebsiteStatus.PENDING_VERIFICATION,
+    )
+    db.add(website)
+    await db.flush()
+    verification = WebsiteVerification(
+        website_id=website.id, method=VerificationMethod.META_TAG, token=generate_token()
+    )
+    db.add(verification)
+    await db.commit()
+    await db.refresh(website)
+    return website, verification
+
+
+async def get_website(
+    db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID
+) -> Website:
+    website = await db.get(Website, website_id)
+    if website is None or website.organization_id != organization_id:
+        raise HTTPException(status_code=404, detail="Website not found")
+    return website
+
+
+async def list_websites(
+    db: AsyncSession,
+    organization_id: uuid.UUID,
+    page: int,
+    page_size: int,
+    status: WebsiteStatus | None = None,
+    query: str | None = None,
+) -> tuple[list[Website], int]:
+    stmt = select(Website).where(Website.organization_id == organization_id)
+    if status is not None:
+        stmt = stmt.where(Website.status == status)
+    if query:
+        like = f"%{query.strip().lower()}%"
+        stmt = stmt.where(
+            (Website.name.ilike(like)) | (Website.domain.ilike(like)) | (Website.url.ilike(like))
+        )
+    count = await db.execute(select(func.count()).select_from(stmt.subquery()))
+    total = int(count.scalar_one())
+    rows = await db.execute(
+        stmt.order_by(Website.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
+    )
+    return list(rows.scalars().all()), total
+
+
+async def update_website(
+    db: AsyncSession,
+    website: Website,
+    name: str | None,
+    url: str | None,
+    category: str | None,
+    description: str | None,
+) -> Website:
+    if name is not None:
+        website.name = name.strip()
+    if category is not None:
+        website.category = category
+    if description is not None:
+        website.description = description
+    if url is not None:
+        try:
+            normalized_url, domain = normalize_url(url)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if domain != website.domain:
+            existing = await db.execute(
+                select(Website).where(
+                    Website.organization_id == website.organization_id,
+                    Website.domain == domain,
+                    Website.id != website.id,
+                    Website.status != WebsiteStatus.ARCHIVED,
+                )
             )
-        log_activity(db, organization_id=website.organization_id, user_id=user.id,
-                     action="website.verification_failed",
-                     entity_type="website", entity_id=website.id)
-    db.commit()
-    return record
+            if existing.scalar_one_or_none() is not None:
+                raise HTTPException(
+                    status_code=409, detail="This domain is already registered in this organization"
+                )
+            website.domain = domain
+            # A new domain must be verified again.
+            website.status = WebsiteStatus.PENDING_VERIFICATION
+            website.verified_at = None
+        website.url = normalized_url
+    await db.commit()
+    await db.refresh(website)
+    return website
 
 
-def get_verification(
-    db: Session, *, website_id: uuid.UUID, user: User
+async def set_website_status(db: AsyncSession, website: Website, status: WebsiteStatus) -> Website:
+    website.status = status
+    await db.commit()
+    await db.refresh(website)
+    return website
+
+
+async def get_latest_verification(
+    db: AsyncSession, website: Website, method: VerificationMethod | None = None
+) -> WebsiteVerification | None:
+    """Latest verification row, optionally for one method."""
+    stmt = select(WebsiteVerification).where(WebsiteVerification.website_id == website.id)
+    if method is not None:
+        stmt = stmt.where(WebsiteVerification.method == method)
+    result = await db.execute(stmt.order_by(WebsiteVerification.created_at.desc()))
+    return result.scalars().first()
+
+
+async def get_or_create_verification(
+    db: AsyncSession, website: Website, method: VerificationMethod | None = None
 ) -> WebsiteVerification:
-    website, _member = _get_website_for_user(db, website_id, user)
-    record = WebsiteVerificationRepository(db).get_by_website(website.id)
-    if record is None:
-        raise not_found("Verification has not been started for this website")
-    return record
+    """Return the latest unverified verification row (for its own method),
+    or create a new one. ``method=None`` reuses the latest row's method,
+    defaulting to META_TAG when no row exists yet."""
+    latest = await get_latest_verification(db, website, method)
+    if latest is not None and latest.verified_at is None:
+        return latest
+    verification = WebsiteVerification(
+        website_id=website.id,
+        method=method or (latest.method if latest is not None else VerificationMethod.META_TAG),
+        token=generate_token(),
+    )
+    db.add(verification)
+    await db.commit()
+    await db.refresh(verification)
+    return verification
+
+
+def verification_instructions(website: Website, verification: WebsiteVerification) -> str:
+    if verification.method == VerificationMethod.META_TAG:
+        return (
+            f"Add this tag inside the <head> of {website.url}:\n"
+            f'<meta name="trustcheckout-verification" content="{verification.token}">'
+        )
+    return (
+        f"Publish a file at {website.url.rstrip('/')}"
+        f"/.well-known/trustcheckout-verification.txt containing exactly:\n{verification.token}"
+    )
+
+
+async def attempt_verification(
+    db: AsyncSession, website: Website, verification: WebsiteVerification
+) -> tuple[bool, str]:
+    """Run one verification attempt against the live site. Never raises
+    for a failed fetch — the failure is recorded on the row."""
+    verification.attempts += 1
+    verification.last_attempt_at = datetime.now(UTC)
+    if verification.method == VerificationMethod.META_TAG:
+        ok, detail = await verifier.verify_meta_tag(website.url, verification.token)
+    else:
+        ok, detail = await verifier.verify_file(website.url, verification.token)
+    if ok:
+        verification.verified_at = datetime.now(UTC)
+        verification.last_error = None
+        website.status = WebsiteStatus.VERIFIED
+        website.verified_at = datetime.now(UTC)
+    else:
+        verification.last_error = detail
+        website.status = WebsiteStatus.VERIFICATION_FAILED
+    await db.commit()
+    await db.refresh(website)
+    await db.refresh(verification)
+    return ok, detail
+
+
+def website_response(website: Website) -> dict:
+    return {
+        "id": str(website.id),
+        "organization_id": str(website.organization_id),
+        "name": website.name,
+        "url": website.url,
+        "domain": website.domain,
+        "category": website.category,
+        "description": website.description,
+        "status": website.status.value,
+        "verified_at": website.verified_at.isoformat() if website.verified_at else None,
+    }

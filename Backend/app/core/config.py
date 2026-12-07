@@ -1,67 +1,181 @@
-"""Application settings (Phase 2).
+"""Application settings (pydantic-settings).
 
-All configuration comes from environment variables, loaded from
-``Backend/.env`` in local development. ``Backend/.env.example`` lists
-every variable with a safe, non-secret example value. Never commit a
-real ``.env`` file or a real secret — the repository ``.gitignore``
-already ignores ``*.env``.
-
-Phase 2 adds the JWT / session / email-verification settings. The
-``jwt_secret`` default is a DEV-ONLY placeholder: it lets the skeleton
-boot and the tests run without a secret, and it MUST be replaced by a
-long random secret from the deployment environment in production.
+Billing (SePay only, since 2026-12-03) and Google OAuth variables
+are declared here as optional, blank-by-default fields.
 """
 
-from functools import lru_cache
+from __future__ import annotations
 
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
-    """TrustCheckout Backend settings. Defaults are local-dev only."""
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
 
-    model_config = SettingsConfigDict(
-        env_file=".env", env_file_encoding="utf-8", extra="ignore"
+    app_name: str = "TrustCheckout API"
+    env: str = Field(default="dev", pattern="^(dev|prod)$")
+    log_level: str = "INFO"
+
+    database_url: str = (
+        "postgresql+psycopg_async://trustcheckout:trustcheckout@localhost:5432/trustcheckout"
     )
-
-    environment: str = "development"
-    app_name: str = "trustcheckout-backend"
-    api_v1_prefix: str = "/api/v1"
-
-    # Database and cache URLs. The URLs below point at the services
-    # defined in Infra/docker-compose.yml.
-    database_url: str = "postgresql+psycopg://trustcheckout:trustcheckout@localhost:5432/trustcheckout"
     redis_url: str = "redis://localhost:6379/0"
 
-    # --- Phase 2: authentication -------------------------------------
-    # DEV-ONLY default. Set a long random JWT_SECRET in every real
-    # environment; never ship this value to production.
-    jwt_secret: str = "dev-only-change-me-in-production-do-not-use-in-prod"
+    # Dev default is deliberately obvious. Production must set a real secret.
+    secret_key: str = "dev-only-change-me-before-production"
+
+    cors_origins: list[str] = ["http://localhost:5173", "http://localhost:3000"]
+
+    # Phase B (billing) — SePay only (VNPay and PayOS were removed
+    # 2026-12-03; their settings are gone, not just blank).
+
+    # SePay (third billing provider — bank transfer, no hosted
+    # checkout). The webhook is verified with HMAC-SHA256 (the
+    # recommended method): pick it when creating the webhook in the
+    # SePay dashboard (my.sepay.vn, Test mode or Live) and paste the
+    # Secret Key below. Blank secret or blank bank details =
+    # /billing/orders with provider=sepay answers 503
+    # sepay_not_configured. Get an account free at https://sepay.vn
+    # (dashboard my.sepay.vn); Test mode simulates transfers with no
+    # real money. The receiving bank details are the merchant's own
+    # account (Alan's BIDV in Live, a test account in Test mode).
+    sepay_webhook_secret: str = ""
+    # VietQR bank id: the bank BIN (e.g. 970418) or NAPAS short name
+    # (e.g. BIDV). Used only to build the VietQR image URL.
+    sepay_bank_code: str = ""
+    # Display name shown on the transfer instructions, e.g. "BIDV".
+    sepay_bank_name: str = ""
+    sepay_account_number: str = ""
+    sepay_account_holder: str = ""
+    # Documented only: the backend never sends this to SePay. The webhook destination is
+    # set in the SePay dashboard (Test mode → Tích hợp Webhook).
+    sepay_webhook_url: str = "http://localhost:8000/api/v1/billing/sepay/webhook"
+
+    # Phase 2 (auth).
+    google_client_id: str = ""
+    google_client_secret: str = ""
+
+    # Gemini (Google AI) — optional LLM layer for the chatbots
+    # (``app/services/gemini_client.py`` + ``chat_service``). Blank
+    # key = no network call is ever made and both bots answer with
+    # the rule-based matcher only. The key is read from the
+    # environment at runtime only; never commit a real key. Get one
+    # at Google AI Studio (https://aistudio.google.com/).
+    gemini_api_key: str = ""
+    gemini_model: str = "gemini-3.5-flash-lite"
+    gemini_timeout_seconds: int = Field(default=15, ge=5, le=60)
+    # Platform superadmin bootstrap (2026-12-05, two-tier RBAC).
+    # Comma-separated emails of already-verified users to promote
+    # to platform superadmin on app startup. This is the deploy
+    # bootstrap: the promote_admin.py CLI needs a server shell,
+    # which PaaS deploys (Render free) do not reliably offer. The
+    # CLI is kept for local use. Unknown, unverified or inactive
+    # emails are skipped silently (see admin_service).
+    platform_admin_emails: str = ""
+
+    def platform_admin_email_list(self) -> list[str]:
+        """Parsed ``PLATFORM_ADMIN_EMAILS``: lowercased, stripped,
+        de-duplicated, blanks dropped."""
+        seen: list[str] = []
+        for raw in self.platform_admin_emails.split(","):
+            email = raw.strip().lower()
+            if email and email not in seen:
+                seen.append(email)
+        return seen
+
     jwt_algorithm: str = "HS256"
-    access_token_expire_minutes: int = 15
-    refresh_token_expire_days: int = 7
-    email_verification_expire_hours: int = 24
-    frontend_url: str = "http://localhost:5173"
-    # False = no SMTP configured: register/resend responses include a
-    # dev-only verification_url (see docs/decisions/phase2-auth.md).
-    # Set True once real email sending exists, and the dev-only URL
-    # must never be returned.
-    smtp_configured: bool = False
+    jwt_access_token_expires_minutes: int = 15
+    jwt_refresh_token_expires_days: int = 30
+    # When True (dev only), the register response includes the verification
+    # URL so the flow can be exercised without an email sender. Never True
+    # in prod: the token is a credential until the email is verified.
+    dev_expose_verification_token: bool = False
 
-    # --- Phase 4: data management ------------------------------------
-    # Local object-storage root for uploaded CSVs. A relative path
-    # is resolved against the repository root (the parent of
-    # Backend/) by app/core/storage.py, so the default
-    # ``Infra/storage`` works no matter which directory the server
-    # is started from. In Docker Compose STORAGE_PATH is set to
-    # ``/data/storage`` (a named volume shared by backend + worker).
-    storage_path: str = "Infra/storage"
+    # Email (SMTP) — real outgoing mail. Blank host (or
+    # ``email_enabled=false``) means no mail is sent: register still
+    # works, but the user never receives a verification email and the
+    # dev hook above is the only way to verify (dev only). The
+    # frontend link an email points at is
+    # ``{frontend_base_url}/verify-email?token=...``.
+    email_enabled: bool = False
+    smtp_host: str = ""
+    smtp_port: int = 587
+    smtp_username: str = ""
+    smtp_password: str = ""
+    smtp_from: str = ""
+    # STARTTLS on the plain connection (port 587). Port 465 always
+    # uses implicit TLS (SMTP_SSL) regardless of this flag.
+    smtp_use_tls: bool = True
+    smtp_timeout_seconds: int = 10
+    frontend_base_url: str = "http://localhost:5173"
 
-    @property
-    def is_production(self) -> bool:
-        return self.environment == "production"
+    def email_configured(self) -> bool:
+        """True when real mail can be sent (enabled + host + sender)."""
+        return bool(self.email_enabled and self.smtp_host and self.smtp_from)
+
+    # Phase 4 (data management): CSV uploads are stored as files under
+    # STORAGE_PATH. This is the local storage adapter from Phase 0 §5.3;
+    # an S3-compatible adapter is a later phase and must not be assumed.
+    storage_path: str = "storage/uploads"
+    max_upload_size_mb: int = 10
+    max_import_rows: int = 100_000
+
+    # Phase 7 (customer journey): a new session starts when the gap
+    # since the previous event in the same case exceeds this many
+    # minutes. Overridable per request (1–1440).
+    journey_session_timeout_minutes: int = Field(default=30, ge=1, le=1440)
+
+    # Phase 5 (website audit): Playwright crawl bounds. The audit worker
+    # only ever scans a website the caller proved ownership of (Phase 2
+    # verification) and only pages on that website's own domain.
+    audit_max_pages: int = 20
+    audit_max_depth: int = 2
+    audit_page_timeout_seconds: int = 30
+    audit_max_html_bytes: int = 2 * 1024 * 1024
+    audit_max_evidence_mb: int = 50
+    audit_request_delay_seconds: float = 0.25
+    # HTML snapshots are always captured as evidence. Screenshots are
+    # off by default: one PNG per page is heavy and rarely needed for
+    # the Phase 6 rule engine, which reads the DOM.
+    audit_capture_screenshots: bool = False
+    # RQ queue name for audit jobs (Phase 5 worker).
+    audit_queue_name: str = "audits"
+    # How long an RQ audit job may run before RQ kills it (seconds).
+    audit_job_timeout_seconds: int = 1800
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _normalize_database_url(cls, value: str) -> str:
+        """Accept bare Postgres schemes.
+
+        Managed hosts (Render, Heroku-style) hand out connection strings
+        as ``postgres://`` (or ``postgresql://``) with no driver. The
+        async engine — and Alembic, which reads the same setting — needs
+        ``postgresql+psycopg_async://``. Rewrite those bare schemes here
+        so a pasted Render connection string works verbatim. SQLite and
+        already-qualified URLs pass through untouched.
+        """
+        if isinstance(value, str):
+            for bare in ("postgres://", "postgresql://", "postgresql+psycopg://"):
+                if value.startswith(bare):
+                    return "postgresql+psycopg_async://" + value[len(bare) :]
+        return value
+
+    @model_validator(mode="after")
+    def _validate_production(self) -> Settings:
+        if self.env == "prod":
+            if not self.secret_key or self.secret_key.startswith("dev-only"):
+                raise ValueError("SECRET_KEY must be set to a real value when ENV=prod")
+            if "*" in self.cors_origins:
+                raise ValueError("CORS_ORIGINS must not contain '*' when ENV=prod")
+            if self.dev_expose_verification_token:
+                raise ValueError(
+                    "DEV_EXPOSE_VERIFICATION_TOKEN must be false when ENV=prod: "
+                    "the verification token is a credential until the email is verified"
+                )
+        return self
 
 
-@lru_cache
 def get_settings() -> Settings:
     return Settings()

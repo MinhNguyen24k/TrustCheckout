@@ -1,0 +1,31 @@
+event_id,session_id,event_type,timestamp,page_url
+c01-0,c01,Product Viewed,2026-11-02T10:00:00Z,https://shop.example.com/x
+c01-1,c01,Added to Cart,2026-11-02T10:02:00Z,https://shop.example.com/x
+c01-2,c01,Checkout Started,2026-11-02T10:05:00Z,https://shop.example.com/x
+c01-3,c01,Payment Initiated,2026-11-02T10:07:00Z,https://shop.example.com/x
+c01-4,c01,Order Completed,2026-11-02T10:10:00Z,https://shop.example.com/x
+c02-0,c02,Product Viewed,2026-11-02T11:00:00Z,https://shop.example.com/x
+c02-1,c02,Added to Cart,2026-11-02T11:01:00Z,https://shop.example.com/x
+c02-2,c02,Checkout Started,2026-11-02T11:03:00Z,https://shop.example.com/x
+c02-3,c02,Payment Initiated,2026-11-02T11:04:00Z,https://shop.example.com/x
+c03-0,c03,Product Viewed,2026-11-02T12:00:00Z,https://shop.example.com/x
+c03-1,c03,Order Completed,2026-11-02T12:20:00Z,https://shop.example.com/x
+c04-0,c04,Product Viewed,2026-11-02T13:00:00Z,https://shop.example.com/x
+c04-1,c04,Checkout Started,2026-11-02T13:03:00Z,https://shop.example.com/x
+c04-2,c04,Added to Cart,2026-11-02T13:04:00Z,https://shop.example.com/x
+c05-0,c05,Product Viewed,2026-11-02T14:00:00Z,https://shop.example.com/x
+c06-0,c06,Product Viewed,2026-11-02T15:00:00Z,https://shop.example.com/x
+c06-1,c06,Added to Cart,2026-11-02T15:02:00Z,https://shop.example.com/x
+c06-2,c06,Checkout Started,2026-11-02T15:05:00Z,https://shop.example.com/x
+c06-3,c06,Payment Initiated,2026-11-02T15:07:00Z,https://shop.example.com/x
+c06-4,c06,Order Completed,2026-11-02T15:08:00Z,https://shop.example.com/x
+c07-0,c07,Product Viewed,2026-11-02T16:00:00Z,https://shop.example.com/x
+c07-1,c07,Added to Cart,2026-11-02T16:01:00Z,https://shop.example.com/x
+c07-2,c07,Checkout Started,2026-11-02T16:03:00Z,https://shop.example.com/x
+c08-0,c08,Product Viewed,2026-11-02T17:00:00Z,https://shop.example.com/x
+c08-1,c08,Added to Cart,2026-11-02T17:04:00Z,https://shop.example.com/x
+c09-0,c09,Product Viewed,2026-11-02T18:00:00Z,https://shop.example.com/x
+c10-0,c10,Product Viewed,2026-11-02T19:00:00Z,https://shop.example.com/x
+c10-1,c10,Added to Cart,2026-11-02T19:03:00Z,https://shop.example.com/x
+c10-2,c10,Checkout Started,2026-11-02T19:04:00Z,https://shop.example.com/x
+c10-3,c10,Payment Failed,2026-11-02T19:05:00Z,https://shop.example.com/x

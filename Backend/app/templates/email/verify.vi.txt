@@ -1,0 +1,12 @@
+Subject: Xác minh địa chỉ email của bạn — TrustCheckout
+
+Chào {name},
+
+Cảm ơn bạn đã đăng ký TrustCheckout. Để hoàn tất việc tạo tài khoản, hãy xác minh địa chỉ email của bạn bằng cách nhấn vào đường dẫn dưới đây:
+
+{verify_url}
+
+Đường dẫn này hết hạn sau 24 giờ. Nếu bạn không đăng ký tài khoản TrustCheckout, hãy bỏ qua email này.
+
+Trân trọng,
+Đội ngũ TrustCheckout

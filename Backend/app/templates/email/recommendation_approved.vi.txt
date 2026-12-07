@@ -1,0 +1,17 @@
+Subject: [TrustCheckout] Khuyến nghị đã được phê duyệt: {title}
+
+Chào {name},
+
+Khuyến nghị sau đây đã được phê duyệt:
+
+{title}
+
+Điểm BPS: {bps_score}
+Website: {website_url}
+
+Xem chi tiết tại:
+
+{recommendation_url}
+
+Trân trọng,
+Đội ngũ TrustCheckout

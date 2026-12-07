@@ -1,0 +1,12 @@
+Subject: Verify your email address — TrustCheckout
+
+Hi {name},
+
+Thank you for signing up for TrustCheckout. To finish creating your account, please verify your email address by following the link below:
+
+{verify_url}
+
+This link expires after 24 hours. If you did not sign up for a TrustCheckout account, please ignore this email.
+
+Best regards,
+The TrustCheckout team

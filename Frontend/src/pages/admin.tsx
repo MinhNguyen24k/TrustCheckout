@@ -1,0 +1,2709 @@
+import { useState } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { adminApi, api, toApiError } from '@/lib/api'
+import { useAuth } from '@/lib/auth'
+import { useLang } from '@/lib/i18n'
+import type {
+  AdminCustomerDetail,
+  AdminOrgActivity,
+  AdminOrganization,
+  AdminPlan,
+  AdminSubscription,
+  AdminUser,
+} from '@/lib/types'
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageHeader,
+  fmtDate,
+  fmtVnd,
+  statusVariant,
+} from '@/components/common'
+import { Badge } from '@/components/ui/misc'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/misc'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+
+const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: {
+    title: 'Quản trị nền tảng',
+    desc: 'Quản lý toàn bộ nền tảng TrustCheckout: người dùng, tổ chức, gói, thanh toán và sức khỏe hệ thống. Chỉ quản trị nền tảng mới thấy trang này.',
+    notAdmin:
+      'Trang này chỉ dành cho quản trị nền tảng. Quyền trong tổ chức (Owner/Admin) không phải là quyền quản trị nền tảng.',
+    tabOverview: 'Tổng quan',
+    tabUsers: 'Người dùng',
+    tabOrgs: 'Tổ chức',
+    tabBilling: 'Gói & thanh toán',
+    tabPlans: 'Gói dịch vụ',
+    tabHealth: 'Sức khỏe & nhật ký',
+    users: 'Người dùng',
+    verifiedUsers: 'Đã xác minh email',
+    platformAdmins: 'Quản trị nền tảng',
+    organizations: 'Tổ chức',
+    websites: 'Website',
+    auditJobs: 'Tác vụ kiểm toán',
+    findings: 'Phát hiện',
+    activeSubsByPlan: 'Gói đang hoạt động theo gói',
+    ordersByStatus: 'Đơn thanh toán theo trạng thái',
+    name: 'Tên',
+    email: 'Email',
+    provider: 'Đăng nhập bằng',
+    verified: 'Đã xác minh',
+    admin: 'Quản trị nền tảng',
+    active: 'Đang hoạt động',
+    createdAt: 'Ngày tạo',
+    organizationsOfUser: 'Tổ chức của người dùng',
+    role: 'Vai trò',
+    plan: 'Gói',
+    subscription: 'Gói đăng ký',
+    noUsers: 'Chưa có người dùng nào.',
+    noOrgs: 'Chưa có tổ chức nào.',
+    slug: 'Slug',
+    members: 'Thành viên',
+    websitesCount: 'Website',
+    subscriptionStatus: 'Trạng thái gói',
+    endAt: 'Hết hạn',
+    memberList: 'Thành viên',
+    websiteList: 'Website',
+    usage: 'Mức sử dụng',
+    websitesUsed: 'Website đã dùng',
+    auditsThisMonth: 'Kiểm toán tháng này',
+    noSubs:
+      'Chưa có gói đăng ký trả phí nào — các tổ chức chưa mua gói đang dùng gói Free mặc định.',
+    noOrders: 'Chưa có đơn thanh toán nào trong hệ thống.',
+    orgsOnFree:
+      'tổ chức chưa từng đăng ký gói trả phí, đang dùng gói Free mặc định.',
+    createdBy: 'Người tạo',
+    deleteOrg: 'Xóa tổ chức',
+    deleteOrgConfirm:
+      'Xóa tổ chức “{name}”? Mọi dữ liệu trong tổ chức — website, kiểm toán, phát hiện, dữ liệu, báo cáo — sẽ bị xóa vĩnh viễn, không thể hoàn tác. Tổ chức còn lịch sử thanh toán đã trả thì không xóa được.',
+    orgDeleted: 'Đã xóa tổ chức.',
+    all: 'Tất cả',
+    order: 'Đơn hàng',
+    amount: 'Số tiền',
+    txnRef: 'Mã giao dịch',
+    paidAt: 'Đã thanh toán lúc',
+    editPlan: 'Sửa gói',
+    price: 'Giá/tháng (VND)',
+    maxWebsites: 'Số website tối đa',
+    maxAudits: 'Số kiểm toán/tháng (để trống = không giới hạn)',
+    maxOrgs: 'Số tổ chức tối đa (để trống = không giới hạn)',
+    description: 'Mô tả',
+    savePlan: 'Lưu gói',
+    saving: 'Đang lưu…',
+    planNote:
+      'Sửa gói chỉ đổi định nghĩa của gói (giá/giới hạn cho lượt mua mới). Các gói đăng ký đang có giữ nguyên trạng thái và thời hạn.',
+    planSaved: 'Đã lưu gói.',
+    health: 'Sức khỏe hệ thống',
+    database: 'Cơ sở dữ liệu',
+    redis: 'Redis',
+    alembicHead: 'Migration hiện tại',
+    activityLog: 'Nhật ký thao tác quản trị',
+    actor: 'Người thực hiện',
+    action: 'Hành động',
+    entity: 'Đối tượng',
+    noActivity: 'Chưa có thao tác quản trị nào được ghi.',
+    prev: 'Trước',
+    next: 'Sau',
+    pageOf: 'Trang',
+    selectPlan: 'Chọn gói để sửa',
+    detail: 'Chi tiết',
+    noData: 'Chưa có dữ liệu.',
+    status: 'Trạng thái',
+    actions: 'Thao tác',
+    addUser: 'Thêm người dùng',
+    password: 'Mật khẩu',
+    createUser: 'Tạo người dùng',
+    creating: 'Đang tạo…',
+    cancel: 'Hủy',
+    lock: 'Khóa',
+    unlock: 'Mở khóa',
+    grantAdmin: 'Cấp quyền quản trị',
+    revokeAdmin: 'Thu hồi quyền quản trị',
+    deleteUser: 'Xóa người dùng',
+    deleteConfirm:
+      'Xóa người dùng này? Tài khoản và tư cách thành viên của họ sẽ bị xóa, không thể hoàn tác.',
+    editUser: 'Sửa người dùng',
+    saveUser: 'Lưu người dùng',
+    userCreated: 'Đã tạo người dùng.',
+    userSaved: 'Đã lưu người dùng.',
+    userDeleted: 'Đã xóa người dùng.',
+    emailResetNote:
+      'Đổi email sẽ đặt lại trạng thái xác minh — người dùng phải xác minh địa chỉ mới trước khi đăng nhập lại.',
+    selfAction: 'Không thể tự thay đổi tài khoản của mình.',
+    you: 'Bạn',
+    priceYearly: 'Giá/năm (VND)',
+    newUserNote:
+      'Tài khoản được tạo đã xác minh và đang hoạt động, chưa thuộc tổ chức nào — người dùng tự tạo tổ chức khi đăng nhập lần đầu.',
+    addPlan: 'Thêm gói',
+    planCode: 'Mã gói (chữ thường, số, - / _; không đổi được sau khi tạo)',
+    planName: 'Tên gói',
+    features: 'Tính năng (mỗi dòng một tính năng)',
+    maxBrowserScans: 'Số lần quét trình duyệt/tháng (để trống = không giới hạn)',
+    deletePlan: 'Xóa gói',
+    deletePlanConfirm:
+      'Xóa gói “{name}”? Chỉ xóa được gói do quản trị tạo và chưa từng có gói đăng ký hay đơn thanh toán nào.',
+    planCreated: 'Đã tạo gói.',
+    planDeleted: 'Đã xóa gói.',
+    seededPlanNote:
+      'Gói mẫu (Free / Starter / Growth / Enterprise) không xóa được.',
+    assignPlan: 'Gán gói',
+    assignPlanNote:
+      'Gán gói cho tổ chức mà không cần thanh toán. Gói đăng ký đang hoạt động (nếu có) sẽ chuyển thành đã thay thế. Gói Free là mặc định, không cần gán.',
+    planAssigned: 'Đã gán gói.',
+    createOrgWithPlan: 'Tạo tổ chức & gán gói',
+    createOrgWithPlanNote:
+      'Tạo một tổ chức mới cho người dùng này và gán gói trả phí ngay trong một lần — không cần thanh toán. Người dùng trở thành Owner của tổ chức mới.',
+    organizationName: 'Tên tổ chức',
+    orgNameDefault: 'Tổ chức của {name}',
+    orgWithPlanCreated: 'Đã tạo tổ chức “{name}” và gán gói {plan}.',
+    editSubscription: 'Sửa gói đăng ký',
+    newEndAt: 'Ngày hết hạn mới',
+    billingPeriod: 'Kỳ thanh toán',
+    monthly: 'Hàng tháng',
+    yearly: 'Hàng năm',
+    cancelSubscription: 'Hủy gói đăng ký',
+    cancelSubConfirm:
+      'Hủy gói đăng ký này ngay? Tổ chức sẽ trở về gói Free. Lịch sử gói vẫn được giữ lại.',
+    subUpdated: 'Đã cập nhật gói đăng ký.',
+    subCancelled: 'Đã hủy gói đăng ký.',
+    saveSubscription: 'Lưu gói đăng ký',
+    currentSubscription: 'Gói đăng ký hiện tại',
+    noSubscription: 'Chưa có gói đăng ký trả phí — đang dùng gói Free mặc định.',
+    customerDetail: 'Chi tiết khách hàng',
+    showCustomerDetail: 'Xem chi tiết khách hàng',
+    hideCustomerDetail: 'Ẩn chi tiết khách hàng',
+    customerActivity: 'Hoạt động & kết quả',
+    latestAudits: 'Kiểm toán gần nhất',
+    latestFindings: 'Phát hiện gần nhất',
+    latestTrs: 'TRS mới nhất',
+    latestRecommendations: 'Đề xuất gần nhất',
+    latestReports: 'Báo cáo gần nhất',
+    journeySessions: 'Phiên hành trình',
+    pmTraces: 'Luồng (trace) process mining',
+    riskAssessments: 'Đánh giá rủi ro',
+    auditsCount: 'Kiểm toán',
+    findingsTotal: 'Tổng phát hiện',
+    noTrs: 'Chưa có đánh giá TRS.',
+    code: 'Mã',
+  },
+  en: {
+    title: 'Platform admin',
+    desc: 'Manage the whole TrustCheckout platform: users, organizations, plans, payments and system health. Only platform admins see this page.',
+    notAdmin:
+      'This page is for platform admins only. An organization role (Owner/Admin) is not a platform admin role.',
+    tabOverview: 'Overview',
+    tabUsers: 'Users',
+    tabOrgs: 'Organizations',
+    tabBilling: 'Plans & payments',
+    tabPlans: 'Plans',
+    tabHealth: 'Health & log',
+    users: 'Users',
+    verifiedUsers: 'Email verified',
+    platformAdmins: 'Platform admins',
+    organizations: 'Organizations',
+    websites: 'Websites',
+    auditJobs: 'Audit jobs',
+    findings: 'Findings',
+    activeSubsByPlan: 'Active subscriptions by plan',
+    ordersByStatus: 'Payment orders by status',
+    name: 'Name',
+    email: 'Email',
+    provider: 'Signed in with',
+    verified: 'Verified',
+    admin: 'Platform admin',
+    active: 'Active',
+    createdAt: 'Created',
+    organizationsOfUser: "User's organizations",
+    role: 'Role',
+    plan: 'Plan',
+    subscription: 'Subscription',
+    noUsers: 'No users yet.',
+    noOrgs: 'No organizations yet.',
+    slug: 'Slug',
+    members: 'Members',
+    websitesCount: 'Websites',
+    subscriptionStatus: 'Subscription status',
+    endAt: 'Ends',
+    memberList: 'Members',
+    websiteList: 'Websites',
+    usage: 'Usage',
+    websitesUsed: 'Websites used',
+    auditsThisMonth: 'Audits this month',
+    noSubs:
+      'No paid subscriptions yet — organizations that have not bought a plan use the default Free plan.',
+    noOrders: 'No payment orders in the system yet.',
+    orgsOnFree:
+      'organizations never had a paid subscription (currently on implicit Free).',
+    createdBy: 'Created by',
+    deleteOrg: 'Delete organization',
+    deleteOrgConfirm:
+      'Delete organization "{name}"? Everything inside it — websites, audits, findings, datasets, reports — will be permanently deleted and cannot be undone. Organizations with paid billing history cannot be deleted.',
+    orgDeleted: 'Organization deleted.',
+    all: 'All',
+    order: 'Order',
+    amount: 'Amount',
+    txnRef: 'Transaction ref',
+    paidAt: 'Paid at',
+    editPlan: 'Edit plan',
+    price: 'Price/month (VND)',
+    maxWebsites: 'Max websites',
+    maxAudits: 'Max audits/month (blank = unlimited)',
+    maxOrgs: 'Max organizations (blank = unlimited)',
+    description: 'Description',
+    savePlan: 'Save plan',
+    saving: 'Saving…',
+    planNote:
+      'Editing a plan only changes the plan definition (price/limits for new purchases). Existing subscriptions keep their status and period.',
+    planSaved: 'Plan saved.',
+    health: 'System health',
+    database: 'Database',
+    redis: 'Redis',
+    alembicHead: 'Current migration',
+    activityLog: 'Admin action log',
+    actor: 'Actor',
+    action: 'Action',
+    entity: 'Entity',
+    noActivity: 'No admin actions recorded yet.',
+    prev: 'Previous',
+    next: 'Next',
+    pageOf: 'Page',
+    selectPlan: 'Pick a plan to edit',
+    detail: 'Details',
+    noData: 'No data yet.',
+    status: 'Status',
+    actions: 'Actions',
+    addUser: 'Add user',
+    password: 'Password',
+    createUser: 'Create user',
+    creating: 'Creating…',
+    cancel: 'Cancel',
+    lock: 'Lock',
+    unlock: 'Unlock',
+    grantAdmin: 'Grant admin',
+    revokeAdmin: 'Revoke admin',
+    deleteUser: 'Delete user',
+    deleteConfirm:
+      'Delete this user? Their account and memberships will be removed and cannot be undone.',
+    editUser: 'Edit user',
+    saveUser: 'Save user',
+    userCreated: 'User created.',
+    userSaved: 'User saved.',
+    userDeleted: 'User deleted.',
+    emailResetNote:
+      'Changing the email resets verification — the user must verify the new address before signing in again.',
+    selfAction: 'You cannot change your own account.',
+    you: 'You',
+    priceYearly: 'Price/year (VND)',
+    newUserNote:
+      'The account is created verified and active, belonging to no organization yet — the user creates their org at first login.',
+    addPlan: 'Add plan',
+    planCode: 'Plan code (lowercase, digits, - / _; cannot change later)',
+    planName: 'Plan name',
+    features: 'Features (one per line)',
+    maxBrowserScans: 'Browser scans/month (blank = unlimited)',
+    deletePlan: 'Delete plan',
+    deletePlanConfirm:
+      'Delete plan "{name}"? Only admin-created plans with no subscriptions or payment orders can be deleted.',
+    planCreated: 'Plan created.',
+    planDeleted: 'Plan deleted.',
+    seededPlanNote:
+      'Sample plans (Free / Starter / Growth / Enterprise) cannot be deleted.',
+    assignPlan: 'Assign plan',
+    assignPlanNote:
+      'Assign a plan to the organization without payment. An active subscription (if any) becomes superseded. Free is the default — no need to assign it.',
+    planAssigned: 'Plan assigned.',
+    createOrgWithPlan: 'Create organization & assign plan',
+    createOrgWithPlanNote:
+      'Create a new organization for this user and assign a paid plan in one step — no payment needed. The user becomes the Owner of the new organization.',
+    organizationName: 'Organization name',
+    orgNameDefault: 'Organization of {name}',
+    orgWithPlanCreated:
+      'Created organization "{name}" and assigned plan {plan}.',
+    editSubscription: 'Edit subscription',
+    newEndAt: 'New end date',
+    billingPeriod: 'Billing period',
+    monthly: 'Monthly',
+    yearly: 'Yearly',
+    cancelSubscription: 'Cancel subscription',
+    cancelSubConfirm:
+      'Cancel this subscription now? The organization goes back to the Free plan. Subscription history is kept.',
+    subUpdated: 'Subscription updated.',
+    subCancelled: 'Subscription cancelled.',
+    saveSubscription: 'Save subscription',
+    currentSubscription: 'Current subscription',
+    noSubscription: 'No paid subscription — using the default Free plan.',
+    customerDetail: 'Customer detail',
+    showCustomerDetail: 'Show customer detail',
+    hideCustomerDetail: 'Hide customer detail',
+    customerActivity: 'Activity & results',
+    latestAudits: 'Latest audits',
+    latestFindings: 'Latest findings',
+    latestTrs: 'Latest TRS',
+    latestRecommendations: 'Latest recommendations',
+    latestReports: 'Latest reports',
+    journeySessions: 'Journey sessions',
+    pmTraces: 'Process-mining traces',
+    riskAssessments: 'Risk assessments',
+    auditsCount: 'Audits',
+    findingsTotal: 'Total findings',
+    noTrs: 'No TRS assessment yet.',
+    code: 'Code',
+  },
+}
+
+type Tab = 'overview' | 'users' | 'orgs' | 'billing' | 'plans' | 'health'
+
+function StatCard({ label, value }: { label: string; value: number }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-sm font-medium text-muted-foreground">
+          {label}
+        </CardTitle>
+      </CardHeader>
+      <CardContent>
+        <div className="text-2xl font-bold">{value}</div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function Pager({
+  page,
+  pages,
+  onPage,
+  s,
+}: {
+  page: number
+  pages: number
+  onPage: (p: number) => void
+  s: Record<string, string>
+}) {
+  return (
+    <div className="mt-4 flex items-center gap-2">
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={page <= 1}
+        onClick={() => onPage(page - 1)}
+      >
+        {s.prev}
+      </Button>
+      <span className="text-sm text-muted-foreground">
+        {s.pageOf} {page} / {pages}
+      </span>
+      <Button
+        variant="outline"
+        size="sm"
+        disabled={page >= pages}
+        onClick={() => onPage(page + 1)}
+      >
+        {s.next}
+      </Button>
+    </div>
+  )
+}
+
+function CustomerActivity({
+  activity,
+  s,
+}: {
+  activity: AdminOrgActivity
+  s: Record<string, string>
+}) {
+  return (
+    <div className="space-y-3 text-sm">
+      <p className="text-muted-foreground">
+        {s.websites}: {activity.websites.count}
+        {' · '}
+        {s.auditsCount}: {activity.audits.count}
+        {' · '}
+        {s.findingsTotal}: {activity.findings.total}
+        {' · '}
+        {s.journeySessions}: {activity.journey.sessions}
+        {' · '}
+        {s.pmTraces}: {activity.process_mining.traces}
+        {' · '}
+        {s.riskAssessments}: {activity.risk_assessments.count}
+      </p>
+      <p>
+        {s.latestTrs}:{' '}
+        {activity.latest_trs ? (
+          <>
+            <span className="font-semibold">
+              {activity.latest_trs.score ?? '—'}
+            </span>
+            {activity.latest_trs.band ? ` (${activity.latest_trs.band})` : ''}
+            {' · '}
+            {fmtDate(activity.latest_trs.computed_at)}
+          </>
+        ) : (
+          <span className="text-muted-foreground">{s.noTrs}</span>
+        )}
+      </p>
+      {activity.audits.latest.length > 0 ? (
+        <div>
+          <h4 className="mb-1 font-semibold">{s.latestAudits}</h4>
+          <ul className="space-y-1 text-muted-foreground">
+            {activity.audits.latest.map((a) => (
+              <li key={a.id}>
+                <Badge variant={statusVariant(a.status)}>{a.status}</Badge>{' '}
+                <span className="break-all">{a.start_url}</span>
+                {' · '}
+                {fmtDate(a.created_at)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {activity.findings.latest.length > 0 ? (
+        <div>
+          <h4 className="mb-1 font-semibold">{s.latestFindings}</h4>
+          <ul className="space-y-1 text-muted-foreground">
+            {activity.findings.latest.map((f) => (
+              <li key={f.id}>
+                <Badge variant={statusVariant(f.severity)}>{f.severity}</Badge>{' '}
+                {f.category} — {f.title}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {activity.recommendations.latest.length > 0 ? (
+        <div>
+          <h4 className="mb-1 font-semibold">{s.latestRecommendations}</h4>
+          <ul className="space-y-1 text-muted-foreground">
+            {activity.recommendations.latest.map((r) => (
+              <li key={r.id}>
+                {r.title}
+                {r.bps_score !== null && r.bps_score !== undefined
+                  ? ` (BPS ${r.bps_score})`
+                  : ''}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {activity.reports.latest.length > 0 ? (
+        <div>
+          <h4 className="mb-1 font-semibold">{s.latestReports}</h4>
+          <ul className="space-y-1 text-muted-foreground">
+            {activity.reports.latest.map((r) => (
+              <li key={r.id}>
+                {r.title} ({r.report_type}) · {fmtDate(r.generated_at)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+export function AdminPage() {
+  const { lang } = useLang()
+  const s = STRINGS[lang]
+  const { user } = useAuth()
+  const queryClient = useQueryClient()
+  const isAdmin = !!user?.is_platform_admin
+  const [tab, setTab] = useState<Tab>('overview')
+
+  // List state.
+  const [usersPage, setUsersPage] = useState(1)
+  const [orgsPage, setOrgsPage] = useState(1)
+  const [subsPage, setSubsPage] = useState(1)
+  const [ordersPage, setOrdersPage] = useState(1)
+  const [activityPage, setActivityPage] = useState(1)
+  const [subPlan, setSubPlan] = useState('all')
+  const [subStatus, setSubStatus] = useState('all')
+  const [orderStatus, setOrderStatus] = useState('all')
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
+  const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null)
+
+  // Plan edit form state.
+  const [editPlanId, setEditPlanId] = useState<string>('')
+  const [planName, setPlanName] = useState('')
+  const [price, setPrice] = useState('')
+  const [priceYearly, setPriceYearly] = useState('')
+  const [maxWebsites, setMaxWebsites] = useState('')
+  const [maxAudits, setMaxAudits] = useState('')
+  const [maxOrgs, setMaxOrgs] = useState('')
+  const [maxBrowserScans, setMaxBrowserScans] = useState('')
+  const [planDesc, setPlanDesc] = useState('')
+  const [planFeatures, setPlanFeatures] = useState('')
+  const [formError, setFormError] = useState<string | null>(null)
+  const [formSaved, setFormSaved] = useState(false)
+
+  // Plan create form state (batch #23).
+  const [showAddPlan, setShowAddPlan] = useState(false)
+  const [newPlanCode, setNewPlanCode] = useState('')
+  const [newPlanName, setNewPlanName] = useState('')
+  const [newPlanPrice, setNewPlanPrice] = useState('')
+  const [newPlanPriceYearly, setNewPlanPriceYearly] = useState('')
+  const [newPlanWebsites, setNewPlanWebsites] = useState('')
+  const [newPlanAudits, setNewPlanAudits] = useState('')
+  const [newPlanOrgs, setNewPlanOrgs] = useState('')
+  const [newPlanBrowserScans, setNewPlanBrowserScans] = useState('')
+  const [newPlanDesc, setNewPlanDesc] = useState('')
+  const [newPlanFeatures, setNewPlanFeatures] = useState('')
+  const [createPlanError, setCreatePlanError] = useState<string | null>(null)
+  const [createPlanSaved, setCreatePlanSaved] = useState(false)
+  const [planActionError, setPlanActionError] = useState<string | null>(null)
+  const [planActionSaved, setPlanActionSaved] = useState<string | null>(null)
+
+  // Subscription management state (batch #23).
+  const [editSubId, setEditSubId] = useState<string | null>(null)
+  const [editSubPlan, setEditSubPlan] = useState('')
+  const [editSubEndAt, setEditSubEndAt] = useState('')
+  const [subEditError, setSubEditError] = useState<string | null>(null)
+  const [subEditSaved, setSubEditSaved] = useState<string | null>(null)
+  const [assignPlanCode, setAssignPlanCode] = useState('')
+  const [assignPeriod, setAssignPeriod] = useState('monthly')
+  const [assignError, setAssignError] = useState<string | null>(null)
+  const [assignSaved, setAssignSaved] = useState(false)
+
+  // Customer detail state (batch #23, read-only).
+  const [showCustomerDetail, setShowCustomerDetail] = useState(false)
+
+  // User management state (2026-12-05, two-tier RBAC).
+  const [showAddUser, setShowAddUser] = useState(false)
+  const [newName, setNewName] = useState('')
+  const [newEmail, setNewEmail] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [addError, setAddError] = useState<string | null>(null)
+  const [addSaved, setAddSaved] = useState(false)
+  const [editName, setEditName] = useState('')
+  const [editEmail, setEditEmail] = useState('')
+  const [editUserId, setEditUserId] = useState<string | null>(null)
+  const [editError, setEditError] = useState<string | null>(null)
+  const [editSaved, setEditSaved] = useState(false)
+  const [userActionError, setUserActionError] = useState<string | null>(null)
+  const [userActionSaved, setUserActionSaved] = useState<string | null>(null)
+  const [orgActionError, setOrgActionError] = useState<string | null>(null)
+  const [orgActionSaved, setOrgActionSaved] = useState<string | null>(null)
+
+  // Create organization + assign plan in one step (admin, users tab).
+  const [newOrgName, setNewOrgName] = useState('')
+  const [newOrgPlanCode, setNewOrgPlanCode] = useState('')
+  const [newOrgPeriod, setNewOrgPeriod] = useState('monthly')
+  const [orgWithPlanUserId, setOrgWithPlanUserId] = useState<string | null>(
+    null,
+  )
+  const [orgWithPlanError, setOrgWithPlanError] = useState<string | null>(null)
+  const [orgWithPlanSaved, setOrgWithPlanSaved] = useState<string | null>(null)
+
+  const overviewQuery = useQuery({
+    queryKey: ['admin-overview'],
+    queryFn: () => adminApi.overview(),
+    enabled: isAdmin,
+  })
+  const usersQuery = useQuery({
+    queryKey: ['admin-users', usersPage],
+    queryFn: () =>
+      adminApi.users({ page: String(usersPage), page_size: '20' }),
+    enabled: isAdmin && tab === 'users',
+  })
+  const userDetailQuery = useQuery({
+    queryKey: ['admin-user', selectedUserId],
+    queryFn: () => adminApi.user(selectedUserId!),
+    enabled: isAdmin && selectedUserId !== null,
+  })
+  const orgsQuery = useQuery({
+    queryKey: ['admin-orgs', orgsPage],
+    queryFn: () =>
+      adminApi.organizations({ page: String(orgsPage), page_size: '20' }),
+    enabled: isAdmin && tab === 'orgs',
+  })
+  const orgDetailQuery = useQuery({
+    queryKey: ['admin-org', selectedOrgId],
+    queryFn: () => adminApi.organization(selectedOrgId!),
+    enabled: isAdmin && selectedOrgId !== null,
+  })
+  const subsQuery = useQuery({
+    queryKey: ['admin-subs', subsPage, subPlan, subStatus],
+    queryFn: () =>
+      adminApi.subscriptions({
+        page: String(subsPage),
+        page_size: '20',
+        ...(subPlan !== 'all' ? { plan_code: subPlan } : {}),
+        ...(subStatus !== 'all' ? { status: subStatus } : {}),
+      }),
+    enabled: isAdmin && tab === 'billing',
+  })
+  const ordersQuery = useQuery({
+    queryKey: ['admin-orders', ordersPage, orderStatus],
+    queryFn: () =>
+      adminApi.paymentOrders({
+        page: String(ordersPage),
+        page_size: '20',
+        ...(orderStatus !== 'all' ? { status: orderStatus } : {}),
+      }),
+    enabled: isAdmin && tab === 'billing',
+  })
+  const plansQuery = useQuery({
+    queryKey: ['admin-plans'],
+    queryFn: () => adminApi.plans(),
+    enabled:
+      isAdmin &&
+      (tab === 'plans' ||
+        tab === 'billing' ||
+        tab === 'orgs' ||
+        tab === 'users'),
+  })
+  const customerDetailQuery = useQuery({
+    queryKey: ['admin-customer-detail', selectedUserId],
+    queryFn: () => adminApi.customerDetail(selectedUserId!),
+    enabled: isAdmin && selectedUserId !== null && showCustomerDetail,
+  })
+  const healthQuery = useQuery({
+    queryKey: ['admin-health'],
+    queryFn: () => adminApi.health(),
+    enabled: isAdmin && tab === 'health',
+  })
+  const activityQuery = useQuery({
+    queryKey: ['admin-activity', activityPage],
+    queryFn: () =>
+      adminApi.activity({ page: String(activityPage), page_size: '20' }),
+    enabled: isAdmin && tab === 'health',
+  })
+
+  const updatePlan = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      adminApi.updatePlan(editPlanId, body),
+    onSuccess: () => {
+      setFormError(null)
+      setFormSaved(true)
+      void queryClient.invalidateQueries({ queryKey: ['admin-plans'] })
+    },
+    onError: (err) => setFormError(toApiError(err).message),
+  })
+
+  const invalidatePlans = () => {
+    void queryClient.invalidateQueries({ queryKey: ['admin-plans'] })
+  }
+
+  const invalidateSubs = () => {
+    void queryClient.invalidateQueries({ queryKey: ['admin-subs'] })
+    void queryClient.invalidateQueries({ queryKey: ['admin-orgs'] })
+    void queryClient.invalidateQueries({ queryKey: ['admin-org'] })
+    void queryClient.invalidateQueries({ queryKey: ['admin-user'] })
+    void queryClient.invalidateQueries({ queryKey: ['admin-overview'] })
+  }
+
+  const createPlanMut = useMutation({
+    mutationFn: (body: Record<string, unknown>) => adminApi.createPlan(body),
+    onSuccess: (created) => {
+      setCreatePlanError(null)
+      setCreatePlanSaved(true)
+      setPlanActionError(null)
+      setPlanActionSaved(`${s.planCreated} ${created.name} (${created.code})`)
+      setShowAddPlan(false)
+      setNewPlanCode('')
+      setNewPlanName('')
+      setNewPlanPrice('')
+      setNewPlanPriceYearly('')
+      setNewPlanWebsites('')
+      setNewPlanAudits('')
+      setNewPlanOrgs('')
+      setNewPlanBrowserScans('')
+      setNewPlanDesc('')
+      setNewPlanFeatures('')
+      invalidatePlans()
+    },
+    onError: (err) => {
+      setCreatePlanError(toApiError(err).message)
+      setCreatePlanSaved(false)
+    },
+  })
+
+  const deletePlanMut = useMutation({
+    mutationFn: (planId: string) => adminApi.deletePlan(planId),
+    onSuccess: (deleted) => {
+      setPlanActionError(null)
+      setPlanActionSaved(`${s.planDeleted} ${deleted.name}`)
+      if (editPlanId === deleted.id) setEditPlanId('')
+      invalidatePlans()
+    },
+    onError: (err) => {
+      setPlanActionError(toApiError(err).message)
+      setPlanActionSaved(null)
+    },
+  })
+
+  const assignSubMut = useMutation({
+    mutationFn: ({ orgId, planCode, period }: { orgId: string; planCode: string; period: string }) =>
+      adminApi.assignSubscription(orgId, {
+        plan_code: planCode,
+        billing_period: period,
+      }),
+    onSuccess: () => {
+      setAssignError(null)
+      setAssignSaved(true)
+      setAssignPlanCode('')
+      invalidateSubs()
+    },
+    onError: (err) => {
+      setAssignError(toApiError(err).message)
+      setAssignSaved(false)
+    },
+  })
+
+  const updateSubMut = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      adminApi.updateSubscription(editSubId!, body),
+    onSuccess: () => {
+      setSubEditError(null)
+      setSubEditSaved(s.subUpdated)
+      setEditSubId(null)
+      invalidateSubs()
+    },
+    onError: (err) => {
+      setSubEditError(toApiError(err).message)
+      setSubEditSaved(null)
+    },
+  })
+
+  const cancelSubMut = useMutation({
+    mutationFn: (subId: string) => adminApi.cancelSubscription(subId),
+    onSuccess: () => {
+      setSubEditError(null)
+      setSubEditSaved(s.subCancelled)
+      if (editSubId !== null) setEditSubId(null)
+      invalidateSubs()
+    },
+    onError: (err) => {
+      setSubEditError(toApiError(err).message)
+      setSubEditSaved(null)
+    },
+  })
+
+  // Prefill the user edit form when a different user is selected.
+  // Adjusting state during render (React's documented pattern for
+  // "props changed" sync) — not an effect, so no cascading render.
+  // A refetch of the same user (same id) leaves in-progress edits
+  // alone.
+  if (userDetailQuery.data && editUserId !== userDetailQuery.data.id) {
+    setEditUserId(userDetailQuery.data.id)
+    setEditName(userDetailQuery.data.name)
+    setEditEmail(userDetailQuery.data.email)
+    setEditError(null)
+    setEditSaved(false)
+  }
+
+  // Prefill the create-organization form when a different user is
+  // selected (same render-time sync pattern as the edit form above).
+  if (userDetailQuery.data && orgWithPlanUserId !== userDetailQuery.data.id) {
+    setOrgWithPlanUserId(userDetailQuery.data.id)
+    setNewOrgName(
+      s.orgNameDefault.replace('{name}', userDetailQuery.data.name),
+    )
+    setNewOrgPlanCode('')
+    setNewOrgPeriod('monthly')
+    setOrgWithPlanError(null)
+    setOrgWithPlanSaved(null)
+  }
+
+  const invalidateUsers = () => {
+    void queryClient.invalidateQueries({ queryKey: ['admin-users'] })
+    void queryClient.invalidateQueries({ queryKey: ['admin-user'] })
+    void queryClient.invalidateQueries({ queryKey: ['admin-overview'] })
+  }
+
+  const invalidateOrgs = () => {
+    void queryClient.invalidateQueries({ queryKey: ['admin-orgs'] })
+    void queryClient.invalidateQueries({ queryKey: ['admin-org'] })
+    void queryClient.invalidateQueries({ queryKey: ['admin-overview'] })
+  }
+
+  const deleteOrgMut = useMutation({
+    mutationFn: (orgId: string) => adminApi.deleteOrganization(orgId),
+    onSuccess: (deleted) => {
+      setOrgActionError(null)
+      setOrgActionSaved(`${s.orgDeleted} ${deleted.name}`)
+      if (selectedOrgId === deleted.id) setSelectedOrgId(null)
+      invalidateOrgs()
+    },
+    onError: (err) => {
+      setOrgActionError(toApiError(err).message)
+      setOrgActionSaved(null)
+    },
+  })
+
+  const createUserMut = useMutation({
+    mutationFn: () =>
+      adminApi.createUser({
+        name: newName.trim(),
+        email: newEmail.trim(),
+        password: newPassword,
+      }),
+    onSuccess: () => {
+      setAddError(null)
+      setAddSaved(true)
+      setNewName('')
+      setNewEmail('')
+      setNewPassword('')
+      invalidateUsers()
+    },
+    onError: (err) => {
+      setAddError(toApiError(err).message)
+      setAddSaved(false)
+    },
+  })
+
+  const updateUserMut = useMutation({
+    mutationFn: (body: Record<string, unknown>) =>
+      adminApi.updateUser(selectedUserId!, body),
+    onSuccess: () => {
+      setEditError(null)
+      setEditSaved(true)
+      setUserActionSaved(null)
+      invalidateUsers()
+    },
+    onError: (err) => {
+      setEditError(toApiError(err).message)
+      setEditSaved(false)
+    },
+  })
+
+  const deleteUserMut = useMutation({
+    mutationFn: (userId: string) => adminApi.deleteUser(userId),
+    onSuccess: (deleted) => {
+      setUserActionError(null)
+      setUserActionSaved(`${s.userDeleted} ${deleted.email}`)
+      if (selectedUserId === deleted.id) setSelectedUserId(null)
+      invalidateUsers()
+    },
+    onError: (err) => {
+      setUserActionError(toApiError(err).message)
+      setUserActionSaved(null)
+    },
+  })
+
+  const lockUserMut = useMutation({
+    mutationFn: ({ userId, isActive }: { userId: string; isActive: boolean }) =>
+      adminApi.setUserLocked(userId, isActive),
+    onSuccess: () => {
+      setUserActionError(null)
+      setUserActionSaved(null)
+      invalidateUsers()
+    },
+    onError: (err) => {
+      setUserActionError(toApiError(err).message)
+      setUserActionSaved(null)
+    },
+  })
+
+  const grantAdminMut = useMutation({
+    mutationFn: ({
+      userId,
+      isPlatformAdmin,
+    }: {
+      userId: string
+      isPlatformAdmin: boolean
+    }) => adminApi.setUserPlatformAdmin(userId, isPlatformAdmin),
+    onSuccess: () => {
+      setUserActionError(null)
+      setUserActionSaved(null)
+      invalidateUsers()
+    },
+    onError: (err) => {
+      setUserActionError(toApiError(err).message)
+      setUserActionSaved(null)
+    },
+  })
+
+  // Create organization + assign plan in one call. The backend
+  // endpoint is new (POST /admin/users/{user_id}/organizations-with-plan)
+  // and not yet in adminApi, so this calls the shared axios instance
+  // directly — same base URL, cookies and 401-refresh interceptor as
+  // every other admin call; errors still go through toApiError.
+  const createOrgWithPlanMut = useMutation({
+    mutationFn: (body: {
+      name: string
+      plan_code: string
+      billing_period: string
+    }) =>
+      api
+        .post<{
+          organization: AdminOrganization
+          subscription: AdminSubscription
+        }>(
+          `/admin/users/${selectedUserId}/organizations-with-plan`,
+          body,
+        )
+        .then((res) => res.data),
+    onSuccess: (created) => {
+      setOrgWithPlanError(null)
+      const plan = (plansQuery.data ?? []).find(
+        (p) => p.code === newOrgPlanCode,
+      )
+      setOrgWithPlanSaved(
+        s.orgWithPlanCreated
+          .replace('{name}', created.organization.name)
+          .replace(
+            '{plan}',
+            plan ? `${plan.name} (${plan.code})` : newOrgPlanCode,
+          ),
+      )
+      setNewOrgPlanCode('')
+      invalidateUsers()
+      invalidateOrgs()
+      invalidateSubs()
+    },
+    onError: (err) => {
+      setOrgWithPlanError(toApiError(err).message)
+      setOrgWithPlanSaved(null)
+    },
+  })
+
+  if (!isAdmin) {
+    return (
+      <div className="space-y-4">
+        <PageHeader title={s.title} description={s.desc} />
+        <ErrorState message={s.notAdmin} />
+      </div>
+    )
+  }
+
+  const parseFeatures = (text: string) =>
+    text
+      .split('\n')
+      .map((line) => line.trim())
+      .filter((line) => line.length > 0)
+
+  const pickPlan = (plan: AdminPlan) => {
+    setEditPlanId(plan.id)
+    setPlanName(plan.name)
+    setPrice(String(plan.price_monthly_vnd))
+    setPriceYearly(String(plan.price_yearly_vnd))
+    setMaxWebsites(String(plan.max_websites))
+    setMaxAudits(
+      plan.max_audits_per_month === null ? '' : String(plan.max_audits_per_month),
+    )
+    setMaxOrgs(
+      plan.max_organizations === null ? '' : String(plan.max_organizations),
+    )
+    setMaxBrowserScans(
+      plan.max_browser_scans_per_month === null
+        ? ''
+        : String(plan.max_browser_scans_per_month),
+    )
+    setPlanDesc(plan.description)
+    setPlanFeatures((plan.features ?? []).join('\n'))
+    setFormError(null)
+    setFormSaved(false)
+  }
+
+  const savePlan = () => {
+    setFormError(null)
+    setFormSaved(false)
+    const body: Record<string, unknown> = {}
+    const priceNum = Number(price)
+    const priceYearlyNum = Number(priceYearly)
+    const websitesNum = Number(maxWebsites)
+    if (!Number.isInteger(priceNum) || priceNum < 0) {
+      setFormError(`${s.price}: >= 0`)
+      return
+    }
+    if (!Number.isInteger(priceYearlyNum) || priceYearlyNum < 0) {
+      setFormError(`${s.priceYearly}: >= 0`)
+      return
+    }
+    if (!Number.isInteger(websitesNum) || websitesNum < 0) {
+      setFormError(`${s.maxWebsites}: >= 0`)
+      return
+    }
+    if (planName.trim()) body.name = planName.trim()
+    body.price_monthly_vnd = priceNum
+    body.price_yearly_vnd = priceYearlyNum
+    body.max_websites = websitesNum
+    body.max_audits_per_month =
+      maxAudits.trim() === '' ? null : Number(maxAudits)
+    if (
+      body.max_audits_per_month !== null &&
+      (!Number.isInteger(body.max_audits_per_month) ||
+        (body.max_audits_per_month as number) < 0)
+    ) {
+      setFormError(`${s.maxAudits}: >= 0`)
+      return
+    }
+    body.max_organizations =
+      maxOrgs.trim() === '' ? null : Number(maxOrgs)
+    if (
+      body.max_organizations !== null &&
+      (!Number.isInteger(body.max_organizations) ||
+        (body.max_organizations as number) < 0)
+    ) {
+      setFormError(`${s.maxOrgs}: >= 0`)
+      return
+    }
+    body.max_browser_scans_per_month =
+      maxBrowserScans.trim() === '' ? null : Number(maxBrowserScans)
+    if (
+      body.max_browser_scans_per_month !== null &&
+      (!Number.isInteger(body.max_browser_scans_per_month) ||
+        (body.max_browser_scans_per_month as number) < 0)
+    ) {
+      setFormError(`${s.maxBrowserScans}: >= 0`)
+      return
+    }
+    if (planDesc.trim()) body.description = planDesc.trim()
+    body.features = parseFeatures(planFeatures)
+    updatePlan.mutate(body)
+  }
+
+  const createPlan = () => {
+    setCreatePlanError(null)
+    setCreatePlanSaved(false)
+    if (!/^[a-z0-9][a-z0-9_-]*$/.test(newPlanCode.trim())) {
+      setCreatePlanError(s.planCode)
+      return
+    }
+    if (!newPlanName.trim()) {
+      setCreatePlanError(`${s.planName}: >= 1`)
+      return
+    }
+    const priceNum = Number(newPlanPrice)
+    const priceYearlyNum = Number(newPlanPriceYearly)
+    const websitesNum = Number(newPlanWebsites)
+    if (!Number.isInteger(priceNum) || priceNum < 0) {
+      setCreatePlanError(`${s.price}: >= 0`)
+      return
+    }
+    if (!Number.isInteger(priceYearlyNum) || priceYearlyNum < 0) {
+      setCreatePlanError(`${s.priceYearly}: >= 0`)
+      return
+    }
+    if (!Number.isInteger(websitesNum) || websitesNum < 0) {
+      setCreatePlanError(`${s.maxWebsites}: >= 0`)
+      return
+    }
+    const audits =
+      newPlanAudits.trim() === '' ? null : Number(newPlanAudits)
+    if (audits !== null && (!Number.isInteger(audits) || audits < 0)) {
+      setCreatePlanError(`${s.maxAudits}: >= 0`)
+      return
+    }
+    const orgs = newPlanOrgs.trim() === '' ? null : Number(newPlanOrgs)
+    if (orgs !== null && (!Number.isInteger(orgs) || orgs < 0)) {
+      setCreatePlanError(`${s.maxOrgs}: >= 0`)
+      return
+    }
+    const scans =
+      newPlanBrowserScans.trim() === '' ? null : Number(newPlanBrowserScans)
+    if (scans !== null && (!Number.isInteger(scans) || scans < 0)) {
+      setCreatePlanError(`${s.maxBrowserScans}: >= 0`)
+      return
+    }
+    createPlanMut.mutate({
+      code: newPlanCode.trim(),
+      name: newPlanName.trim(),
+      price_monthly_vnd: priceNum,
+      price_yearly_vnd: priceYearlyNum,
+      max_websites: websitesNum,
+      max_audits_per_month: audits,
+      max_organizations: orgs,
+      max_browser_scans_per_month: scans,
+      description: newPlanDesc.trim() || newPlanName.trim(),
+      features: parseFeatures(newPlanFeatures),
+    })
+  }
+
+  const tabs: { key: Tab; label: string }[] = [
+    { key: 'overview', label: s.tabOverview },
+    { key: 'users', label: s.tabUsers },
+    { key: 'orgs', label: s.tabOrgs },
+    { key: 'billing', label: s.tabBilling },
+    { key: 'plans', label: s.tabPlans },
+    { key: 'health', label: s.tabHealth },
+  ]
+
+  return (
+    <div className="space-y-4">
+      <PageHeader title={s.title} description={s.desc} />
+      <div className="flex flex-wrap gap-2">
+        {tabs.map((t) => (
+          <Button
+            key={t.key}
+            variant={tab === t.key ? 'default' : 'outline'}
+            size="sm"
+            onClick={() => setTab(t.key)}
+          >
+            {t.label}
+          </Button>
+        ))}
+      </div>
+
+      {tab === 'overview' &&
+        (overviewQuery.isLoading ? (
+          <LoadingState />
+        ) : overviewQuery.isError ? (
+          <ErrorState message={toApiError(overviewQuery.error).message} />
+        ) : overviewQuery.data ? (
+          <div className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <StatCard label={s.users} value={overviewQuery.data.users} />
+              <StatCard
+                label={s.verifiedUsers}
+                value={overviewQuery.data.verified_users}
+              />
+              <StatCard
+                label={s.platformAdmins}
+                value={overviewQuery.data.platform_admins}
+              />
+              <StatCard
+                label={s.organizations}
+                value={overviewQuery.data.organizations}
+              />
+              <StatCard
+                label={s.websites}
+                value={overviewQuery.data.websites}
+              />
+              <StatCard
+                label={s.auditJobs}
+                value={overviewQuery.data.audit_jobs}
+              />
+              <StatCard
+                label={s.findings}
+                value={overviewQuery.data.findings}
+              />
+            </div>
+            <div className="grid gap-4 md:grid-cols-2">
+              <Card>
+                <CardHeader>
+                  <CardTitle>{s.activeSubsByPlan}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {Object.keys(overviewQuery.data.active_subscriptions_by_plan)
+                    .length === 0 ? (
+                    <EmptyState message={s.noSubs} />
+                  ) : (
+                    <ul className="space-y-1 text-sm">
+                      {Object.entries(
+                        overviewQuery.data.active_subscriptions_by_plan,
+                      ).map(([code, count]) => (
+                        <li key={code} className="flex justify-between">
+                          <span>{code}</span>
+                          <span className="font-semibold">{count}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
+              <Card>
+                <CardHeader>
+                  <CardTitle>{s.ordersByStatus}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  {Object.keys(overviewQuery.data.payment_orders_by_status)
+                    .length === 0 ? (
+                    <EmptyState message={s.noOrders} />
+                  ) : (
+                    <ul className="space-y-1 text-sm">
+                      {Object.entries(
+                        overviewQuery.data.payment_orders_by_status,
+                      ).map(([status, count]) => (
+                        <li key={status} className="flex justify-between">
+                          <Badge variant={statusVariant(status)}>
+                            {status}
+                          </Badge>
+                          <span className="font-semibold">{count}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </CardContent>
+              </Card>
+            </div>
+          </div>
+        ) : null)}
+
+      {tab === 'users' &&
+        (usersQuery.isLoading ? (
+          <LoadingState />
+        ) : usersQuery.isError ? (
+          <ErrorState message={toApiError(usersQuery.error).message} />
+        ) : usersQuery.data ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  setShowAddUser((v) => !v)
+                  setAddError(null)
+                  setAddSaved(false)
+                }}
+              >
+                {s.addUser}
+              </Button>
+              {userActionError ? (
+                <p className="text-sm text-destructive">{userActionError}</p>
+              ) : null}
+              {userActionSaved ? (
+                <p className="text-sm text-green-700 dark:text-green-400">
+                  {userActionSaved}
+                </p>
+              ) : null}
+            </div>
+            {showAddUser ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>{s.addUser}</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="text-sm text-muted-foreground">{s.newUserNote}</p>
+                  <div className="grid gap-3 sm:grid-cols-3">
+                    <div className="space-y-1">
+                      <Label htmlFor="new-user-name">{s.name}</Label>
+                      <Input
+                        id="new-user-name"
+                        value={newName}
+                        onChange={(e) => setNewName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-user-email">{s.email}</Label>
+                      <Input
+                        id="new-user-email"
+                        type="email"
+                        value={newEmail}
+                        onChange={(e) => setNewEmail(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-user-password">{s.password}</Label>
+                      <Input
+                        id="new-user-password"
+                        type="password"
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  {addError ? (
+                    <p className="text-sm text-destructive">{addError}</p>
+                  ) : null}
+                  {addSaved ? (
+                    <p className="text-sm text-green-700 dark:text-green-400">
+                      {s.userCreated}
+                    </p>
+                  ) : null}
+                  <div className="flex gap-2">
+                    <Button
+                      onClick={() => createUserMut.mutate()}
+                      disabled={
+                        createUserMut.isPending ||
+                        !newName.trim() ||
+                        !newEmail.trim() ||
+                        newPassword.length < 8
+                      }
+                    >
+                      {createUserMut.isPending ? s.creating : s.createUser}
+                    </Button>
+                    <Button variant="outline" onClick={() => setShowAddUser(false)}>
+                      {s.cancel}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : null}
+            <Card>
+              <CardContent className="pt-6">
+                {usersQuery.data.items.length === 0 ? (
+                  <EmptyState message={s.noUsers} />
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{s.name}</TableHead>
+                        <TableHead>{s.email}</TableHead>
+                        <TableHead>{s.provider}</TableHead>
+                        <TableHead>{s.verified}</TableHead>
+                        <TableHead>{s.admin}</TableHead>
+                        <TableHead>{s.active}</TableHead>
+                        <TableHead>{s.createdAt}</TableHead>
+                        <TableHead>{s.actions}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {usersQuery.data.items.map((u: AdminUser) => {
+                        const isSelf = user?.id === u.id
+                        return (
+                          <TableRow
+                            key={u.id}
+                            className="cursor-pointer"
+                            onClick={() => setSelectedUserId(u.id)}
+                          >
+                            <TableCell className="font-medium">
+                              {u.name}{' '}
+                              {isSelf ? (
+                                <Badge variant="success">{s.you}</Badge>
+                              ) : null}
+                            </TableCell>
+                            <TableCell>{u.email}</TableCell>
+                            <TableCell>{u.provider}</TableCell>
+                            <TableCell>{u.email_verified ? '✓' : '—'}</TableCell>
+                            <TableCell>
+                              {u.is_platform_admin ? (
+                                <Badge variant="success">{s.admin}</Badge>
+                              ) : (
+                                '—'
+                              )}
+                            </TableCell>
+                            <TableCell>{u.is_active ? '✓' : '—'}</TableCell>
+                            <TableCell>{fmtDate(u.created_at)}</TableCell>
+                            <TableCell onClick={(e) => e.stopPropagation()}>
+                              <div className="flex flex-wrap gap-1">
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={isSelf}
+                                  title={isSelf ? s.selfAction : undefined}
+                                  onClick={() =>
+                                    lockUserMut.mutate({
+                                      userId: u.id,
+                                      isActive: !u.is_active,
+                                    })
+                                  }
+                                >
+                                  {u.is_active ? s.lock : s.unlock}
+                                </Button>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  disabled={isSelf}
+                                  title={isSelf ? s.selfAction : undefined}
+                                  onClick={() =>
+                                    grantAdminMut.mutate({
+                                      userId: u.id,
+                                      isPlatformAdmin: !u.is_platform_admin,
+                                    })
+                                  }
+                                >
+                                  {u.is_platform_admin
+                                    ? s.revokeAdmin
+                                    : s.grantAdmin}
+                                </Button>
+                                <Button
+                                  variant="destructive"
+                                  size="sm"
+                                  disabled={isSelf}
+                                  title={isSelf ? s.selfAction : undefined}
+                                  onClick={() => {
+                                    if (window.confirm(s.deleteConfirm)) {
+                                      deleteUserMut.mutate(u.id)
+                                    }
+                                  }}
+                                >
+                                  {s.deleteUser}
+                                </Button>
+                              </div>
+                            </TableCell>
+                          </TableRow>
+                        )
+                      })}
+                    </TableBody>
+                  </Table>
+                )}
+                <Pager
+                  page={usersQuery.data.page}
+                  pages={usersQuery.data.pages}
+                  onPage={setUsersPage}
+                  s={s}
+                />
+              </CardContent>
+            </Card>
+            {selectedUserId && userDetailQuery.data ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>
+                    {userDetailQuery.data.name} — {userDetailQuery.data.email}
+                  </CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <div>
+                    <h3 className="mb-2 text-sm font-semibold">{s.editUser}</h3>
+                    <p className="mb-2 text-sm text-muted-foreground">
+                      {s.emailResetNote}
+                    </p>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="space-y-1">
+                        <Label htmlFor="edit-user-name">{s.name}</Label>
+                        <Input
+                          id="edit-user-name"
+                          value={editName}
+                          onChange={(e) => setEditName(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="edit-user-email">{s.email}</Label>
+                        <Input
+                          id="edit-user-email"
+                          type="email"
+                          value={editEmail}
+                          onChange={(e) => setEditEmail(e.target.value)}
+                        />
+                      </div>
+                    </div>
+                    {editError ? (
+                      <p className="mt-2 text-sm text-destructive">{editError}</p>
+                    ) : null}
+                    {editSaved ? (
+                      <p className="mt-2 text-sm text-green-700 dark:text-green-400">
+                        {s.userSaved}
+                      </p>
+                    ) : null}
+                    <Button
+                      className="mt-3"
+                      onClick={() => {
+                        const body: Record<string, unknown> = {}
+                        if (editName.trim() !== userDetailQuery.data!.name) {
+                          body.name = editName.trim()
+                        }
+                        if (editEmail.trim() !== userDetailQuery.data!.email) {
+                          body.email = editEmail.trim()
+                        }
+                        if (Object.keys(body).length > 0) {
+                          updateUserMut.mutate(body)
+                        }
+                      }}
+                      disabled={updateUserMut.isPending}
+                    >
+                      {updateUserMut.isPending ? s.saving : s.saveUser}
+                    </Button>
+                  </div>
+                  <h3 className="mb-2 text-sm font-semibold">
+                    {s.organizationsOfUser}
+                  </h3>
+                  {(userDetailQuery.data.organizations ?? []).length === 0 ? (
+                    <EmptyState message={s.noOrgs} />
+                  ) : (
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{s.organizations}</TableHead>
+                          <TableHead>{s.role}</TableHead>
+                          <TableHead>{s.plan}</TableHead>
+                          <TableHead>{s.subscriptionStatus}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {(userDetailQuery.data.organizations ?? []).map((o) => (
+                          <TableRow key={o.organization_id}>
+                            <TableCell>{o.organization_name}</TableCell>
+                            <TableCell>{o.role}</TableCell>
+                            <TableCell>{o.plan_code}</TableCell>
+                            <TableCell>
+                              {o.subscription_status ? (
+                                <Badge
+                                  variant={statusVariant(o.subscription_status)}
+                                >
+                                  {o.subscription_status}
+                                </Badge>
+                              ) : (
+                                '—'
+                              )}
+                            </TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  )}
+                  <div>
+                    <h3 className="mb-2 text-sm font-semibold">
+                      {s.createOrgWithPlan}
+                    </h3>
+                    <p className="mb-2 text-sm text-muted-foreground">
+                      {s.createOrgWithPlanNote}
+                    </p>
+                    <div className="flex flex-wrap items-end gap-2">
+                      <div className="space-y-1">
+                        <Label htmlFor="new-org-name">
+                          {s.organizationName}
+                        </Label>
+                        <Input
+                          id="new-org-name"
+                          value={newOrgName}
+                          onChange={(e) => setNewOrgName(e.target.value)}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="new-org-plan">{s.plan}</Label>
+                        <Select
+                          value={newOrgPlanCode}
+                          onValueChange={setNewOrgPlanCode}
+                        >
+                          <SelectTrigger id="new-org-plan" className="w-44">
+                            <SelectValue placeholder={s.plan} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(plansQuery.data ?? [])
+                              .filter((p) => p.code !== 'free')
+                              .map((p) => (
+                                <SelectItem key={p.code} value={p.code}>
+                                  {p.name} ({p.code})
+                                </SelectItem>
+                              ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="new-org-period">
+                          {s.billingPeriod}
+                        </Label>
+                        <Select
+                          value={newOrgPeriod}
+                          onValueChange={setNewOrgPeriod}
+                        >
+                          <SelectTrigger id="new-org-period" className="w-36">
+                            <SelectValue placeholder={s.billingPeriod} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="monthly">{s.monthly}</SelectItem>
+                            <SelectItem value="yearly">{s.yearly}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <Button
+                        size="sm"
+                        disabled={
+                          createOrgWithPlanMut.isPending ||
+                          !newOrgName.trim() ||
+                          !newOrgPlanCode
+                        }
+                        onClick={() =>
+                          createOrgWithPlanMut.mutate({
+                            name: newOrgName.trim(),
+                            plan_code: newOrgPlanCode,
+                            billing_period: newOrgPeriod,
+                          })
+                        }
+                      >
+                        {createOrgWithPlanMut.isPending
+                          ? s.creating
+                          : s.createOrgWithPlan}
+                      </Button>
+                    </div>
+                    {orgWithPlanError ? (
+                      <p className="mt-2 text-sm text-destructive">
+                        {orgWithPlanError}
+                      </p>
+                    ) : null}
+                    {orgWithPlanSaved ? (
+                      <p className="mt-2 text-sm text-green-700 dark:text-green-400">
+                        {orgWithPlanSaved}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div>
+                    <div className="mb-2 flex flex-wrap items-center gap-2">
+                      <h3 className="text-sm font-semibold">
+                        {s.customerDetail}
+                      </h3>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => setShowCustomerDetail((v) => !v)}
+                      >
+                        {showCustomerDetail
+                          ? s.hideCustomerDetail
+                          : s.showCustomerDetail}
+                      </Button>
+                    </div>
+                    {showCustomerDetail ? (
+                      customerDetailQuery.isLoading ? (
+                        <LoadingState />
+                      ) : customerDetailQuery.isError ? (
+                        <ErrorState
+                          message={toApiError(customerDetailQuery.error).message}
+                        />
+                      ) : customerDetailQuery.data ? (
+                        <div className="space-y-4">
+                          {(customerDetailQuery.data.organizations ?? [])
+                            .length === 0 ? (
+                            <EmptyState message={s.noOrgs} />
+                          ) : (
+                            (
+                              customerDetailQuery.data as AdminCustomerDetail
+                            ).organizations.map((o) => (
+                              <div
+                                key={o.organization_id}
+                                className="space-y-2 rounded-md border p-3"
+                              >
+                                <h4 className="font-semibold">
+                                  {o.organization_name} — {o.plan_code}
+                                  {o.subscription_status
+                                    ? ` (${o.subscription_status})`
+                                    : ''}
+                                </h4>
+                                <CustomerActivity
+                                  activity={o.activity}
+                                  s={s}
+                                />
+                              </div>
+                            ))
+                          )}
+                        </div>
+                      ) : null
+                    ) : null}
+                  </div>
+                </CardContent>
+              </Card>
+            ) : null}
+          </div>
+        ) : null)}
+
+      {tab === 'orgs' &&
+        (orgsQuery.isLoading ? (
+          <LoadingState />
+        ) : orgsQuery.isError ? (
+          <ErrorState message={toApiError(orgsQuery.error).message} />
+        ) : orgsQuery.data ? (
+          <div className="space-y-4">
+            <Card>
+              <CardContent className="pt-6">
+                {orgActionError ? (
+                  <p className="mb-2 text-sm text-destructive">{orgActionError}</p>
+                ) : null}
+                {orgActionSaved ? (
+                  <p className="mb-2 text-sm text-green-700 dark:text-green-400">
+                    {orgActionSaved}
+                  </p>
+                ) : null}
+                {orgsQuery.data.items.length === 0 ? (
+                  <EmptyState message={s.noOrgs} />
+                ) : (
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{s.organizations}</TableHead>
+                        <TableHead>{s.slug}</TableHead>
+                        <TableHead>{s.createdBy}</TableHead>
+                        <TableHead>{s.members}</TableHead>
+                        <TableHead>{s.websitesCount}</TableHead>
+                        <TableHead>{s.plan}</TableHead>
+                        <TableHead>{s.subscriptionStatus}</TableHead>
+                        <TableHead>{s.createdAt}</TableHead>
+                        <TableHead>{s.actions}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {orgsQuery.data.items.map((o: AdminOrganization) => (
+                        <TableRow
+                          key={o.id}
+                          className="cursor-pointer"
+                          onClick={() => setSelectedOrgId(o.id)}
+                        >
+                          <TableCell className="font-medium">{o.name}</TableCell>
+                          <TableCell>{o.slug}</TableCell>
+                          <TableCell>
+                            {o.created_by ? (
+                              <>
+                                <div className="font-medium">{o.created_by.name}</div>
+                                <div className="text-xs text-muted-foreground">
+                                  {o.created_by.email}
+                                </div>
+                              </>
+                            ) : (
+                              '—'
+                            )}
+                          </TableCell>
+                          <TableCell>{o.members}</TableCell>
+                          <TableCell>{o.websites}</TableCell>
+                          <TableCell>{o.plan_code}</TableCell>
+                          <TableCell>
+                            {o.subscription_status ? (
+                              <Badge
+                                variant={statusVariant(o.subscription_status)}
+                              >
+                                {o.subscription_status}
+                              </Badge>
+                            ) : (
+                              '—'
+                            )}
+                          </TableCell>
+                          <TableCell>{fmtDate(o.created_at)}</TableCell>
+                          <TableCell>
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                if (
+                                  window.confirm(
+                                    s.deleteOrgConfirm.replace('{name}', o.name),
+                                  )
+                                ) {
+                                  deleteOrgMut.mutate(o.id)
+                                }
+                              }}
+                            >
+                              {s.deleteOrg}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+                <Pager
+                  page={orgsQuery.data.page}
+                  pages={orgsQuery.data.pages}
+                  onPage={setOrgsPage}
+                  s={s}
+                />
+              </CardContent>
+            </Card>
+            {selectedOrgId && orgDetailQuery.data ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>{orgDetailQuery.data.name}</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <p className="text-sm text-muted-foreground">
+                    {s.createdBy}:{' '}
+                    {orgDetailQuery.data.created_by
+                      ? `${orgDetailQuery.data.created_by.name} (${orgDetailQuery.data.created_by.email})`
+                      : '—'}
+                  </p>
+                  <div>
+                    <h3 className="mb-2 text-sm font-semibold">{s.usage}</h3>
+                    <p className="text-sm text-muted-foreground">
+                      {s.websitesUsed}:{' '}
+                      {orgDetailQuery.data.entitlements?.websites_used ?? '—'}/
+                      {orgDetailQuery.data.entitlements?.websites_limit ?? '—'}
+                      {' · '}
+                      {s.auditsThisMonth}:{' '}
+                      {orgDetailQuery.data.entitlements
+                        ?.audits_used_this_month ?? '—'}
+                      /
+                      {orgDetailQuery.data.entitlements?.audits_limit ??
+                        '—'}
+                    </p>
+                  </div>
+                  <div>
+                    <h3 className="mb-2 text-sm font-semibold">
+                      {s.currentSubscription}
+                    </h3>
+                    {orgDetailQuery.data.subscription_status ? (
+                      <p className="text-sm text-muted-foreground">
+                        {orgDetailQuery.data.plan_code} ·{' '}
+                        <Badge
+                          variant={statusVariant(
+                            orgDetailQuery.data.subscription_status,
+                          )}
+                        >
+                          {orgDetailQuery.data.subscription_status}
+                        </Badge>{' '}
+                        {orgDetailQuery.data.subscription_billing_period ===
+                        'yearly'
+                          ? s.yearly
+                          : s.monthly}
+                        {' · '}
+                        {s.endAt}: {fmtDate(orgDetailQuery.data.subscription_end_at)}
+                      </p>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">
+                        {s.noSubscription}
+                      </p>
+                    )}
+                    {orgDetailQuery.data.subscription_id &&
+                    orgDetailQuery.data.subscription_status === 'active' ? (
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        className="mt-2"
+                        onClick={() => {
+                          if (window.confirm(s.cancelSubConfirm)) {
+                            cancelSubMut.mutate(
+                              orgDetailQuery.data.subscription_id!,
+                            )
+                          }
+                        }}
+                      >
+                        {s.cancelSubscription}
+                      </Button>
+                    ) : null}
+                    <p className="mt-3 text-sm text-muted-foreground">
+                      {s.assignPlanNote}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-end gap-2">
+                      <div className="space-y-1">
+                        <Label htmlFor="assign-plan">{s.plan}</Label>
+                        <Select
+                          value={assignPlanCode}
+                          onValueChange={setAssignPlanCode}
+                        >
+                          <SelectTrigger id="assign-plan" className="w-44">
+                            <SelectValue placeholder={s.plan} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {(plansQuery.data ?? [])
+                              .filter((p) => p.code !== 'free')
+                              .map((p) => (
+                                <SelectItem key={p.code} value={p.code}>
+                                  {p.name} ({p.code})
+                                </SelectItem>
+                              ))}
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <div className="space-y-1">
+                        <Label htmlFor="assign-period">{s.billingPeriod}</Label>
+                        <Select value={assignPeriod} onValueChange={setAssignPeriod}>
+                          <SelectTrigger id="assign-period" className="w-36">
+                            <SelectValue placeholder={s.billingPeriod} />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="monthly">{s.monthly}</SelectItem>
+                            <SelectItem value="yearly">{s.yearly}</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      </div>
+                      <Button
+                        size="sm"
+                        disabled={!assignPlanCode || assignSubMut.isPending}
+                        onClick={() =>
+                          assignSubMut.mutate({
+                            orgId: orgDetailQuery.data.id,
+                            planCode: assignPlanCode,
+                            period: assignPeriod,
+                          })
+                        }
+                      >
+                        {assignSubMut.isPending ? s.saving : s.assignPlan}
+                      </Button>
+                    </div>
+                    {assignError ? (
+                      <p className="mt-2 text-sm text-destructive">{assignError}</p>
+                    ) : null}
+                    {assignSaved ? (
+                      <p className="mt-2 text-sm text-green-700 dark:text-green-400">
+                        {s.planAssigned}
+                      </p>
+                    ) : null}
+                    {subEditError ? (
+                      <p className="mt-2 text-sm text-destructive">{subEditError}</p>
+                    ) : null}
+                    {subEditSaved ? (
+                      <p className="mt-2 text-sm text-green-700 dark:text-green-400">
+                        {subEditSaved}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div>
+                    <h3 className="mb-2 text-sm font-semibold">
+                      {s.memberList}
+                    </h3>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>{s.name}</TableHead>
+                          <TableHead>{s.email}</TableHead>
+                          <TableHead>{s.role}</TableHead>
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {(orgDetailQuery.data.member_list ?? []).map((m) => (
+                          <TableRow key={m.user_id}>
+                            <TableCell>{m.name}</TableCell>
+                            <TableCell>{m.email}</TableCell>
+                            <TableCell>{m.role}</TableCell>
+                          </TableRow>
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                  <div>
+                    <h3 className="mb-2 text-sm font-semibold">
+                      {s.websiteList}
+                    </h3>
+                    {(orgDetailQuery.data.website_list ?? []).length === 0 ? (
+                      <EmptyState message={s.noData} />
+                    ) : (
+                      <Table>
+                        <TableHeader>
+                          <TableRow>
+                            <TableHead>{s.name}</TableHead>
+                            <TableHead>URL</TableHead>
+                            <TableHead>{s.status}</TableHead>
+                          </TableRow>
+                        </TableHeader>
+                        <TableBody>
+                          {(orgDetailQuery.data.website_list ?? []).map((w) => (
+                            <TableRow key={w.id}>
+                              <TableCell>{w.name}</TableCell>
+                              <TableCell className="break-all">{w.url}</TableCell>
+                              <TableCell>
+                                <Badge variant={statusVariant(w.status)}>
+                                  {w.status}
+                                </Badge>
+                              </TableCell>
+                            </TableRow>
+                          ))}
+                        </TableBody>
+                      </Table>
+                    )}
+                  </div>
+                </CardContent>
+              </Card>
+            ) : null}
+          </div>
+        ) : null)}
+
+      {tab === 'billing' && (
+        <div className="space-y-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>{s.subscription}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              {overviewQuery.data ? (
+                <p className="text-sm text-muted-foreground">
+                  {overviewQuery.data.organizations_on_free} {s.orgsOnFree}
+                </p>
+              ) : null}
+              <div className="flex flex-wrap gap-2">
+                <Select
+                  value={subPlan}
+                  onValueChange={(v) => {
+                    setSubPlan(v)
+                    setSubsPage(1)
+                  }}
+                >
+                  <SelectTrigger className="w-44">
+                    <SelectValue placeholder={s.plan} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{s.all}</SelectItem>
+                    {(plansQuery.data ?? []).map((p) => (
+                      <SelectItem key={p.code} value={p.code}>
+                        {p.code}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <Select
+                  value={subStatus}
+                  onValueChange={(v) => {
+                    setSubStatus(v)
+                    setSubsPage(1)
+                  }}
+                >
+                  <SelectTrigger className="w-44">
+                    <SelectValue placeholder={s.status} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{s.all}</SelectItem>
+                    {['active', 'superseded', 'expired', 'cancelled'].map(
+                      (st) => (
+                        <SelectItem key={st} value={st}>
+                          {st}
+                        </SelectItem>
+                      ),
+                    )}
+                  </SelectContent>
+                </Select>
+              </div>
+              {subsQuery.isLoading ? (
+                <LoadingState />
+              ) : subsQuery.isError ? (
+                <ErrorState message={toApiError(subsQuery.error).message} />
+              ) : subsQuery.data?.items.length === 0 ? (
+                <EmptyState message={s.noSubs} />
+              ) : (
+                <>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{s.organizations}</TableHead>
+                        <TableHead>{s.plan}</TableHead>
+                        <TableHead>{s.billingPeriod}</TableHead>
+                        <TableHead>{s.status}</TableHead>
+                        <TableHead>{s.createdAt}</TableHead>
+                        <TableHead>{s.endAt}</TableHead>
+                        <TableHead>{s.actions}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(subsQuery.data?.items ?? []).map((sub) => (
+                        <TableRow key={sub.id}>
+                          <TableCell>{sub.organization_name}</TableCell>
+                          <TableCell>{sub.plan.code}</TableCell>
+                          <TableCell>
+                            {sub.billing_period === 'yearly' ? s.yearly : s.monthly}
+                          </TableCell>
+                          <TableCell>
+                            <Badge variant={statusVariant(sub.status)}>
+                              {sub.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>{fmtDate(sub.created_at)}</TableCell>
+                          <TableCell>{fmtDate(sub.end_at)}</TableCell>
+                          <TableCell>
+                            <div className="flex flex-wrap gap-1">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                disabled={sub.status !== 'active'}
+                                onClick={() => {
+                                  setEditSubId(sub.id)
+                                  setEditSubPlan(sub.plan.code)
+                                  setEditSubEndAt(
+                                    sub.end_at ? sub.end_at.slice(0, 16) : '',
+                                  )
+                                  setSubEditError(null)
+                                  setSubEditSaved(null)
+                                }}
+                              >
+                                {s.editSubscription}
+                              </Button>
+                              <Button
+                                variant="destructive"
+                                size="sm"
+                                disabled={sub.status !== 'active'}
+                                onClick={() => {
+                                  if (window.confirm(s.cancelSubConfirm)) {
+                                    cancelSubMut.mutate(sub.id)
+                                  }
+                                }}
+                              >
+                                {s.cancelSubscription}
+                              </Button>
+                            </div>
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  {subEditError ? (
+                    <p className="mt-2 text-sm text-destructive">{subEditError}</p>
+                  ) : null}
+                  {subEditSaved ? (
+                    <p className="mt-2 text-sm text-green-700 dark:text-green-400">
+                      {subEditSaved}
+                    </p>
+                  ) : null}
+                  {editSubId ? (
+                    <Card className="mt-4">
+                      <CardHeader>
+                        <CardTitle>{s.editSubscription}</CardTitle>
+                      </CardHeader>
+                      <CardContent className="space-y-3">
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="space-y-1">
+                            <Label htmlFor="edit-sub-plan">{s.plan}</Label>
+                            <Select
+                              value={editSubPlan}
+                              onValueChange={setEditSubPlan}
+                            >
+                              <SelectTrigger id="edit-sub-plan">
+                                <SelectValue placeholder={s.plan} />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {(plansQuery.data ?? []).map((p) => (
+                                  <SelectItem key={p.code} value={p.code}>
+                                    {p.name} ({p.code})
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-1">
+                            <Label htmlFor="edit-sub-end">{s.newEndAt}</Label>
+                            <Input
+                              id="edit-sub-end"
+                              type="datetime-local"
+                              value={editSubEndAt}
+                              onChange={(e) => setEditSubEndAt(e.target.value)}
+                            />
+                          </div>
+                        </div>
+                        <div className="flex gap-2">
+                          <Button
+                            onClick={() => {
+                              const body: Record<string, unknown> = {}
+                              if (editSubPlan) body.plan_code = editSubPlan
+                              if (editSubEndAt.trim()) {
+                                body.end_at = new Date(
+                                  editSubEndAt,
+                                ).toISOString()
+                              }
+                              updateSubMut.mutate(body)
+                            }}
+                            disabled={updateSubMut.isPending}
+                          >
+                            {updateSubMut.isPending
+                              ? s.saving
+                              : s.saveSubscription}
+                          </Button>
+                          <Button
+                            variant="outline"
+                            onClick={() => setEditSubId(null)}
+                          >
+                            {s.cancel}
+                          </Button>
+                        </div>
+                      </CardContent>
+                    </Card>
+                  ) : null}
+                  {subsQuery.data ? (
+                    <Pager
+                      page={subsQuery.data.page}
+                      pages={subsQuery.data.pages}
+                      onPage={setSubsPage}
+                      s={s}
+                    />
+                  ) : null}
+                </>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle>{s.order}</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="flex flex-wrap gap-2">
+                <Select
+                  value={orderStatus}
+                  onValueChange={(v) => {
+                    setOrderStatus(v)
+                    setOrdersPage(1)
+                  }}
+                >
+                  <SelectTrigger className="w-44">
+                    <SelectValue placeholder={s.status} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="all">{s.all}</SelectItem>
+                    {['pending', 'paid', 'failed'].map((st) => (
+                      <SelectItem key={st} value={st}>
+                        {st}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+              {ordersQuery.isLoading ? (
+                <LoadingState />
+              ) : ordersQuery.isError ? (
+                <ErrorState message={toApiError(ordersQuery.error).message} />
+              ) : ordersQuery.data?.items.length === 0 ? (
+                <EmptyState message={s.noOrders} />
+              ) : (
+                <>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{s.txnRef}</TableHead>
+                        <TableHead>{s.organizations}</TableHead>
+                        <TableHead>{s.plan}</TableHead>
+                        <TableHead>{s.amount}</TableHead>
+                        <TableHead>{s.status}</TableHead>
+                        <TableHead>{s.paidAt}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(ordersQuery.data?.items ?? []).map((o) => (
+                        <TableRow key={o.id}>
+                          <TableCell className="font-mono text-xs">
+                            {o.txn_ref}
+                          </TableCell>
+                          <TableCell>{o.organization_name}</TableCell>
+                          <TableCell>{o.plan_code}</TableCell>
+                          <TableCell>{fmtVnd(o.amount_vnd)}</TableCell>
+                          <TableCell>
+                            <Badge variant={statusVariant(o.status)}>
+                              {o.status}
+                            </Badge>
+                          </TableCell>
+                          <TableCell>{fmtDate(o.paid_at)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  {ordersQuery.data ? (
+                    <Pager
+                      page={ordersQuery.data.page}
+                      pages={ordersQuery.data.pages}
+                      onPage={setOrdersPage}
+                      s={s}
+                    />
+                  ) : null}
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {tab === 'plans' &&
+        (plansQuery.isLoading ? (
+          <LoadingState />
+        ) : plansQuery.isError ? (
+          <ErrorState message={toApiError(plansQuery.error).message} />
+        ) : plansQuery.data ? (
+          <div className="space-y-4">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                size="sm"
+                onClick={() => {
+                  setShowAddPlan((v) => !v)
+                  setCreatePlanError(null)
+                  setCreatePlanSaved(false)
+                }}
+              >
+                {s.addPlan}
+              </Button>
+              {planActionError ? (
+                <p className="text-sm text-destructive">{planActionError}</p>
+              ) : null}
+              {planActionSaved ? (
+                <p className="text-sm text-green-700 dark:text-green-400">
+                  {planActionSaved}
+                </p>
+              ) : null}
+            </div>
+            {showAddPlan ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>{s.addPlan}</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="new-plan-code">{s.planCode}</Label>
+                      <Input
+                        id="new-plan-code"
+                        value={newPlanCode}
+                        onChange={(e) => setNewPlanCode(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-plan-name">{s.planName}</Label>
+                      <Input
+                        id="new-plan-name"
+                        value={newPlanName}
+                        onChange={(e) => setNewPlanName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-plan-price">{s.price}</Label>
+                      <Input
+                        id="new-plan-price"
+                        inputMode="numeric"
+                        value={newPlanPrice}
+                        onChange={(e) => setNewPlanPrice(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-plan-price-yearly">
+                        {s.priceYearly}
+                      </Label>
+                      <Input
+                        id="new-plan-price-yearly"
+                        inputMode="numeric"
+                        value={newPlanPriceYearly}
+                        onChange={(e) => setNewPlanPriceYearly(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-plan-websites">{s.maxWebsites}</Label>
+                      <Input
+                        id="new-plan-websites"
+                        inputMode="numeric"
+                        value={newPlanWebsites}
+                        onChange={(e) => setNewPlanWebsites(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-plan-audits">{s.maxAudits}</Label>
+                      <Input
+                        id="new-plan-audits"
+                        inputMode="numeric"
+                        value={newPlanAudits}
+                        onChange={(e) => setNewPlanAudits(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-plan-orgs">{s.maxOrgs}</Label>
+                      <Input
+                        id="new-plan-orgs"
+                        inputMode="numeric"
+                        value={newPlanOrgs}
+                        onChange={(e) => setNewPlanOrgs(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-plan-scans">{s.maxBrowserScans}</Label>
+                      <Input
+                        id="new-plan-scans"
+                        inputMode="numeric"
+                        value={newPlanBrowserScans}
+                        onChange={(e) => setNewPlanBrowserScans(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-plan-desc">{s.description}</Label>
+                      <Input
+                        id="new-plan-desc"
+                        value={newPlanDesc}
+                        onChange={(e) => setNewPlanDesc(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="new-plan-features">{s.features}</Label>
+                      <textarea
+                        id="new-plan-features"
+                        rows={4}
+                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        value={newPlanFeatures}
+                        onChange={(e) => setNewPlanFeatures(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  {createPlanError ? (
+                    <p className="text-sm text-destructive">{createPlanError}</p>
+                  ) : null}
+                  {createPlanSaved ? (
+                    <p className="text-sm text-green-700 dark:text-green-400">
+                      {s.planCreated}
+                    </p>
+                  ) : null}
+                  <div className="flex gap-2">
+                    <Button
+                      onClick={createPlan}
+                      disabled={
+                        createPlanMut.isPending ||
+                        !newPlanCode.trim() ||
+                        !newPlanName.trim() ||
+                        !newPlanPrice.trim() ||
+                        !newPlanPriceYearly.trim() ||
+                        !newPlanWebsites.trim()
+                      }
+                    >
+                      {createPlanMut.isPending ? s.creating : s.addPlan}
+                    </Button>
+                    <Button variant="outline" onClick={() => setShowAddPlan(false)}>
+                      {s.cancel}
+                    </Button>
+                  </div>
+                </CardContent>
+              </Card>
+            ) : null}
+            <Card>
+              <CardContent className="pt-6">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{s.plan}</TableHead>
+                      <TableHead>{s.price}</TableHead>
+                      <TableHead>{s.priceYearly}</TableHead>
+                      <TableHead>{s.maxWebsites}</TableHead>
+                      <TableHead>{s.maxAudits}</TableHead>
+                      <TableHead>{s.maxBrowserScans}</TableHead>
+                      <TableHead>{s.maxOrgs}</TableHead>
+                      <TableHead>{s.actions}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {plansQuery.data.map((p) => (
+                      <TableRow key={p.id}>
+                        <TableCell className="font-medium">
+                          {p.name} ({p.code})
+                        </TableCell>
+                        <TableCell>{fmtVnd(p.price_monthly_vnd)}</TableCell>
+                        <TableCell>{fmtVnd(p.price_yearly_vnd)}</TableCell>
+                        <TableCell>{p.max_websites}</TableCell>
+                        <TableCell>
+                          {p.max_audits_per_month === null
+                            ? '—'
+                            : p.max_audits_per_month}
+                        </TableCell>
+                        <TableCell>
+                          {p.max_browser_scans_per_month === null
+                            ? '—'
+                            : p.max_browser_scans_per_month}
+                        </TableCell>
+                        <TableCell>
+                          {p.max_organizations === null
+                            ? '—'
+                            : p.max_organizations}
+                        </TableCell>
+                        <TableCell>
+                          <div className="flex flex-wrap gap-1">
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => pickPlan(p)}
+                            >
+                              {s.editPlan}
+                            </Button>
+                            <Button
+                              variant="destructive"
+                              size="sm"
+                              disabled={p.is_sample}
+                              title={p.is_sample ? s.seededPlanNote : undefined}
+                              onClick={() => {
+                                if (
+                                  window.confirm(
+                                    s.deletePlanConfirm.replace('{name}', p.name),
+                                  )
+                                ) {
+                                  deletePlanMut.mutate(p.id)
+                                }
+                              }}
+                            >
+                              {s.deletePlan}
+                            </Button>
+                          </div>
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </CardContent>
+            </Card>
+            {editPlanId ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle>{s.editPlan}</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-3">
+                  <p className="text-sm text-muted-foreground">{s.planNote}</p>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <div className="space-y-1">
+                      <Label htmlFor="plan-name">{s.planName}</Label>
+                      <Input
+                        id="plan-name"
+                        value={planName}
+                        onChange={(e) => setPlanName(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="plan-price">{s.price}</Label>
+                      <Input
+                        id="plan-price"
+                        inputMode="numeric"
+                        value={price}
+                        onChange={(e) => setPrice(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="plan-price-yearly">{s.priceYearly}</Label>
+                      <Input
+                        id="plan-price-yearly"
+                        inputMode="numeric"
+                        value={priceYearly}
+                        onChange={(e) => setPriceYearly(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="plan-websites">{s.maxWebsites}</Label>
+                      <Input
+                        id="plan-websites"
+                        inputMode="numeric"
+                        value={maxWebsites}
+                        onChange={(e) => setMaxWebsites(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="plan-audits">{s.maxAudits}</Label>
+                      <Input
+                        id="plan-audits"
+                        inputMode="numeric"
+                        value={maxAudits}
+                        onChange={(e) => setMaxAudits(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="plan-scans">{s.maxBrowserScans}</Label>
+                      <Input
+                        id="plan-scans"
+                        inputMode="numeric"
+                        value={maxBrowserScans}
+                        onChange={(e) => setMaxBrowserScans(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="plan-orgs">{s.maxOrgs}</Label>
+                      <Input
+                        id="plan-orgs"
+                        inputMode="numeric"
+                        value={maxOrgs}
+                        onChange={(e) => setMaxOrgs(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="plan-desc">{s.description}</Label>
+                      <Input
+                        id="plan-desc"
+                        value={planDesc}
+                        onChange={(e) => setPlanDesc(e.target.value)}
+                      />
+                    </div>
+                    <div className="space-y-1 sm:col-span-2">
+                      <Label htmlFor="plan-features">{s.features}</Label>
+                      <textarea
+                        id="plan-features"
+                        rows={4}
+                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
+                        value={planFeatures}
+                        onChange={(e) => setPlanFeatures(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  {formError ? (
+                    <p className="text-sm text-destructive">{formError}</p>
+                  ) : null}
+                  {formSaved ? (
+                    <p className="text-sm text-green-700 dark:text-green-400">
+                      {s.planSaved}
+                    </p>
+                  ) : null}
+                  <Button
+                    onClick={savePlan}
+                    disabled={updatePlan.isPending}
+                  >
+                    {updatePlan.isPending ? s.saving : s.savePlan}
+                  </Button>
+                </CardContent>
+              </Card>
+            ) : (
+              <EmptyState message={s.selectPlan} />
+            )}
+          </div>
+        ) : null)}
+
+      {tab === 'health' && (
+        <div className="space-y-4">
+          {healthQuery.isLoading ? (
+            <LoadingState />
+          ) : healthQuery.isError ? (
+            <ErrorState message={toApiError(healthQuery.error).message} />
+          ) : healthQuery.data ? (
+            <Card>
+              <CardHeader>
+                <CardTitle>{s.health}</CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-2 text-sm">
+                <p>
+                  {s.status}:{' '}
+                  <Badge variant={statusVariant(healthQuery.data.status)}>
+                    {healthQuery.data.status}
+                  </Badge>
+                </p>
+                <p>
+                  {s.database}:{' '}
+                  <Badge
+                    variant={statusVariant(healthQuery.data.database.status)}
+                  >
+                    {healthQuery.data.database.status}
+                  </Badge>{' '}
+                  <span className="text-muted-foreground">
+                    {healthQuery.data.database.detail}
+                  </span>
+                </p>
+                <p>
+                  {s.redis}:{' '}
+                  <Badge variant={statusVariant(healthQuery.data.redis.status)}>
+                    {healthQuery.data.redis.status}
+                  </Badge>{' '}
+                  <span className="text-muted-foreground">
+                    {healthQuery.data.redis.detail}
+                  </span>
+                </p>
+                <p>
+                  {s.alembicHead}:{' '}
+                  <span className="font-mono text-xs">
+                    {healthQuery.data.alembic_head ?? '—'}
+                  </span>
+                </p>
+                <p>
+                  {s.users}: {healthQuery.data.counts.users ?? 0}
+                  {' · '}
+                  {s.organizations}: {healthQuery.data.counts.organizations ?? 0}
+                  {' · '}
+                  {s.websites}: {healthQuery.data.counts.websites ?? 0}
+                  {' · '}
+                  {s.auditJobs}: {healthQuery.data.counts.audit_jobs ?? 0}
+                </p>
+              </CardContent>
+            </Card>
+          ) : null}
+          <Card>
+            <CardHeader>
+              <CardTitle>{s.activityLog}</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {activityQuery.isLoading ? (
+                <LoadingState />
+              ) : activityQuery.isError ? (
+                <ErrorState message={toApiError(activityQuery.error).message} />
+              ) : activityQuery.data?.items.length === 0 ? (
+                <EmptyState message={s.noActivity} />
+              ) : (
+                <>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>{s.actor}</TableHead>
+                        <TableHead>{s.action}</TableHead>
+                        <TableHead>{s.entity}</TableHead>
+                        <TableHead>{s.createdAt}</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {(activityQuery.data?.items ?? []).map((e) => (
+                        <TableRow key={e.id}>
+                          <TableCell>{e.actor_email ?? '—'}</TableCell>
+                          <TableCell className="font-mono text-xs">
+                            {e.action}
+                          </TableCell>
+                          <TableCell>
+                            {e.entity_type}
+                            {e.entity_id ? ` (${e.entity_id.slice(0, 8)})` : ''}
+                          </TableCell>
+                          <TableCell>{fmtDate(e.created_at)}</TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                  {activityQuery.data ? (
+                    <Pager
+                      page={activityQuery.data.page}
+                      pages={activityQuery.data.pages}
+                      onPage={setActivityPage}
+                      s={s}
+                    />
+                  ) : null}
+                </>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+      )}
+    </div>
+  )
+}

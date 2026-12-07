@@ -1,0 +1,16 @@
+Subject: TrustCheckout payment receipt — {plan_name} plan
+
+Hi {name},
+
+Thank you for your payment. Your {plan_name} plan is now active.
+
+Amount: {amount_vnd} VND
+Transaction reference: {txn_ref}
+Paid at: {paid_at}
+
+You can view your subscription at:
+
+{app_url}
+
+Best regards,
+The TrustCheckout team

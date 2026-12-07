@@ -1,115 +1,144 @@
-import { Link, Outlet, useRouterState } from "@tanstack/react-router";
-import { useQuery } from "@tanstack/react-query";
-import { useTranslation } from "react-i18next";
-import { getHealth } from "./lib/api";
-import { useAuthStore } from "./stores/auth";
-import { LanguageSwitcher } from "./components/LanguageSwitcher";
-import { ThemeToggle } from "./components/ThemeToggle";
-import { LogoutButton } from "./features/auth/LogoutButton";
-import { OrganizationSwitcher } from "./features/organizations/OrganizationSwitcher";
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { lazy, Suspense } from 'react'
+import { Navigate, Route, Routes } from 'react-router-dom'
+import { AppLayout } from './components/layout'
+import { LoadingState } from './components/common'
+import { ErrorBoundary } from './components/ErrorBoundary'
+import { AuthProvider, OrgProvider, useAuth } from './lib/auth'
+import { LangProvider } from './lib/i18n'
+import { ThemeProvider } from './lib/theme'
 
-/**
- * Root layout (Phase 2) — replaces the Phase 1 skeleton home page.
- *
- * Header: brand, nav (Dashboard / Organizations / Websites),
- * organisation switcher, language switcher (vi/en), theme toggle
- * (light/dark), signed-in email, log out. Auth pages (/login,
- * /register, /verify-email) render without the header.
- *
- * Footer: an honest Phase 2 note (Shadcn Admin migration still
- * pending) and the real Backend health status.
- */
+// Route-based code splitting: each page is its own chunk so the
+// initial bundle stays under Vite's 500 kB warning limit.
+const AdminPage = lazy(() =>
+  import('./pages/admin').then((m) => ({ default: m.AdminPage })),
+)
+const AuditsPage = lazy(() =>
+  import('./pages/audits').then((m) => ({ default: m.AuditsPage })),
+)
+const LoginPage = lazy(() =>
+  import('./pages/auth').then((m) => ({ default: m.LoginPage })),
+)
+const RegisterPage = lazy(() =>
+  import('./pages/auth').then((m) => ({ default: m.RegisterPage })),
+)
+const VerifyEmailPage = lazy(() =>
+  import('./pages/auth').then((m) => ({ default: m.VerifyEmailPage })),
+)
+const BillingPage = lazy(() =>
+  import('./pages/billing').then((m) => ({ default: m.BillingPage })),
+)
+const SepayTransferPage = lazy(() =>
+  import('./pages/sepay-transfer').then((m) => ({ default: m.SepayTransferPage })),
+)
+const DataPage = lazy(() =>
+  import('./pages/data').then((m) => ({ default: m.DataPage })),
+)
+const FindingsPage = lazy(() =>
+  import('./pages/findings').then((m) => ({ default: m.FindingsPage })),
+)
+const JourneyPage = lazy(() =>
+  import('./pages/journey').then((m) => ({ default: m.JourneyPage })),
+)
+const LandingPage = lazy(() =>
+  import('./pages/landing').then((m) => ({ default: m.LandingPage })),
+)
+const OverviewPage = lazy(() =>
+  import('./pages/overview').then((m) => ({ default: m.OverviewPage })),
+)
+const ProcessMiningPage = lazy(() =>
+  import('./pages/process-mining').then((m) => ({ default: m.ProcessMiningPage })),
+)
+const RecommendationsPage = lazy(() =>
+  import('./pages/recommendations').then((m) => ({ default: m.RecommendationsPage })),
+)
+const ReportsPage = lazy(() =>
+  import('./pages/reports').then((m) => ({ default: m.ReportsPage })),
+)
+const RiskPage = lazy(() =>
+  import('./pages/risk').then((m) => ({ default: m.RiskPage })),
+)
+const SettingsPage = lazy(() =>
+  import('./pages/settings').then((m) => ({ default: m.SettingsPage })),
+)
+const WebsitesPage = lazy(() =>
+  import('./pages/websites').then((m) => ({ default: m.WebsitesPage })),
+)
 
-const AUTH_PATHS = ["/login", "/register", "/verify-email"];
+const queryClient = new QueryClient({
+  defaultOptions: {
+    queries: { retry: 1, staleTime: 30_000 },
+  },
+})
 
-export default function RootLayout() {
-  const { t } = useTranslation();
-  const pathname = useRouterState({
-    select: (state) => state.location.pathname,
-  });
-  const user = useAuthStore((s) => s.user);
-  const healthQuery = useQuery({
-    queryKey: ["health"],
-    queryFn: getHealth,
-    staleTime: 60_000,
-    retry: false,
-  });
-
-  if (AUTH_PATHS.includes(pathname)) {
+function RequireAuth({ children }: { children: React.ReactNode }) {
+  const { user, loading } = useAuth()
+  if (loading) {
     return (
-      <main className="min-h-screen bg-background text-foreground">
-        <Outlet />
-      </main>
-    );
+      <div className="flex min-h-screen items-center justify-center text-sm text-muted-foreground">
+        Loading…
+      </div>
+    )
   }
+  if (!user) return <Navigate to="/login" replace />
+  return <>{children}</>
+}
 
-  const backendStatus = healthQuery.isError
-    ? t("layout.backendUnreachable")
-    : healthQuery.data
-      ? healthQuery.data.status === "ok"
-        ? t("layout.backendOk")
-        : healthQuery.data.status
-      : t("layout.backendChecking");
-
+function AppRoutes() {
+  const { user } = useAuth()
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <header className="border-b border-border bg-card">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center gap-3 px-4 py-3">
-          <Link to="/" className="text-lg font-bold tracking-tight">
-            TrustCheckout
-          </Link>
-          <nav
-            className="flex items-center gap-1 text-sm"
-            aria-label="TrustCheckout"
-          >
-            <Link
-              to="/"
-              activeOptions={{ exact: true }}
-              className="rounded-md px-3 py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-            >
-              {t("nav.dashboard")}
-            </Link>
-            <Link
-              to="/overview"
-              className="rounded-md px-3 py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-            >
-              {t("nav.overview")}
-            </Link>
-            <Link
-              to="/organizations"
-              className="rounded-md px-3 py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-            >
-              {t("nav.organizations")}
-            </Link>
-            <Link
-              to="/websites"
-              className="rounded-md px-3 py-2 text-muted-foreground hover:bg-accent hover:text-accent-foreground"
-            >
-              {t("nav.websites")}
-            </Link>
-          </nav>
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <OrganizationSwitcher />
-            <LanguageSwitcher />
-            <ThemeToggle />
-            {user ? (
-              <span className="hidden max-w-55 truncate text-sm text-muted-foreground sm:inline">
-                {user.email}
-              </span>
-            ) : null}
-            <LogoutButton />
-          </div>
-        </div>
-      </header>
-      <main className="mx-auto max-w-6xl px-4 py-6">
-        <Outlet />
-      </main>
-      <footer className="mx-auto max-w-6xl px-4 pb-6 text-xs text-muted-foreground">
-        {t("layout.footerNote")}{" "}
-        <span aria-live="polite">
-          {t("layout.backendStatus", { status: backendStatus })}
-        </span>
-      </footer>
-    </div>
-  );
+    <OrgProvider user={user}>
+      {/* Top-level backstop: a render error anywhere must show the
+          fallback, never a blank app. Page-level crashes are caught
+          nearer, by the boundary inside AppLayout (sidebar stays). */}
+      <ErrorBoundary>
+        <Suspense fallback={<LoadingState />}>
+          <Routes>
+        <Route path="/" element={<LandingPage />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route
+          path="/app"
+          element={
+            <RequireAuth>
+              <AppLayout />
+            </RequireAuth>
+          }
+        >
+          <Route index element={<OverviewPage />} />
+          <Route path="websites" element={<WebsitesPage />} />
+          <Route path="audits" element={<AuditsPage />} />
+          <Route path="findings" element={<FindingsPage />} />
+          <Route path="data" element={<DataPage />} />
+          <Route path="journey" element={<JourneyPage />} />
+          <Route path="process-mining" element={<ProcessMiningPage />} />
+          <Route path="risk" element={<RiskPage />} />
+          <Route path="recommendations" element={<RecommendationsPage />} />
+          <Route path="reports" element={<ReportsPage />} />
+          <Route path="billing" element={<BillingPage />} />
+          <Route path="billing/sepay-transfer" element={<SepayTransferPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="admin" element={<AdminPage />} />
+        </Route>
+        <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        </Suspense>
+      </ErrorBoundary>
+    </OrgProvider>
+  )
+}
+
+export default function App() {
+  return (
+    <QueryClientProvider client={queryClient}>
+      <LangProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <AppRoutes />
+          </AuthProvider>
+        </ThemeProvider>
+      </LangProvider>
+    </QueryClientProvider>
+  )
 }

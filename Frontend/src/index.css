@@ -1,76 +1,256 @@
 @import "tailwindcss";
 
-/* TrustCheckout Frontend — Phase 2 styles (Tailwind CSS 4).
- *
- * Design tokens are Shadcn-style CSS variables: `:root` holds the
- * light theme, `.dark` the dark theme. The `dark` class is set on
- * <html> (see the inline script in index.html and src/lib/theme.ts).
- * Components use the token utilities (bg-background, text-foreground,
- * bg-card, text-muted-foreground, border-border, …) — never a
- * hardcoded white/black background — so every page works in both
- * themes. The Shadcn Admin migration will replace these minimal
- * tokens/components with the template's own.
+@custom-variant dark (&:is(.dark *));
+
+/*
+ * Design tokens ported from docs/landing-template-source/index.html
+ * (Swetrix-style landing template Alan uploaded 2026-12-03):
+ * navy #081426 / teal #0e7c66, Be Vietnam Pro, light bg #f7f8f7,
+ * dark bg #0a141f. The whole app shares these tokens so the landing
+ * and the authenticated pages speak one visual language.
  */
-
-/* Class-based dark mode (Tailwind v4). */
-@custom-variant dark (&:where(.dark, .dark *));
-
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.141 0.005 285.823);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.141 0.005 285.823);
-  --muted: oklch(0.967 0.001 286.375);
-  --muted-foreground: oklch(0.552 0.016 285.938);
-  --border: oklch(0.92 0.004 286.32);
-  --input: oklch(0.92 0.004 286.32);
-  --primary: oklch(0.21 0.006 285.885);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.967 0.001 286.375);
-  --secondary-foreground: oklch(0.21 0.006 285.885);
-  --accent: oklch(0.967 0.001 286.375);
-  --accent-foreground: oklch(0.21 0.006 285.885);
-  --destructive: oklch(0.577 0.245 27.325);
-  --destructive-foreground: oklch(0.985 0 0);
-  --ring: oklch(0.705 0.015 286.067);
+  --radius: 0.875rem;
+  --background: #f7f8f7;
+  --foreground: #0c1a24;
+  --card: #ffffff;
+  --card-foreground: #0c1a24;
+  --popover: #ffffff;
+  --popover-foreground: #0c1a24;
+  --primary: #0e7c66;
+  --primary-foreground: #ffffff;
+  --secondary: #eef1ef;
+  --secondary-foreground: #0c1a24;
+  --muted: #eef1ef;
+  --muted-foreground: #5b6b76;
+  --accent: #e3f2ed;
+  --accent-foreground: #0a5f4e;
+  --destructive: #c2413a;
+  --border: #dde4e1;
+  --input: #dde4e1;
+  --ring: #0e7c66;
+  --navy: #081426;
+  --navy-2: #0d2138;
+  --teal: #0e7c66;
+  --teal-2: #0a5f4e;
+  --teal-soft: #e3f2ed;
+  --teal-bright: #5fd3b3;
+  --amber: #b7791f;
+  --amber-soft: #fdf3e0;
+  --red-soft: #fdecea;
+  --green: #15803d;
+  --green-soft: #e7f6ec;
 }
 
 .dark {
-  --background: oklch(0.141 0.005 285.823);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.21 0.006 285.885);
-  --card-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.274 0.006 286.033);
-  --muted-foreground: oklch(0.705 0.015 286.067);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --primary: oklch(0.92 0.004 286.32);
-  --primary-foreground: oklch(0.21 0.006 285.885);
-  --secondary: oklch(0.274 0.006 286.033);
-  --secondary-foreground: oklch(0.985 0 0);
-  --accent: oklch(0.274 0.006 286.033);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --destructive-foreground: oklch(0.985 0 0);
-  --ring: oklch(0.552 0.016 285.938);
+  --background: #0a141f;
+  --foreground: #eef4f2;
+  --card: #101e2e;
+  --card-foreground: #eef4f2;
+  --popover: #101e2e;
+  --popover-foreground: #eef4f2;
+  --primary: #0e7c66;
+  --primary-foreground: #ffffff;
+  --secondary: #0d1a29;
+  --secondary-foreground: #eef4f2;
+  --muted: #0d1a29;
+  --muted-foreground: #9db0bc;
+  --accent: #12352c;
+  --accent-foreground: #5fd3b3;
+  --destructive: #e06a62;
+  --border: #22384d;
+  --input: #22384d;
+  --ring: #0e7c66;
+  --navy: #081426;
+  --navy-2: #0d2138;
+  --teal: #0e7c66;
+  --teal-2: #5fd3b3;
+  --teal-soft: #12352c;
+  --teal-bright: #5fd3b3;
+  --amber: #d9a441;
+  --amber-soft: #3a2c12;
+  --red-soft: #3d1d1a;
+  --green: #4ade80;
+  --green-soft: #14301e;
 }
 
 @theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
   --color-card-foreground: var(--card-foreground);
-  --color-muted: var(--muted);
-  --color-muted-foreground: var(--muted-foreground);
-  --color-border: var(--border);
-  --color-input: var(--input);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
   --color-primary: var(--primary);
   --color-primary-foreground: var(--primary-foreground);
   --color-secondary: var(--secondary);
   --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
-  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
   --color-ring: var(--ring);
+  --color-navy: var(--navy);
+  --color-navy-2: var(--navy-2);
+  --color-teal: var(--teal);
+  --color-teal-2: var(--teal-2);
+  --color-teal-soft: var(--teal-soft);
+  --color-teal-bright: var(--teal-bright);
+  --color-amber-soft: var(--amber-soft);
+  --color-red-soft: var(--red-soft);
+  --color-green-soft: var(--green-soft);
+  --font-sans: "Be Vietnam Pro", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SF Mono", monospace;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background font-sans text-foreground;
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* Dark navy hero from the landing template: radial teal/navy glow
+ * over a navy gradient, with a faint grid overlay. */
+.tc-hero {
+  background:
+    radial-gradient(1100px 520px at 75% -10%, rgba(14, 124, 102, 0.38), transparent 60%),
+    radial-gradient(800px 500px at 8% 0%, rgba(23, 78, 120, 0.5), transparent 55%),
+    linear-gradient(180deg, #0a1c33 0%, #081426 78%);
+}
+
+.tc-hero-grid {
+  position: relative;
+}
+
+.tc-hero-grid::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255, 255, 255, 0.035) 1px, transparent 1px);
+  background-size: 56px 56px;
+  mask-image: linear-gradient(180deg, black 0%, transparent 72%);
+  -webkit-mask-image: linear-gradient(180deg, black 0%, transparent 72%);
+}
+
+/* Soft blurred border/glow around the hero demo panel (batch #23,
+ * Task 7, OpenReplay-style): a blurred teal/blue gradient halo that
+ * sits behind the panel (landing.tsx renders it as a sibling before
+ * HeroCarousel, which is relative z-[2] above it). pointer-events
+ * none so it never intercepts clicks. */
+.tc-hero-demo-glow {
+  position: absolute;
+  inset: -16px -20px;
+  border-radius: 32px;
+  background: linear-gradient(
+    135deg,
+    rgba(95, 211, 179, 0.45),
+    rgba(56, 130, 246, 0.22) 55%,
+    rgba(14, 124, 102, 0.35)
+  );
+  filter: blur(28px);
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+/* Feature showcase cross-fade (batch #23, Task 7): panels are
+ * stacked in one grid cell and only opacity/transform change, so
+ * switching is a smooth continuous cross-fade with no remount and
+ * no layout jump. The transition lives here (not as a Tailwind
+ * utility) so the reduced-motion query below can switch it off. */
+.tc-showcase-panel {
+  transition:
+    opacity 0.7s ease,
+    transform 0.7s ease;
+}
+
+/* Landing motion (batch #15, OpenReplay-style). Pure CSS keyframes +
+ * React state — no animation library. The hero strip and the feature
+ * showcase both run on a 5s cycle, pause on hover, and stop entirely
+ * under prefers-reduced-motion (see the media query at the bottom). */
+
+/* Thin progress fill: 0 -> 100% over one 5s cycle, then it restarts
+ * (the element is remounted / the animation is infinite). */
+@keyframes tc-progress-fill {
+  from { width: 0%; }
+  to { width: 100%; }
+}
+
+.tc-hero-progress {
+  animation: tc-progress-fill 5s linear infinite;
+}
+
+.tc-tab-progress {
+  animation: tc-progress-fill 5s linear forwards;
+}
+
+/* Cross-fade + slight rise when a showcase panel (or hero slide) swaps. */
+@keyframes tc-fade-slide-in {
+  from { opacity: 0; transform: translateY(12px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.tc-fade-slide {
+  animation: tc-fade-slide-in 0.55s ease both;
+}
+
+/* Hero strip: the track holds two identical sets of cards and slides
+ * left by exactly one set (25s = 5 cards x 5s each), then loops. */
+@keyframes tc-marquee {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+.tc-marquee-track {
+  animation: tc-marquee 25s linear infinite;
+  will-change: transform;
+}
+
+/* The strip viewport fades BOTH edges (batch #16: the old mask faded
+ * only the right edge, so a card entering from the left was hard-sliced
+ * mid-text at the window's rounded corner and read as content escaping
+ * the box). Together with the viewport's px-5 inset, any card cut at an
+ * edge is a gradient fade — never content escaping the box. The
+ * overflow-hidden on the strip element is what clips the track; the
+ * mask only softens the cut. */
+.tc-hero-strip {
+  mask-image: linear-gradient(90deg, transparent 0%, black 10%, black 88%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 10%, black 88%, transparent 100%);
+}
+
+.tc-hero-arc {
+  position: absolute;
+  right: -22%;
+  top: -30%;
+  width: 560px;
+  height: 560px;
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    radial-gradient(closest-side, rgba(95, 211, 179, 0.22), rgba(14, 124, 102, 0.08) 55%, transparent 72%);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tc-hero-progress,
+  .tc-tab-progress,
+  .tc-fade-slide,
+  .tc-marquee-track {
+    animation: none !important;
+  }
+  .tc-showcase-panel {
+    transition: none;
+  }
 }

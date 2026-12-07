@@ -1,0 +1,14 @@
+Subject: [TrustCheckout] Risk score computed for {website_url}: {score_text}
+
+Hi {name},
+
+The risk score (TRS) for {website_url} has been computed: {score_text}.
+
+Components: {components_text}
+
+See the details at:
+
+{risk_url}
+
+Best regards,
+The TrustCheckout team

@@ -1,0 +1,12 @@
+Subject: Email của bạn đã được xác minh — TrustCheckout
+
+Chào {name},
+
+Địa chỉ email {email} của bạn đã được xác minh thành công. Giờ bạn có thể đăng nhập vào TrustCheckout tại:
+
+{app_url}
+
+Nếu đây không phải là bạn, hãy liên hệ với chúng tôi ngay.
+
+Trân trọng,
+Đội ngũ TrustCheckout

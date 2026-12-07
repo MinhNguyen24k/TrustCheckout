@@ -1,174 +1,157 @@
-"""Audit routes (Phase 5). Thin handlers over
-app/services/audit_service.py. All reads are allowed for every
-role (Viewer included); start/cancel are writes (Owner/Admin/
-Analyst only) and are enforced in the service layer.
-
-Starting an audit returns 202 ``{job_id, status: "queued"}`` (the
-job API pattern). When Redis is unreachable, the worker runs
-synchronously in-process via FastAPI BackgroundTasks (same code
-path — see app/workers/audit_worker.py), so the endpoint still
-returns 202 and the job reaches a terminal state shortly after.
+"""Audit API — /api/v1/organizations/{org_id}/websites/{website_id}/audits
+(Phase 5, Workflow 3). All routes are organization-scoped and
+role-checked. Creating an audit returns 202 with the queued job; the
+job itself is executed by the RQ worker (or inline when Redis is
+down — see audit_dispatch). Dark-pattern findings are produced by
+Phase 6: detection runs automatically when the job finishes, and
+the report's ``summary.findings`` carries the real counts.
 """
 
+from __future__ import annotations
+
 import uuid
+from pathlib import Path
+from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query, Response, status
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi.responses import FileResponse
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.v1.deps import get_current_user, get_db
-from app.models.user import User
-from app.schemas.audit import (
+from app.core.config import Settings, get_settings
+from app.core.database import get_db
+from app.core.deps import require_permission
+from app.models.audit import AuditJobStatus
+from app.schemas.audits import (
     AuditCreate,
-    AuditFindingListResponse,
-    AuditFindingOut,
-    AuditJobListResponse,
-    AuditJobOut,
-    AuditPageListResponse,
-    AuditPageOut,
-    AuditStartResponse,
-    EvidenceListResponse,
-    EvidenceOut,
+    AuditJobResponse,
+    AuditReportResponse,
 )
-from app.services import audit_service
-from app.workers.audit_worker import process_audit_job
+from app.schemas.pagination import page_params, paginate
+from app.services import audit_service as service
+from app.services import website_service
+from app.services.audit_dispatch import dispatch_audit_job
 
-router = APIRouter(tags=["audits"])
-
-
-def _to_job_out(job, counts: dict | None = None) -> AuditJobOut:
-    out = AuditJobOut.model_validate(job)
-    if counts is not None:
-        out.pages_total = counts.get("pages_total", 0)
-        out.findings_count = counts.get("findings_count", 0)
-        out.evidence_count = counts.get("evidence_count", 0)
-    return out
+router = APIRouter(prefix="/organizations/{org_id}/websites/{website_id}/audits", tags=["audits"])
 
 
-@router.post(
-    "/websites/{website_id}/audits",
-    response_model=AuditStartResponse,
-    status_code=status.HTTP_202_ACCEPTED,
-    summary="Start a website audit (queued, runs in the background)",
-)
-def start_audit(
-    website_id: uuid.UUID,
+@router.post("", status_code=202)
+async def create_audit(
     payload: AuditCreate,
-    background_tasks: BackgroundTasks,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> AuditStartResponse:
-    job, needs_sync_fallback = audit_service.start_audit(
-        db, website_id=website_id, user=user,
-        start_url=payload.start_url, max_pages=payload.max_pages,
-        max_depth=payload.max_depth,
-        allowed_page_types=payload.allowed_page_types,
-        per_page_timeout_seconds=payload.per_page_timeout_seconds,
-    )
-    if needs_sync_fallback:
-        background_tasks.add_task(process_audit_job, str(job.id))
-    return AuditStartResponse(job_id=job.id, status="queued")
-
-
-@router.get("/websites/{website_id}/audits", response_model=AuditJobListResponse)
-def list_audits(
+    org_id: uuid.UUID,
     website_id: uuid.UUID,
-    skip: int = Query(0, ge=0),
-    limit: int = Query(20, ge=1, le=100),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> AuditJobListResponse:
-    items, total = audit_service.list_audits_for_website(
-        db, website_id=website_id, user=user, skip=skip, limit=limit,
+    org_and_member: Annotated[tuple, Depends(require_permission("audit.create"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+):
+    org, member = org_and_member
+    website = await website_service.get_website(db, org.id, website_id)
+    job = await service.create_audit(
+        db,
+        org.id,
+        website,
+        member.user_id,
+        str(payload.start_url) if payload.start_url is not None else None,
+        payload.max_pages,
+        payload.max_depth,
+        payload.capture_screenshots,
     )
-    return AuditJobListResponse(
-        items=[_to_job_out(j) for j in items],
-        total=total, skip=skip, limit=limit,
-    )
+    mode = await dispatch_audit_job(db, job, settings=settings)
+    # Inline dispatch runs the crawl in the background; refresh
+    # so the response shows the job as queued/running instead of
+    # the stale row — the final status arrives via polling.
+    if mode == "inline":
+        await db.refresh(job)
+    return {
+        "job": service.audit_job_response(job),
+        "execution_mode": mode,
+    }
 
 
-@router.get("/audits/{audit_id}", response_model=AuditJobOut)
-def get_audit(
+@router.get("")
+async def list_audits(
+    org_id: uuid.UUID,
+    website_id: uuid.UUID,
+    org_and_member: Annotated[tuple, Depends(require_permission("audit.read"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    pagination: Annotated[tuple[int, int], Depends(page_params)] = (1, 20),
+    status: Annotated[AuditJobStatus | None, Query()] = None,
+):
+    org, _ = org_and_member
+    website = await website_service.get_website(db, org.id, website_id)
+    page, page_size = pagination
+    rows, total = await service.list_audits(db, org.id, website.id, page, page_size, status)
+    return paginate([service.audit_job_response(j) for j in rows], total, page, page_size)
+
+
+@router.get("/{audit_id}", response_model=AuditJobResponse)
+async def get_audit(
+    org_id: uuid.UUID,
+    website_id: uuid.UUID,
     audit_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> AuditJobOut:
-    job, counts = audit_service.get_audit(db, audit_id=audit_id, user=user)
-    return _to_job_out(job, counts)
+    org_and_member: Annotated[tuple, Depends(require_permission("audit.read"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, _ = org_and_member
+    website = await website_service.get_website(db, org.id, website_id)
+    job = await service.get_audit(db, org.id, audit_id, website.id)
+    return AuditJobResponse(**service.audit_job_response(job))
 
 
-@router.get("/audits/{audit_id}/pages", response_model=AuditPageListResponse)
-def list_audit_pages(
+@router.get("/{audit_id}/report", response_model=AuditReportResponse)
+async def get_audit_report(
+    org_id: uuid.UUID,
+    website_id: uuid.UUID,
     audit_id: uuid.UUID,
-    skip: int = Query(0, ge=0),
-    limit: int = Query(20, ge=1, le=100),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> AuditPageListResponse:
-    items, total = audit_service.list_pages(
-        db, audit_id=audit_id, user=user, skip=skip, limit=limit,
-    )
-    return AuditPageListResponse(
-        items=[AuditPageOut.model_validate(p) for p in items],
-        total=total, skip=skip, limit=limit,
-    )
+    org_and_member: Annotated[tuple, Depends(require_permission("audit.read"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, _ = org_and_member
+    website = await website_service.get_website(db, org.id, website_id)
+    return await service.get_audit_report(db, org.id, audit_id, website.id)
 
 
-@router.get("/audits/{audit_id}/findings", response_model=AuditFindingListResponse)
-def list_audit_findings(
-    audit_id: uuid.UUID,
-    skip: int = Query(0, ge=0),
-    limit: int = Query(20, ge=1, le=100),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> AuditFindingListResponse:
-    items, total = audit_service.list_findings(
-        db, audit_id=audit_id, user=user, skip=skip, limit=limit,
-    )
-    return AuditFindingListResponse(
-        items=[AuditFindingOut.model_validate(f) for f in items],
-        total=total, skip=skip, limit=limit,
-    )
-
-
-@router.get("/audits/{audit_id}/evidence", response_model=EvidenceListResponse)
-def list_audit_evidence(
-    audit_id: uuid.UUID,
-    skip: int = Query(0, ge=0),
-    limit: int = Query(20, ge=1, le=100),
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> EvidenceListResponse:
-    items, total = audit_service.list_evidence(
-        db, audit_id=audit_id, user=user, skip=skip, limit=limit,
-    )
-    return EvidenceListResponse(
-        items=[EvidenceOut.model_validate(e) for e in items],
-        total=total, skip=skip, limit=limit,
-    )
-
-
-@router.get("/audits/{audit_id}/evidence/{evidence_id}/file")
-def get_evidence_file(
+@router.get("/{audit_id}/evidence/{evidence_id}")
+async def get_audit_evidence_file(
+    org_id: uuid.UUID,
+    website_id: uuid.UUID,
     audit_id: uuid.UUID,
     evidence_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> Response:
-    evidence, data, media_type = audit_service.get_evidence_file(
-        db, audit_id=audit_id, evidence_id=evidence_id, user=user,
-    )
-    filename = evidence.stored_path.rsplit("/", 1)[-1]
-    return Response(
-        content=data, media_type=media_type,
-        headers={"Content-Disposition": f'inline; filename="{filename}"'},
-    )
+    org_and_member: Annotated[tuple, Depends(require_permission("audit.read"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
+):
+    """Serve one stored evidence file (screenshot PNG or HTML snapshot).
+
+    Batch #8 (2026-12-06): screenshots were always captured and
+    stored, but the app never showed them — the report only
+    rendered two summary counts and no endpoint could fetch a
+    file. The file is served inline (a screenshot opens in the
+    browser; an HTML snapshot can be saved with the frontend's
+    download link). ``stored_filename`` is server-generated
+    ("audits/{job_id}/page-NNN.png"), but the resolved path is
+    still checked to stay under the storage root, so a tampered
+    row can never escape it (path traversal guard)."""
+    org, _ = org_and_member
+    website = await website_service.get_website(db, org.id, website_id)
+    job = await service.get_audit(db, org.id, audit_id, website.id)
+    evidence = await service.get_audit_evidence(db, job.id, evidence_id)
+    storage_root = Path(settings.storage_path).resolve()
+    path = (storage_root / evidence.stored_filename).resolve()
+    if not path.is_relative_to(storage_root) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Audit evidence file not found")
+    return FileResponse(path, media_type=evidence.content_type)
 
 
-@router.post("/audits/{audit_id}/cancel", response_model=AuditJobOut)
-def cancel_audit(
+@router.post("/{audit_id}/cancel", response_model=AuditJobResponse)
+async def cancel_audit(
+    org_id: uuid.UUID,
+    website_id: uuid.UUID,
     audit_id: uuid.UUID,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-) -> AuditJobOut:
-    job = audit_service.cancel_audit(db, audit_id=audit_id, user=user)
-    return _to_job_out(job)
+    org_and_member: Annotated[tuple, Depends(require_permission("audit.cancel"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, _ = org_and_member
+    website = await website_service.get_website(db, org.id, website_id)
+    job = await service.get_audit(db, org.id, audit_id, website.id)
+    job = await service.cancel_audit(db, job)
+    return AuditJobResponse(**service.audit_job_response(job))

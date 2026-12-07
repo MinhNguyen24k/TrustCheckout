@@ -1,0 +1,1335 @@
+import { useState, type ReactNode } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { reportApi, toApiError } from '@/lib/api'
+import { useOrg } from '@/lib/auth'
+import { useOrgTimezone } from '@/lib/dates'
+import {
+  categoryLabel,
+  severityLabel,
+  statusLabel,
+} from '@/lib/findingLabels'
+import { useLang, type Lang } from '@/lib/i18n'
+import type { Report } from '@/lib/types'
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  PageHeader,
+  fmtDate,
+  statusVariant,
+  useWebsites,
+} from '@/components/common'
+import { Alert, Badge } from '@/components/ui/misc'
+import { Button } from '@/components/ui/button'
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select'
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table'
+
+const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: {
+    title: 'Báo cáo',
+    desc: 'Báo cáo là snapshot đã lưu từ dữ liệu thật — nội dung không thay đổi khi dữ liệu sau đó thay đổi.',
+    reportType: 'Loại báo cáo',
+    website: 'Website',
+    orgWide: 'Toàn tổ chức (không chọn website)',
+    generate: 'Tạo báo cáo',
+    generating: 'Đang tạo…',
+    websiteRequired:
+      'Loại báo cáo này bắt buộc phải chọn website.',
+    list: 'Báo cáo đã tạo',
+    noReports: 'Chưa có báo cáo nào. Chọn loại báo cáo và tạo báo cáo đầu tiên.',
+    detail: 'Nội dung snapshot đã lưu (chỉ đọc)',
+    exportJson: 'Xuất JSON',
+    exportCsv: 'Xuất CSV',
+    exportPdf: 'Xuất PDF',
+    summary: 'Tóm tắt',
+    generatedAt: 'Tạo lúc',
+    generatedBy: 'Tạo bởi',
+    orgLabel: 'Tổ chức',
+    periodStart: 'Từ ngày',
+    periodEnd: 'Đến ngày',
+    methodology: 'Phương pháp',
+    limitations: 'Hạn chế',
+    orgWideDetail: 'Toàn tổ chức',
+    needsWebsiteNote:
+      'Không có dữ liệu — báo cáo toàn tổ chức; phần này cần chọn website.',
+    rawJson: 'JSON gốc (snapshot)',
+    showingFirst:
+      'Hiển thị {n} dòng đầu trong tổng số {total} — xem đủ trong bản xuất JSON/CSV.',
+    yes: 'Có',
+    no: 'Không',
+    secAudit: 'Kiểm toán website',
+    secFindings: 'Phát hiện Dark Pattern',
+    secJourney: 'Hành trình khách hàng',
+    secMining: 'Process Mining',
+    secRisk: 'Đánh giá rủi ro',
+    secRecs: 'Khuyến nghị',
+    secRiskTrend: 'Xu hướng rủi ro',
+    secExecutive: 'Tóm tắt điều hành',
+    totalJobs: 'Tổng số job',
+    pagesCollected: 'Trang đã quét',
+    pagesFailed: 'Trang lỗi',
+    evidenceFiles: 'Tệp bằng chứng',
+    totalFindings: 'Tổng phát hiện',
+    totalSessions: 'Tổng phiên',
+    totalEvents: 'Tổng sự kiện',
+    totalCases: 'Tổng case',
+    completedSessions: 'Phiên hoàn thành',
+    topAbandonment: 'Bước rớt nhiều nhất',
+    totalTraces: 'Tổng trace',
+    totalTransitions: 'Tổng chuyển đổi',
+    fitness: 'Độ phù hợp',
+    conforming: 'Case phù hợp',
+    nonConforming: 'Case không phù hợp',
+    slowest: 'Chuyển đổi chậm nhất',
+    topImprovements: '5 điểm cải thiện hàng đầu',
+    impLongestWait: 'Chờ lâu nhất',
+    impMostRepeats: 'Lặp lại nhiều nhất',
+    impMostSkipped: 'Bỏ qua nhiều nhất',
+    impTopDeviation: 'Lệch phổ biến nhất',
+    impTopVariant: 'Biến thể không phù hợp phổ biến nhất',
+    impCases: 'case',
+    impTimes: 'lần',
+    latestScore: 'Điểm mới nhất',
+    latestBand: 'Mức mới nhất',
+    totalRecs: 'Tổng khuyến nghị',
+    openRecs: 'Đang mở',
+    firstScore: 'Điểm đầu tiên',
+    trendDelta: 'Thay đổi',
+    colStatus: 'Trạng thái',
+    colStartUrl: 'URL bắt đầu',
+    colPages: 'Trang',
+    colFailed: 'Lỗi',
+    colMode: 'Chế độ',
+    colCreated: 'Tạo lúc',
+    colRule: 'Quy tắc',
+    colCategory: 'Nhóm',
+    colSeverity: 'Mức độ',
+    colConfidence: 'Độ tin cậy',
+    colPageUrl: 'URL trang',
+    colStep: 'Bước',
+    colActivity: 'Hoạt động',
+    colSessions: 'Phiên',
+    colConvPrev: 'Chuyển đổi từ bước trước',
+    colOverallConv: 'Chuyển đổi tổng thể',
+    colDropOff: 'Rớt',
+    colFrom: 'Từ',
+    colTo: 'Đến',
+    colCount: 'Số lần',
+    colSequence: 'Chuỗi hoạt động',
+    colTraces: 'Số trace',
+    colPercentage: 'Tỷ lệ',
+    colTitle: 'Tiêu đề',
+    colSource: 'Nguồn',
+    colPriority: 'Ưu tiên',
+    colBps: 'Điểm BPS',
+    colScore: 'Điểm',
+    colBand: 'Mức',
+    colFormula: 'Công thức',
+    colComputedAt: 'Tính lúc',
+    colMedian: 'Trung vị (giây)',
+    colMean: 'Trung bình (giây)',
+    colMin: 'Nhỏ nhất (giây)',
+    colMax: 'Lớn nhất (giây)',
+  },
+  en: {
+    title: 'Reports',
+    desc: 'Reports are stored snapshots from real data — the content never changes when later data changes.',
+    reportType: 'Report type',
+    website: 'Website',
+    orgWide: 'Org-wide (no website)',
+    generate: 'Generate report',
+    generating: 'Generating…',
+    websiteRequired: 'This report type requires a website.',
+    list: 'Generated reports',
+    noReports: 'No reports yet. Pick a report type and generate the first one.',
+    detail: 'Stored snapshot content (read-only)',
+    exportJson: 'Export JSON',
+    exportCsv: 'Export CSV',
+    exportPdf: 'Export PDF',
+    summary: 'Summary',
+    generatedAt: 'Generated at',
+    generatedBy: 'Generated by',
+    orgLabel: 'Organization',
+    periodStart: 'Period start',
+    periodEnd: 'Period end',
+    methodology: 'Methodology',
+    limitations: 'Limitations',
+    orgWideDetail: 'Org-wide',
+    needsWebsiteNote:
+      'No data — this report is org-wide; this section needs a website.',
+    rawJson: 'Raw JSON (snapshot)',
+    showingFirst:
+      'Showing first {n} of {total} rows — see the JSON/CSV export for the full table.',
+    yes: 'Yes',
+    no: 'No',
+    secAudit: 'Website Audit',
+    secFindings: 'Dark Pattern Findings',
+    secJourney: 'Customer Journey',
+    secMining: 'Process Mining',
+    secRisk: 'Risk Assessment',
+    secRecs: 'Recommendations',
+    secRiskTrend: 'Risk Trend',
+    secExecutive: 'Executive summary',
+    totalJobs: 'Total jobs',
+    pagesCollected: 'Pages collected',
+    pagesFailed: 'Pages failed',
+    evidenceFiles: 'Evidence files',
+    totalFindings: 'Total findings',
+    totalSessions: 'Total sessions',
+    totalEvents: 'Total events',
+    totalCases: 'Total cases',
+    completedSessions: 'Completed sessions',
+    topAbandonment: 'Top abandonment step',
+    totalTraces: 'Total traces',
+    totalTransitions: 'Total transitions',
+    fitness: 'Overall fitness',
+    conforming: 'Conforming cases',
+    nonConforming: 'Non-conforming cases',
+    slowest: 'Slowest transition',
+    topImprovements: 'Top 5 improvement points',
+    impLongestWait: 'Longest wait',
+    impMostRepeats: 'Most repeats',
+    impMostSkipped: 'Most skipped',
+    impTopDeviation: 'Most common deviation',
+    impTopVariant: 'Most common non-conforming variant',
+    impCases: 'cases',
+    impTimes: 'times',
+    latestScore: 'Latest score',
+    latestBand: 'Latest band',
+    totalRecs: 'Total recommendations',
+    openRecs: 'Open',
+    firstScore: 'First score',
+    trendDelta: 'Change',
+    colStatus: 'Status',
+    colStartUrl: 'Start URL',
+    colPages: 'Pages',
+    colFailed: 'Failed',
+    colMode: 'Mode',
+    colCreated: 'Created',
+    colRule: 'Rule',
+    colCategory: 'Category',
+    colSeverity: 'Severity',
+    colConfidence: 'Confidence',
+    colPageUrl: 'Page URL',
+    colStep: 'Step',
+    colActivity: 'Activity',
+    colSessions: 'Sessions',
+    colConvPrev: 'Conv. from prev.',
+    colOverallConv: 'Overall conv.',
+    colDropOff: 'Drop-off',
+    colFrom: 'From',
+    colTo: 'To',
+    colCount: 'Count',
+    colSequence: 'Activity sequence',
+    colTraces: 'Traces',
+    colPercentage: 'Percentage',
+    colTitle: 'Title',
+    colSource: 'Source',
+    colPriority: 'Priority',
+    colBps: 'BPS score',
+    colScore: 'Score',
+    colBand: 'Band',
+    colFormula: 'Formula',
+    colComputedAt: 'Computed at',
+    colMedian: 'Median (s)',
+    colMean: 'Mean (s)',
+    colMin: 'Min (s)',
+    colMax: 'Max (s)',
+  },
+}
+
+/** Exact report_type strings the backend expects (ReportType enum). */
+const REPORT_TYPES = [
+  { value: 'audit', label: 'Website Audit Report' },
+  { value: 'dark_pattern_findings', label: 'Dark Pattern Findings Report' },
+  { value: 'customer_journey', label: 'Customer Journey Report' },
+  { value: 'process_mining', label: 'Process Mining Report' },
+  { value: 'risk_assessment', label: 'Risk Assessment Report' },
+  { value: 'management_summary', label: 'Management Summary' },
+  { value: 'improvement_progress', label: 'Improvement Progress Report' },
+] as const
+
+const WEBSITE_REQUIRED = new Set([
+  'audit',
+  'dark_pattern_findings',
+  'customer_journey',
+  'process_mining',
+  'risk_assessment',
+])
+
+/** Backend returns extra fields (label/title/summary/scope) the
+ *  shared Report type does not declare. */
+type ReportWire = Report & {
+  label?: string | null
+  title?: string | null
+  summary?: Record<string, unknown> | null
+  scope?: Record<string, unknown> | null
+}
+
+/* ---------- formatted snapshot detail ---------- */
+/* Mirrors Backend/app/services/pdf_export.py: the same sections, the
+ * same fields, the same "no data" behaviour — rendered as tables and
+ * cards instead of raw JSON. Only real snapshot values are shown;
+ * a missing value renders as "—", never as an invented number. */
+
+const MAX_ROWS = 100
+
+function asRecord(v: unknown): Record<string, unknown> {
+  return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {}
+}
+
+function asArr(v: unknown): unknown[] {
+  return Array.isArray(v) ? v : []
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null
+}
+
+function str(v: unknown): string | null {
+  return typeof v === 'string' ? v : null
+}
+
+/** Humanize a snake_case snapshot key for display. */
+function humanKey(k: string): string {
+  return k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase())
+}
+
+function fmtNum(v: number): string {
+  return Number.isInteger(v) ? String(v) : String(parseFloat(v.toFixed(4)))
+}
+
+function fmtVal(v: unknown, yes: string, no: string): string {
+  if (v === null || v === undefined) return '—'
+  if (typeof v === 'boolean') return v ? yes : no
+  if (typeof v === 'number') return fmtNum(v)
+  if (typeof v === 'string') return v
+  if (Array.isArray(v)) return v.map((x) => fmtVal(x, yes, no)).join(', ')
+  if (typeof v === 'object') {
+    return Object.entries(v as Record<string, unknown>)
+      .map(([k, val]) => `${humanKey(k)}: ${fmtVal(val, yes, no)}`)
+      .join(' · ')
+  }
+  return '—'
+}
+
+/** Backend percentages are fractions (0.2 = 20%). */
+function fmtPct(v: unknown): string {
+  const n = num(v)
+  return n === null ? '—' : `${(n * 100).toFixed(1)}%`
+}
+
+function capNote(s: Record<string, string>, total: number): string {
+  return s.showingFirst
+    .replace('{n}', String(MAX_ROWS))
+    .replace('{total}', String(total))
+}
+
+function DetailSection({
+  title,
+  children,
+}: {
+  title: string
+  children: ReactNode
+}) {
+  return (
+    <div>
+      <h4 className="mb-2 text-sm font-semibold">{title}</h4>
+      {children}
+    </div>
+  )
+}
+
+function KvTable({
+  rows,
+  yes,
+  no,
+}: {
+  rows: [string, unknown][]
+  yes: string
+  no: string
+}) {
+  return (
+    <div className="overflow-x-auto">
+      <Table>
+        <TableBody>
+          {rows.map(([k, v]) => (
+            <TableRow key={k}>
+              <TableCell className="w-48 font-medium">{k}</TableCell>
+              <TableCell className="break-words">{fmtVal(v, yes, no)}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+
+function CapNote({ s, total }: { s: Record<string, string>; total: number }) {
+  if (total <= MAX_ROWS) return null
+  return <p className="mt-2 text-xs text-muted-foreground">{capNote(s, total)}</p>
+}
+
+type DetailStrings = Record<string, string>
+
+type SectionProps = {
+  s: DetailStrings
+  noData: string
+}
+
+type RecordSectionProps = SectionProps & {
+  section: Record<string, unknown>
+}
+
+type NullableSectionProps = SectionProps & {
+  section: Record<string, unknown> | null
+}
+
+function AuditSection({ section: audit, s, noData }: RecordSectionProps) {
+  const jobs = asArr(audit.jobs)
+  if (jobs.length === 0) {
+    return <p className="text-sm text-muted-foreground">{noData}</p>
+  }
+  const shown = jobs.slice(0, MAX_ROWS)
+  return (
+    <div className="space-y-3">
+      <KvTable
+        rows={[
+          [s.totalJobs, audit.total_jobs],
+          [s.pagesCollected, audit.pages_collected],
+          [s.pagesFailed, audit.pages_failed],
+          [s.evidenceFiles, audit.evidence_files],
+        ]}
+        yes={s.yes}
+        no={s.no}
+      />
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{s.colStatus}</TableHead>
+              <TableHead>{s.colStartUrl}</TableHead>
+              <TableHead>{s.colPages}</TableHead>
+              <TableHead>{s.colFailed}</TableHead>
+              <TableHead>{s.colMode}</TableHead>
+              <TableHead>{s.colCreated}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shown.map((j) => {
+              const job = asRecord(j)
+              return (
+                <TableRow key={str(job.id) ?? String(job.start_url)}>
+                  <TableCell>{fmtVal(job.status, s.yes, s.no)}</TableCell>
+                  <TableCell className="break-all">{fmtVal(job.start_url, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtVal(job.pages_collected, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtVal(job.pages_failed, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtVal(job.execution_mode, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtVal(str(job.created_at)?.slice(0, 19) ?? null, s.yes, s.no)}</TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </div>
+      <CapNote s={s} total={jobs.length} />
+    </div>
+  )
+}
+
+function FindingsSection({ section: findings, s, noData }: RecordSectionProps) {
+  const { lang } = useLang()
+  const rows = asArr(findings.findings)
+  if (rows.length === 0) {
+    return <p className="text-sm text-muted-foreground">{noData}</p>
+  }
+  const shown = rows.slice(0, MAX_ROWS)
+  // Snapshot values stay frozen English; only the displayed labels
+  // are localised (batch #17).
+  const counts = (v: unknown, label: (val: string, l: Lang) => string) => {
+    const out: Record<string, number> = {}
+    for (const [k, val] of Object.entries(asRecord(v))) {
+      if (typeof val === 'number') out[label(k, lang)] = val
+    }
+    return out
+  }
+  const enumCell = (v: unknown, label: (val: string, l: Lang) => string) =>
+    v === null || v === undefined || v === '' ? '—' : label(String(v), lang)
+  return (
+    <div className="space-y-3">
+      <KvTable
+        rows={[
+          [s.totalFindings, findings.total],
+          [s.colCategory, counts(findings.by_category, categoryLabel)],
+          [s.colSeverity, counts(findings.by_severity, severityLabel)],
+          [s.colStatus, counts(findings.by_status, statusLabel)],
+        ]}
+        yes={s.yes}
+        no={s.no}
+      />
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{s.colRule}</TableHead>
+              <TableHead>{s.colCategory}</TableHead>
+              <TableHead>{s.colSeverity}</TableHead>
+              <TableHead>{s.colStatus}</TableHead>
+              <TableHead>{s.colConfidence}</TableHead>
+              <TableHead>{s.colPageUrl}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shown.map((f) => {
+              const row = asRecord(f)
+              return (
+                <TableRow key={str(row.id) ?? String(row.rule_id)}>
+                  <TableCell className="font-medium">{fmtVal(row.rule_id, s.yes, s.no)}</TableCell>
+                  <TableCell>{enumCell(row.category, categoryLabel)}</TableCell>
+                  <TableCell>{enumCell(row.severity, severityLabel)}</TableCell>
+                  <TableCell>{enumCell(row.status, statusLabel)}</TableCell>
+                  <TableCell>{fmtVal(row.confidence, s.yes, s.no)}</TableCell>
+                  <TableCell className="break-all">{fmtVal(row.page_url, s.yes, s.no)}</TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </div>
+      <CapNote s={s} total={rows.length} />
+    </div>
+  )
+}
+
+function JourneySection({ section: journey, s, noData }: NullableSectionProps) {
+  if (!journey) {
+    return <p className="text-sm text-muted-foreground">{s.needsWebsiteNote}</p>
+  }
+  const totals = asRecord(journey.totals)
+  const abandonment = asRecord(journey.abandonment)
+  const steps = asArr(journey.funnel)
+  return (
+    <div className="space-y-3">
+      <KvTable
+        rows={[
+          [s.totalSessions, totals.total_sessions],
+          [s.totalEvents, totals.total_events],
+          [s.totalCases, totals.total_cases],
+          [s.completedSessions, totals.completed_sessions],
+          [s.topAbandonment, abandonment.top_abandonment_step],
+        ]}
+        yes={s.yes}
+        no={s.no}
+      />
+      {steps.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{noData}</p>
+      ) : (
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{s.colStep}</TableHead>
+                <TableHead>{s.colActivity}</TableHead>
+                <TableHead>{s.colSessions}</TableHead>
+                <TableHead>{s.colConvPrev}</TableHead>
+                <TableHead>{s.colOverallConv}</TableHead>
+                <TableHead>{s.colDropOff}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {steps.map((st, i) => {
+                const step = asRecord(st)
+                return (
+                  <TableRow key={`${step.activity}-${i}`}>
+                    <TableCell>{fmtVal(step.step ?? i + 1, s.yes, s.no)}</TableCell>
+                    <TableCell className="font-medium">{fmtVal(step.activity, s.yes, s.no)}</TableCell>
+                    <TableCell>{fmtVal(step.sessions_reached, s.yes, s.no)}</TableCell>
+                    <TableCell>{fmtPct(step.conversion_from_previous)}</TableCell>
+                    <TableCell>{fmtPct(step.overall_conversion)}</TableCell>
+                    <TableCell>{fmtVal(step.dropoff_sessions, s.yes, s.no)}</TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+        </div>
+      )}
+    </div>
+  )
+}
+
+function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
+  if (!mining) {
+    return <p className="text-sm text-muted-foreground">{s.needsWebsiteNote}</p>
+  }
+  const totals = asRecord(mining.totals)
+  const conformance = asRecord(mining.conformance)
+  const bottlenecks = asRecord(mining.bottlenecks)
+  const slowest = asRecord(bottlenecks.slowest_transition)
+  const slowestText =
+    Object.keys(slowest).length > 0
+      ? `${fmtVal(slowest.from_activity, s.yes, s.no)} → ${fmtVal(slowest.to_activity, s.yes, s.no)} (${fmtVal(slowest.median_seconds, s.yes, s.no)} s)`
+      : '—'
+  const edges = asArr(asRecord(mining.dfg).edges)
+  const variants = asArr(mining.variants)
+  const transitions = asArr(bottlenecks.transitions)
+
+  // Top-5 improvement points (batch #7, item I): one per problem
+  // type, each with the numbers as evidence, computed from the
+  // stored snapshot only — no new data, no new engine. Items without
+  // evidence are left out. Snapshots created before batch #7 lack
+  // skipped_steps / repeat_summary, so those items simply don't
+  // appear for them.
+  const numOf = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : 0)
+  const improvements: { label: string; evidence: string }[] = []
+  const slowestTr = transitions
+    .map((t) => asRecord(t))
+    .filter((tr) => typeof tr.median_seconds === 'number')
+    .sort((a, b) => numOf(b.median_seconds) - numOf(a.median_seconds))[0]
+  if (slowestTr) {
+    improvements.push({
+      label: s.impLongestWait,
+      evidence: `${fmtVal(slowestTr.from_activity, s.yes, s.no)} → ${fmtVal(slowestTr.to_activity, s.yes, s.no)} — ${fmtVal(slowestTr.median_seconds, s.yes, s.no)} s (${fmtVal(slowestTr.count, s.yes, s.no)} ${s.impTimes})`,
+    })
+  }
+  const mostRepeated = asArr(conformance.repeat_summary)
+    .map((r) => asRecord(r))
+    .filter((r) => numOf(r.extra_occurrences) > 0)
+    .sort((a, b) => numOf(b.extra_occurrences) - numOf(a.extra_occurrences))[0]
+  if (mostRepeated) {
+    improvements.push({
+      label: s.impMostRepeats,
+      evidence: `${fmtVal(mostRepeated.activity, s.yes, s.no)} — ${fmtVal(mostRepeated.extra_occurrences, s.yes, s.no)} ${s.impTimes} (${fmtVal(mostRepeated.traces_with_repeat, s.yes, s.no)} ${s.impCases})`,
+    })
+  }
+  const mostSkipped = asArr(conformance.skipped_steps)
+    .map((x) => asRecord(x))
+    .filter((x) => numOf(x.cases) > 0)
+    .sort((a, b) => numOf(b.cases) - numOf(a.cases))[0]
+  if (mostSkipped) {
+    const share = numOf(mostSkipped.share)
+    improvements.push({
+      label: s.impMostSkipped,
+      evidence: `${fmtVal(mostSkipped.activity, s.yes, s.no)} — ${fmtVal(mostSkipped.cases, s.yes, s.no)} ${s.impCases} (${(share * 100).toFixed(1)}%)`,
+    })
+  }
+  const devCounts = new Map<string, number>()
+  for (const c of asArr(conformance.cases)) {
+    for (const d of asArr(asRecord(c).deviations)) {
+      const dtype = asRecord(d).type
+      if (typeof dtype === 'string' && dtype) {
+        devCounts.set(dtype, (devCounts.get(dtype) ?? 0) + 1)
+      }
+    }
+  }
+  const topDev = [...devCounts.entries()].sort((a, b) => b[1] - a[1])[0]
+  if (topDev) {
+    improvements.push({
+      label: s.impTopDeviation,
+      evidence: `${topDev[0]} — ${topDev[1]} ${s.impTimes}`,
+    })
+  }
+  const refSteps = asArr(asRecord(conformance.reference_model).steps).map((x) => String(x))
+  const topVariant = variants
+    .map((v) => asRecord(v))
+    .filter((v) => {
+      const acts = asArr(v.activities).map((a) => String(a))
+      return refSteps.length > 0 && acts.join('|') !== refSteps.join('|')
+    })
+    .sort((a, b) => numOf(b.trace_count) - numOf(a.trace_count))[0]
+  if (topVariant) {
+    improvements.push({
+      label: s.impTopVariant,
+      evidence: `${asArr(topVariant.activities).map((a) => fmtVal(a, s.yes, s.no)).join(' → ')} — ${fmtVal(topVariant.trace_count, s.yes, s.no)} ${s.impCases}`,
+    })
+  }
+
+  return (
+    <div className="space-y-4">
+      <KvTable
+        rows={[
+          [s.totalTraces, totals.total_traces],
+          [s.totalEvents, totals.total_events],
+          [s.totalTransitions, totals.total_transitions],
+          [s.fitness, conformance.overall_fitness],
+          [s.conforming, conformance.conforming_cases],
+          [s.nonConforming, conformance.non_conforming_cases],
+          [s.slowest, slowestText],
+        ]}
+        yes={s.yes}
+        no={s.no}
+      />
+      {improvements.length > 0 ? (
+        <div>
+          <h3 className="mb-2 font-medium">{s.topImprovements}</h3>
+          <ol className="list-decimal space-y-1 pl-5 text-sm">
+            {improvements.map((item, i) => (
+              <li key={i}>
+                <span className="font-medium">{item.label}:</span> {item.evidence}
+              </li>
+            ))}
+          </ol>
+        </div>
+      ) : null}
+      {edges.length === 0 && variants.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{noData}</p>
+      ) : (
+        <>
+          {edges.length > 0 ? (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{s.colFrom}</TableHead>
+                    <TableHead>{s.colTo}</TableHead>
+                    <TableHead>{s.colCount}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {edges.slice(0, MAX_ROWS).map((e, i) => {
+                    const edge = asRecord(e)
+                    return (
+                      <TableRow key={i}>
+                        <TableCell>{fmtVal(edge.from_activity, s.yes, s.no)}</TableCell>
+                        <TableCell>{fmtVal(edge.to_activity, s.yes, s.no)}</TableCell>
+                        <TableCell>{fmtVal(edge.count, s.yes, s.no)}</TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+              <CapNote s={s} total={edges.length} />
+            </div>
+          ) : null}
+          {variants.length > 0 ? (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{s.colSequence}</TableHead>
+                    <TableHead>{s.colTraces}</TableHead>
+                    <TableHead>{s.colPercentage}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {variants.slice(0, MAX_ROWS).map((v, i) => {
+                    const variant = asRecord(v)
+                    const activities = asArr(variant.activities)
+                      .map((a) => fmtVal(a, s.yes, s.no))
+                      .join(' → ')
+                    return (
+                      <TableRow key={i}>
+                        <TableCell>{activities}</TableCell>
+                        <TableCell>{fmtVal(variant.trace_count, s.yes, s.no)}</TableCell>
+                        <TableCell>{fmtPct(variant.percentage)}</TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+              <CapNote s={s} total={variants.length} />
+            </div>
+          ) : null}
+          {transitions.length > 0 ? (
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{s.colFrom}</TableHead>
+                    <TableHead>{s.colTo}</TableHead>
+                    <TableHead>{s.colCount}</TableHead>
+                    <TableHead>{s.colMedian}</TableHead>
+                    <TableHead>{s.colMean}</TableHead>
+                    <TableHead>{s.colMin}</TableHead>
+                    <TableHead>{s.colMax}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {transitions.slice(0, MAX_ROWS).map((t, i) => {
+                    const tr = asRecord(t)
+                    return (
+                      <TableRow key={i}>
+                        <TableCell>{fmtVal(tr.from_activity, s.yes, s.no)}</TableCell>
+                        <TableCell>{fmtVal(tr.to_activity, s.yes, s.no)}</TableCell>
+                        <TableCell>{fmtVal(tr.count, s.yes, s.no)}</TableCell>
+                        <TableCell>{fmtVal(tr.median_seconds, s.yes, s.no)}</TableCell>
+                        <TableCell>{fmtVal(tr.mean_seconds, s.yes, s.no)}</TableCell>
+                        <TableCell>{fmtVal(tr.min_seconds, s.yes, s.no)}</TableCell>
+                        <TableCell>{fmtVal(tr.max_seconds, s.yes, s.no)}</TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+              <CapNote s={s} total={transitions.length} />
+            </div>
+          ) : null}
+        </>
+      )}
+    </div>
+  )
+}
+
+function RiskSection({ section: risk, s, noData }: RecordSectionProps) {
+  const latest = asRecord(risk.latest)
+  const assessments = asArr(risk.assessments)
+  if (Object.keys(latest).length === 0 && assessments.length === 0) {
+    return <p className="text-sm text-muted-foreground">{noData}</p>
+  }
+  const components = asRecord(latest.components)
+  return (
+    <div className="space-y-3">
+      {Object.keys(latest).length > 0 ? (
+        <KvTable
+          rows={[
+            [s.latestScore, latest.score],
+            [s.latestBand, latest.band],
+            [s.colFormula, latest.formula_version],
+            ['S — Severity', components.severity],
+            ['V — Visibility', components.visibility],
+            ['U — User control', components.user_control],
+            ['E — Evidence confidence', components.evidence_confidence],
+            [s.colComputedAt, str(latest.computed_at)?.slice(0, 19) ?? null],
+          ]}
+          yes={s.yes}
+          no={s.no}
+        />
+      ) : null}
+      {assessments.length > 0 ? (
+        <div className="overflow-x-auto">
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>{s.colScore}</TableHead>
+                <TableHead>{s.colBand}</TableHead>
+                <TableHead>{s.colStatus}</TableHead>
+                <TableHead>{s.colFormula}</TableHead>
+                <TableHead>{s.colComputedAt}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {assessments.slice(0, MAX_ROWS).map((a) => {
+                const row = asRecord(a)
+                return (
+                  <TableRow key={str(row.id) ?? String(row.computed_at)}>
+                    <TableCell>{fmtVal(row.score, s.yes, s.no)}</TableCell>
+                    <TableCell>{fmtVal(row.band, s.yes, s.no)}</TableCell>
+                    <TableCell>{fmtVal(row.status, s.yes, s.no)}</TableCell>
+                    <TableCell>{fmtVal(row.formula_version, s.yes, s.no)}</TableCell>
+                    <TableCell>{fmtVal(str(row.computed_at)?.slice(0, 19) ?? null, s.yes, s.no)}</TableCell>
+                  </TableRow>
+                )
+              })}
+            </TableBody>
+          </Table>
+          <CapNote s={s} total={assessments.length} />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+function RecommendationsSection({ section: recs, s, noData }: RecordSectionProps) {
+  const items = asArr(recs.items)
+  if (items.length === 0) {
+    return <p className="text-sm text-muted-foreground">{noData}</p>
+  }
+  const shown = items.slice(0, MAX_ROWS)
+  return (
+    <div className="space-y-3">
+      <KvTable
+        rows={[
+          [s.totalRecs, recs.total],
+          [s.openRecs, recs.open],
+          [s.colStatus, recs.by_status],
+          [s.colPriority, recs.by_priority],
+        ]}
+        yes={s.yes}
+        no={s.no}
+      />
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{s.colTitle}</TableHead>
+              <TableHead>{s.colSource}</TableHead>
+              <TableHead>{s.colStatus}</TableHead>
+              <TableHead>{s.colPriority}</TableHead>
+              <TableHead>{s.colBps}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shown.map((r) => {
+              const row = asRecord(r)
+              return (
+                <TableRow key={str(row.id) ?? String(row.title)}>
+                  <TableCell className="font-medium">{fmtVal(row.title, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtVal(row.source_type, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtVal(row.status, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtVal(row.priority, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtVal(row.bps_score, s.yes, s.no)}</TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </div>
+      <CapNote s={s} total={items.length} />
+    </div>
+  )
+}
+
+function RiskTrendSection({ section: trend, s, noData }: RecordSectionProps) {
+  const rows = asArr(trend.assessments)
+  if (rows.length === 0) {
+    return <p className="text-sm text-muted-foreground">{noData}</p>
+  }
+  const shown = rows.slice(0, MAX_ROWS)
+  return (
+    <div className="space-y-3">
+      <KvTable
+        rows={[
+          [s.firstScore, trend.first_score],
+          [s.latestScore, trend.latest_score],
+          [s.trendDelta, trend.delta],
+        ]}
+        yes={s.yes}
+        no={s.no}
+      />
+      <div className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{s.colScore}</TableHead>
+              <TableHead>{s.colBand}</TableHead>
+              <TableHead>{s.colComputedAt}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {shown.map((a, i) => {
+              const row = asRecord(a)
+              return (
+                <TableRow key={str(row.assessment_id) ?? i}>
+                  <TableCell>{fmtVal(row.score, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtVal(row.band, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtVal(str(row.computed_at)?.slice(0, 19) ?? null, s.yes, s.no)}</TableCell>
+                </TableRow>
+              )
+            })}
+          </TableBody>
+        </Table>
+      </div>
+      <CapNote s={s} total={rows.length} />
+    </div>
+  )
+}
+
+/** Formatted, read-only rendering of one stored report snapshot. */
+function ReportDetail({
+  detail,
+  orgId,
+  s,
+  noData,
+  lang,
+}: {
+  detail: ReportWire
+  orgId: string
+  s: Record<string, string>
+  noData: string
+  lang: Lang
+}) {
+  const content = asRecord(detail.content)
+  const timeZone = useOrgTimezone()
+  const sections = asRecord(content.sections)
+  const summary = asRecord(detail.summary)
+  const website = asRecord(content.website)
+  const org = asRecord(content.organization)
+  const period = asRecord(content.period)
+  const limitations = asArr(content.limitations)
+  const type = str(content.report_type) ?? detail.report_type
+  // Batch #18: plain-language executive summary, first section of a
+  // Management Summary. Reports created before this batch have no
+  // `executive_summary` key — asRecord gives {} and str gives null,
+  // so nothing renders and nothing breaks.
+  const execSection = asRecord(sections.executive_summary)
+  const execText = lang === 'vi' ? str(execSection.text_vi) : str(execSection.text_en)
+  const websiteText =
+    Object.keys(website).length > 0
+      ? `${fmtVal(website.name, s.yes, s.no)} — ${fmtVal(website.url, s.yes, s.no)}`
+      : s.orgWideDetail
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <Button asChild size="sm">
+          <a
+            href={reportApi.exportUrl(orgId, detail.id, 'json')}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {s.exportJson}
+          </a>
+        </Button>
+        <Button asChild size="sm" variant="outline">
+          <a
+            href={reportApi.exportUrl(orgId, detail.id, 'csv')}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {s.exportCsv}
+          </a>
+        </Button>
+        <Button asChild size="sm" variant="outline">
+          <a
+            href={reportApi.exportUrl(orgId, detail.id, 'pdf')}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {s.exportPdf}
+          </a>
+        </Button>
+      </div>
+
+      <KvTable
+        rows={[
+          [s.reportType, content.label ?? type],
+          [s.orgLabel, org.name],
+          [s.website, websiteText],
+          [s.periodStart, str(period.start)?.slice(0, 19) ?? null],
+          [s.periodEnd, str(period.end)?.slice(0, 19) ?? null],
+          [s.generatedAt, fmtDate(detail.generated_at, timeZone)],
+          [s.generatedBy, detail.generated_by_id],
+          [s.methodology, content.methodology],
+        ]}
+        yes={s.yes}
+        no={s.no}
+      />
+      {limitations.length > 0 ? (
+        <div>
+          <h4 className="mb-1 text-sm font-medium">{s.limitations}</h4>
+          <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+            {limitations.map((item, i) => (
+              <li key={i}>{fmtVal(item, s.yes, s.no)}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+
+      {type === 'management_summary' && execText ? (
+        <DetailSection title={s.secExecutive}>
+          <div className="space-y-3">
+            {execText.split('\n\n').map((para, i) => (
+              <p key={i} className="whitespace-pre-line text-sm leading-relaxed">
+                {para}
+              </p>
+            ))}
+          </div>
+        </DetailSection>
+      ) : null}
+
+      {Object.keys(summary).length > 0 ? (
+        <DetailSection title={s.summary}>
+          <KvTable
+            rows={Object.entries(summary).map(
+              ([k, v]): [string, unknown] => [humanKey(k), v],
+            )}
+            yes={s.yes}
+            no={s.no}
+          />
+        </DetailSection>
+      ) : null}
+
+      {type === 'audit' || type === 'management_summary' ? (
+        <DetailSection title={s.secAudit}>
+          <AuditSection
+            section={asRecord(sections.audit)}
+            s={s}
+            noData={noData}
+          />
+        </DetailSection>
+      ) : null}
+      {type === 'dark_pattern_findings' ||
+      type === 'management_summary' ||
+      type === 'improvement_progress' ? (
+        <DetailSection title={s.secFindings}>
+          <FindingsSection
+            section={asRecord(sections.findings)}
+            s={s}
+            noData={noData}
+          />
+        </DetailSection>
+      ) : null}
+      {type === 'customer_journey' || type === 'management_summary' ? (
+        <DetailSection title={s.secJourney}>
+          <JourneySection
+            section={sections.journey ? asRecord(sections.journey) : null}
+            s={s}
+            noData={noData}
+          />
+        </DetailSection>
+      ) : null}
+      {type === 'process_mining' || type === 'management_summary' ? (
+        <DetailSection title={s.secMining}>
+          <MiningSection
+            section={sections.process_mining ? asRecord(sections.process_mining) : null}
+            s={s}
+            noData={noData}
+          />
+        </DetailSection>
+      ) : null}
+      {type === 'risk_assessment' || type === 'management_summary' ? (
+        <DetailSection title={s.secRisk}>
+          <RiskSection
+            section={asRecord(sections.risk)}
+            s={s}
+            noData={noData}
+          />
+        </DetailSection>
+      ) : null}
+      {type === 'management_summary' || type === 'improvement_progress' ? (
+        <DetailSection title={s.secRecs}>
+          <RecommendationsSection
+            section={asRecord(sections.recommendations)}
+            s={s}
+            noData={noData}
+          />
+        </DetailSection>
+      ) : null}
+      {type === 'improvement_progress' ? (
+        <DetailSection title={s.secRiskTrend}>
+          <RiskTrendSection
+            section={asRecord(sections.risk_trend)}
+            s={s}
+            noData={noData}
+          />
+        </DetailSection>
+      ) : null}
+
+      <details className="rounded-md border p-3">
+        <summary className="cursor-pointer text-sm font-medium">{s.rawJson}</summary>
+        <div className="mt-3 space-y-3">
+          {detail.summary ? (
+            <div>
+              <h4 className="mb-1 text-sm font-medium">{s.summary}</h4>
+              <pre className="max-h-48 overflow-auto rounded-md bg-muted p-3 text-xs">
+                {JSON.stringify(detail.summary, null, 2)}
+              </pre>
+            </div>
+          ) : null}
+          <pre className="max-h-96 overflow-auto rounded-md bg-muted p-3 text-xs">
+            {JSON.stringify(detail.content ?? {}, null, 2)}
+          </pre>
+        </div>
+      </details>
+    </div>
+  )
+}
+
+export function ReportsPage() {
+  const { lang, t } = useLang()
+  const s = STRINGS[lang]
+  const { org, orgsLoading } = useOrg()
+  const timeZone = useOrgTimezone()
+  const queryClient = useQueryClient()
+  const [reportType, setReportType] = useState<string>('management_summary')
+  const [websiteId, setWebsiteId] = useState<string>('org-wide')
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [formError, setFormError] = useState<string | null>(null)
+  const { data: websites } = useWebsites()
+
+  const listQuery = useQuery({
+    queryKey: ['reports', org?.id],
+    queryFn: () => reportApi.list(org!.id),
+    enabled: !!org,
+  })
+
+  const detailQuery = useQuery({
+    queryKey: ['report', org?.id, selectedId],
+    queryFn: () => reportApi.get(org!.id, selectedId!),
+    enabled: !!org && !!selectedId,
+  })
+
+  const generate = useMutation({
+    mutationFn: () => {
+      const needsWebsite = WEBSITE_REQUIRED.has(reportType)
+      const website = websiteId === 'org-wide' ? undefined : websiteId
+      if (needsWebsite && !website) {
+        throw new Error(s.websiteRequired)
+      }
+      return reportApi.create(org!.id, {
+        report_type: reportType,
+        website_id: website,
+      })
+    },
+    onSuccess: (report) => {
+      setFormError(null)
+      setSelectedId(report.id)
+      void queryClient.invalidateQueries({ queryKey: ['reports'] })
+    },
+    onError: (err) => setFormError(toApiError(err).message),
+  })
+
+  if (orgsLoading) return <LoadingState />
+  if (!org) {
+    return (
+      <>
+        <PageHeader title={s.title} description={s.desc} />
+        <EmptyState message={t.noOrganization} />
+      </>
+    )
+  }
+
+  const reports = (listQuery.data?.items ?? []) as ReportWire[]
+  const detail = (detailQuery.data ?? null) as ReportWire | null
+  const needsWebsite = WEBSITE_REQUIRED.has(reportType)
+  const canGenerate = !needsWebsite || websiteId !== 'org-wide'
+
+  return (
+    <>
+      <PageHeader title={s.title} description={s.desc} />
+
+      <Card className="mb-6">
+        <CardContent className="flex flex-wrap items-end gap-4 pt-6">
+          <div className="w-80 max-w-full space-y-1">
+            <label className="text-sm font-medium">{s.reportType}</label>
+            <Select value={reportType} onValueChange={setReportType}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {REPORT_TYPES.map((rt) => (
+                  <SelectItem key={rt.value} value={rt.value}>
+                    {rt.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="w-80 max-w-full space-y-1">
+            <label className="text-sm font-medium">{s.website}</label>
+            <Select value={websiteId} onValueChange={setWebsiteId}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {!needsWebsite ? (
+                  <SelectItem value="org-wide">{s.orgWide}</SelectItem>
+                ) : null}
+                {(websites ?? []).map((w) => (
+                  <SelectItem key={w.id} value={w.id}>
+                    {w.name} — {w.url}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <Button
+            onClick={() => void generate.mutate()}
+            disabled={!canGenerate || generate.isPending}
+          >
+            {generate.isPending ? s.generating : s.generate}
+          </Button>
+        </CardContent>
+      </Card>
+
+      {formError ? (
+        <Alert className="mb-4">
+          {t.error}: {formError}
+        </Alert>
+      ) : null}
+
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle>{s.list}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {listQuery.isLoading ? (
+              <LoadingState />
+            ) : listQuery.error ? (
+              <ErrorState
+                message={listQuery.error.message}
+                onRetry={() => void listQuery.refetch()}
+              />
+            ) : reports.length === 0 ? (
+              <EmptyState message={s.noReports} />
+            ) : (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{s.reportType}</TableHead>
+                    <TableHead>{s.generatedAt}</TableHead>
+                    <TableHead>{s.status}</TableHead>
+                    <TableHead>{t.actions}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {reports.map((r) => (
+                    <TableRow
+                      key={r.id}
+                      className={selectedId === r.id ? 'bg-muted/50' : undefined}
+                    >
+                      <TableCell>
+                        <div className="font-medium">{r.label ?? r.report_type}</div>
+                        <div className="text-xs text-muted-foreground">
+                          {r.title ?? r.report_type}
+                        </div>
+                      </TableCell>
+                      <TableCell>{fmtDate(r.generated_at, timeZone)}</TableCell>
+                      <TableCell>
+                        <Badge variant={statusVariant(r.status)}>{r.status}</Badge>
+                      </TableCell>
+                      <TableCell>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setSelectedId(r.id)}
+                        >
+                          {t.viewDetails}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            )}
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle>{s.detail}</CardTitle>
+          </CardHeader>
+          <CardContent>
+            {!selectedId ? (
+              <EmptyState message={t.noData} />
+            ) : detailQuery.isLoading ? (
+              <LoadingState />
+            ) : detailQuery.error ? (
+              <ErrorState
+                message={detailQuery.error.message}
+                onRetry={() => void detailQuery.refetch()}
+              />
+            ) : detail ? (
+              <ReportDetail detail={detail} orgId={org.id} s={s} noData={t.noData} lang={lang} />
+            ) : null}
+          </CardContent>
+        </Card>
+      </div>
+    </>
+  )
+}

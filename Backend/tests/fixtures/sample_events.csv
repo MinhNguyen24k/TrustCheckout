@@ -1,0 +1,11 @@
+event_id,session_id,event_type,timestamp,page_url,extra_note
+e-001,sess-1,Product Viewed,2026-11-01T10:00:00Z,https://shop.example.com/products/1,first view
+e-002,sess-1,Added to Cart,2026-11-01T10:05:00Z,https://shop.example.com/cart,
+e-003,sess-1,Checkout Started,2026-11-01T10:07:00Z,https://shop.example.com/checkout,
+e-004,sess-2,Product Viewed,2026-11-01T11:00:00Z,https://shop.example.com/products/2,
+e-005,sess-2,Order Completed,2026-11-01T11:20:00Z,https://shop.example.com/order/ok,
+e-002,sess-2,Added to Cart,2026-11-01T11:25:00Z,https://shop.example.com/cart,duplicate event_id
+e-007,sess-3,,2026-11-01T12:00:00Z,https://shop.example.com/products/3,missing activity
+e-008,sess-3,Product Viewed,not-a-timestamp,https://shop.example.com/products/3,bad timestamp
+e-009,sess-3,Product Viewed,2026-11-01T12:30:00Z,https://shop.example.com/products/3,late view
+e-010,sess-3,Product Viewed,2026-11-01T12:25:00Z,https://shop.example.com/products/3,out of order

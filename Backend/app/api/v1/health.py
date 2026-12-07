@@ -1,28 +1,33 @@
-"""Health endpoints (Phase 1 — the only implemented API).
+"""Readiness checks.
 
-``GET /health`` is the plain liveness probe used by Docker Compose.
-``GET /api/v1/health`` is the versioned equivalent for clients and
-monitoring. Neither endpoint touches the database, Redis, or any
-external service yet; dependency checks are added in later phases
-once those connections exist.
+Each check returns ``(ok: bool, detail: str)`` and never raises: a failed
+dependency must make the endpoint report ``degraded``, never crash it.
 """
 
-from fastapi import APIRouter
+from __future__ import annotations
 
-from app.schemas.health import HealthResponse
+import asyncio
 
-router = APIRouter(tags=["health"])
+from sqlalchemy import text
+
+from app.core.config import Settings
+from app.core.database import get_engine
+from app.core.redis import ping_redis
 
 
-@router.get("/health", response_model=HealthResponse, summary="Liveness probe")
-def read_health() -> HealthResponse:
-    return HealthResponse(status="ok", service="trustcheckout-backend")
+async def check_database(settings: Settings) -> tuple[bool, str]:
+    try:
+        engine = get_engine(settings)
+        async with engine.connect() as conn:
+            await asyncio.wait_for(conn.execute(text("SELECT 1")), timeout=2.0)
+        return True, "ok"
+    except Exception as exc:  # noqa: BLE001 — health must not raise
+        return False, f"{type(exc).__name__}: {exc}"
 
 
-@router.get(
-    "/api/v1/health",
-    response_model=HealthResponse,
-    summary="Versioned health endpoint",
-)
-def read_api_v1_health() -> HealthResponse:
-    return HealthResponse(status="ok", service="trustcheckout-backend")
+async def check_redis(settings: Settings) -> tuple[bool, str]:
+    try:
+        ok = await asyncio.wait_for(ping_redis(settings), timeout=2.0)
+        return (True, "ok") if ok else (False, "ping returned false")
+    except Exception as exc:  # noqa: BLE001 — health must not raise
+        return False, f"{type(exc).__name__}: {exc}"

@@ -1,30 +1,21 @@
-"""Website-audit models (Phase 5): AuditJob, AuditPage, Evidence, AuditFinding.
+"""Phase 5 audit models: AuditJob, AuditPage, AuditEvidence (Workflow 3).
 
-Conventions follow Phases 2/4: UUID primary keys, plain-string status
-fields (the enums in this module are the source of truth), timestamptz
-created_at/updated_at via TimestampMixin. ``organization_id`` is
-denormalised onto AuditJob so tenant checks never need to join
-through Website.
+An AuditJob is created for any registered, non-archived website —
+own site or competitor's (2026-12-05, Alan's decision; ownership
+verification is an optional proof only, never a precondition — see
+audit_service). The worker collects pages with Playwright and
+stores one AuditPage per collected URL plus one AuditEvidence row per
+stored file (HTML snapshot, optionally a screenshot). Dark-pattern
+detection does NOT happen here — Phase 6 reads these pages/evidence.
 
-Audit runs are IMMUTABLE once they reach a terminal status
-(completed / partially_succeeded / failed / cancelled): there is no
-update endpoint, and the worker never re-opens a terminal job.
-``WebsitePage`` (Phase 2, website-scoped) is left as-is; ``AuditPage``
-is the audit-scoped record of one collected page.
-
-Findings are OBJECTIVE observations only — no scores, no severity
-numbers, no dark-pattern / trust-score judgements (those are later
-phases). Check codes in Phase 5: ``missing_title``,
-``missing_meta_description``, ``http_error`` (status >= 400),
-``broken_link`` (an internal link that failed during the crawl).
-Each finding links ``page_id`` and, where the page has a screenshot,
-``evidence_id``.
-
-Evidence files are never stored in the database — Evidence stores
-only ``stored_path``, a relative path inside the storage adapter root
-(``audits/<audit_id>/<page_id>/screenshot.png`` or
-``.../snapshot.html``).
+Job lifecycle (master prompt Workflow 3): queued → running →
+completed / partially_completed / failed; a queued or running job may
+be cancelled. ``partially_completed`` means at least one page was
+collected but at least one page failed (or the crawl hit the page
+limit mid-queue); ``failed`` means no page could be collected at all.
 """
+
+from __future__ import annotations
 
 import enum
 import uuid
@@ -32,195 +23,174 @@ from datetime import datetime
 
 from sqlalchemy import (
     JSON,
-    Boolean,
     DateTime,
+    Enum,
     ForeignKey,
+    Index,
     Integer,
     String,
-    Text,
-    Uuid,
-    func,
 )
+from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.core.database import Base, TimestampMixin
+from app.models.base import Base, OrganizationScopedMixin
 
 
-class AuditJobStatus(str, enum.Enum):
+class AuditJobStatus(enum.StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
     COMPLETED = "completed"
-    PARTIALLY_SUCCEEDED = "partially_succeeded"
+    PARTIALLY_COMPLETED = "partially_completed"
     FAILED = "failed"
     CANCELLED = "cancelled"
 
 
-class AuditPageStatus(str, enum.Enum):
-    PENDING = "pending"
+class AuditPageStatus(enum.StrEnum):
     COLLECTED = "collected"
     FAILED = "failed"
 
 
-class EvidenceKind(str, enum.Enum):
-    SCREENSHOT = "screenshot"
+class EvidenceKind(enum.StrEnum):
     HTML_SNAPSHOT = "html_snapshot"
-    TEXT_EXCERPT = "text_excerpt"
+    SCREENSHOT = "screenshot"
 
 
-# Terminal statuses: the job (and its pages/findings) must not change.
-TERMINAL_AUDIT_STATUSES: frozenset[str] = frozenset(
-    {
-        AuditJobStatus.COMPLETED.value,
-        AuditJobStatus.PARTIALLY_SUCCEEDED.value,
-        AuditJobStatus.FAILED.value,
-        AuditJobStatus.CANCELLED.value,
-    }
-)
-
-
-class AuditJob(Base, TimestampMixin):
-    """One website-audit run.
-
-    ``config`` is the frozen snapshot of the start request
-    (start_url, max_pages, max_depth, allowed page types,
-    per-page timeout), so a later change to defaults cannot change
-    what an already-started run does. ``robots_respected`` records
-    whether robots.txt was fetched and its Disallow rules honoured
-    for this run.
-    """
-
+class AuditJob(Base, OrganizationScopedMixin):
     __tablename__ = "audit_jobs"
+    __table_args__ = (
+        Index("ix_audit_job_organization_id", "organization_id"),
+        Index("ix_audit_job_website_id", "website_id"),
+        Index("ix_audit_job_status", "status"),
+    )
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
     organization_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("organizations.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID(as_uuid=True),
+        ForeignKey("organizations.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
     website_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("websites.id", ondelete="CASCADE"), nullable=False, index=True
+        UUID(as_uuid=True),
+        ForeignKey("websites.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
-    created_by: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    # Who started the audit. Kept nullable (SET NULL) so deleting a
+    # user does not erase the audit history of their organization.
+    created_by_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
     )
-    status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default=AuditJobStatus.QUEUED.value
-    )
-    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # The URL the crawl starts from. Defaults to the website URL; the
+    # caller may give a same-domain sub-path instead.
+    start_url: Mapped[str] = mapped_column(String(2000), nullable=False)
+    # Frozen crawl configuration for this job: max_pages, max_depth,
+    # capture_screenshots. Stored so the run is reproducible from the
+    # row alone (master prompt §3.2).
     config: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    status: Mapped[AuditJobStatus] = mapped_column(
+        Enum(
+            AuditJobStatus,
+            native_enum=False,
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        nullable=False,
+        default=AuditJobStatus.QUEUED,
+    )
+    # 0–100. Updated after each page so the frontend can show progress.
+    progress: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    failure_reason: Mapped[str | None] = mapped_column(String(500), nullable=True)
     pages_collected: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     pages_failed: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    robots_respected: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # "rq" when the job went through the RQ worker, "inline" when it
+    # ran synchronously in the API process (no Redis). See DECISIONS.md.
+    execution_mode: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
-    pages: Mapped[list["AuditPage"]] = relationship(
+    pages: Mapped[list[AuditPage]] = relationship(
         "AuditPage", back_populates="audit_job", cascade="all, delete-orphan"
     )
-    findings: Mapped[list["AuditFinding"]] = relationship(
-        "AuditFinding", back_populates="audit_job", cascade="all, delete-orphan"
-    )
-    evidence: Mapped[list["Evidence"]] = relationship(
-        "Evidence", back_populates="audit_job", cascade="all, delete-orphan"
+    evidences: Mapped[list[AuditEvidence]] = relationship(
+        "AuditEvidence", back_populates="audit_job", cascade="all, delete-orphan"
     )
 
 
 class AuditPage(Base):
-    """One page collected (or attempted) during an audit run."""
+    """One URL the worker attempted to collect, in crawl order."""
 
     __tablename__ = "audit_pages"
+    __table_args__ = (
+        Index("ix_audit_page_audit_job_id", "audit_job_id"),
+        Index("ix_audit_page_url", "audit_job_id", "url"),
+    )
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    audit_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("audit_jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    audit_job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audit_jobs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
-    website_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("websites.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    url: Mapped[str] = mapped_column(Text, nullable=False)
-    title: Mapped[str | None] = mapped_column(String(512), nullable=True)
+    url: Mapped[str] = mapped_column(String(2000), nullable=False)
+    title: Mapped[str | None] = mapped_column(String(500), nullable=True)
     status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    status: Mapped[str] = mapped_column(
-        String(32), nullable=False, default=AuditPageStatus.PENDING.value
+    load_time_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    depth: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # Position in the crawl (0 = start URL). Evidence files use this
+    # number in their file names.
+    order_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[AuditPageStatus] = mapped_column(
+        Enum(
+            AuditPageStatus,
+            native_enum=False,
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        nullable=False,
+        default=AuditPageStatus.COLLECTED,
     )
-    error: Mapped[str | None] = mapped_column(Text, nullable=True)
-    load_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    has_meta_description: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    forms_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    buttons_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    collected_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
+    error: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    collected_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    audit_job: Mapped[AuditJob] = relationship("AuditJob", back_populates="pages")
+    evidences: Mapped[list[AuditEvidence]] = relationship(
+        "AuditEvidence", back_populates="audit_page", cascade="all, delete-orphan"
     )
 
-    audit_job: Mapped["AuditJob"] = relationship("AuditJob", back_populates="pages")
-    findings: Mapped[list["AuditFinding"]] = relationship(
-        "AuditFinding", back_populates="page", cascade="all, delete-orphan"
-    )
-    evidence: Mapped[list["Evidence"]] = relationship(
-        "Evidence", back_populates="page", cascade="all, delete-orphan"
-    )
 
+class AuditEvidence(Base):
+    """One stored file for one audit (and optionally one page).
 
-class Evidence(Base):
-    """One stored piece of evidence for an audit (file on disk,
-    metadata row here). ``page_id`` is null for job-level evidence;
-    ``finding_id`` is null when the evidence is not tied to a single
-    finding (e.g. a page screenshot that several findings share).
-
-    ``finding_id`` is deliberately a plain UUID column, NOT a
-    foreign key: AuditFinding.evidence_id already references
-    Evidence, so a second FK would create a mutual FK cycle between
-    the two tables. The link is maintained by the worker, which
-    writes both sides in one commit.
+    ``stored_filename`` is a path relative to STORAGE_PATH, e.g.
+    ``audits/<job_id>/page-000.html``. The user-supplied URL is never
+    used as a file name.
     """
 
-    __tablename__ = "audit_evidence"
+    __tablename__ = "audit_evidences"
+    __table_args__ = (Index("ix_audit_evidence_audit_job_id", "audit_job_id"),)
 
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    audit_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("audit_jobs.id", ondelete="CASCADE"), nullable=False, index=True
+    audit_job_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audit_jobs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
     )
-    page_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("audit_pages.id", ondelete="CASCADE"), nullable=True, index=True
+    audit_page_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("audit_pages.id", ondelete="CASCADE"),
+        nullable=True,
     )
-    finding_id: Mapped[uuid.UUID | None] = mapped_column(Uuid, nullable=True)
-    kind: Mapped[str] = mapped_column(String(32), nullable=False)
-    stored_path: Mapped[str] = mapped_column(Text, nullable=False)
-    selector: Mapped[str | None] = mapped_column(String(512), nullable=True)
-    excerpt_text: Mapped[str | None] = mapped_column(Text, nullable=True)
-    captured_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+    kind: Mapped[EvidenceKind] = mapped_column(
+        Enum(
+            EvidenceKind,
+            native_enum=False,
+            values_callable=lambda e: [m.value for m in e],
+        ),
+        nullable=False,
     )
+    stored_filename: Mapped[str] = mapped_column(String(500), nullable=False)
+    content_type: Mapped[str] = mapped_column(String(100), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
 
-    audit_job: Mapped["AuditJob"] = relationship("AuditJob", back_populates="evidence")
-    page: Mapped["AuditPage | None"] = relationship("AuditPage", back_populates="evidence")
-
-
-class AuditFinding(Base):
-    """One objective check result on one page. ``check_code`` is one
-    of the Phase 5 objective codes (see module docstring); ``message``
-    is a plain-language observation, never a score or a judgement.
-    ``evidence_id`` points at the page screenshot when one exists.
-    """
-
-    __tablename__ = "audit_findings"
-
-    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
-    audit_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("audit_jobs.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    page_id: Mapped[uuid.UUID] = mapped_column(
-        Uuid, ForeignKey("audit_pages.id", ondelete="CASCADE"), nullable=False, index=True
-    )
-    check_code: Mapped[str] = mapped_column(String(64), nullable=False)
-    message: Mapped[str] = mapped_column(Text, nullable=False)
-    evidence_id: Mapped[uuid.UUID | None] = mapped_column(
-        Uuid, ForeignKey("audit_evidence.id", ondelete="SET NULL"),
-        nullable=True, index=True,
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
-    )
-
-    audit_job: Mapped["AuditJob"] = relationship("AuditJob", back_populates="findings")
-    page: Mapped["AuditPage"] = relationship("AuditPage", back_populates="findings")
-    evidence: Mapped["Evidence | None"] = relationship("Evidence")
+    audit_job: Mapped[AuditJob] = relationship("AuditJob", back_populates="evidences")
+    audit_page: Mapped[AuditPage | None] = relationship("AuditPage", back_populates="evidences")

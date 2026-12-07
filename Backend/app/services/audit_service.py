@@ -1,250 +1,298 @@
-"""Audit service (Phase 5): start/list/get/cancel audits, read
-pages, findings and evidence.
+"""Audit service — job creation, listing, cancel, report (Phase 5,
+Workflow 3).
 
-Rules:
-- Tenant isolation first: a non-member gets 404 for a website/job
-  in another org; a member without the write permission gets 403.
-- Write permission is ``audits:manage`` (Owner/Admin/Analyst);
-  Viewer is read-only (``audits:read``).
-- An audit may start ONLY on a ``verified`` website, else 409.
-  The start URL must be same-origin as the website's domain —
-  audits never scan arbitrary URLs, only the verified website.
-- Caps: max_pages default 20, max 100; max_depth default 2, max 3;
-  per-page timeout default 30 s. Exceeding a cap is a 400.
-- Audit runs are immutable once terminal (completed /
-  partially_succeeded / failed / cancelled): there is no update
-  endpoint, and cancel only works from queued/running (else 409).
-- Starting only enqueues: the worker (app/workers/audit_worker)
-  does the crawling. Enqueue failure (Redis unreachable) is NOT
-  an error — the router runs the same worker function in-process
-  via FastAPI BackgroundTasks (see docs/decisions/phase5-*).
+Business rules (the API layer only checks permissions; everything
+here is enforced in the service):
+- an audit may be created for **any registered, non-archived**
+  website — the website's own site or a competitor's, no
+  distinction. Ownership verification is NOT a prerequisite:
+  it is an optional ownership proof (a badge) only. Changed
+  2026-12-05 by Alan's explicit decision, superseding the old
+  verified-only rule (master prompt §9 / Workflow 2 acceptance
+  criteria). An archived website is a 409 — archived sites are
+  never scanned;
+- the optional ``start_url`` must be on the website's own domain;
+- a job is created in status ``queued`` and is then dispatched by
+  ``audit_dispatch`` (RQ when Redis is up, inline otherwise);
+- a job may only be cancelled while it is ``queued`` or ``running``;
+- every query is organization-scoped: a job is only ever read when
+  its ``organization_id`` matches the caller's organization.
 """
 
-import logging
+from __future__ import annotations
+
 import uuid
 from datetime import UTC, datetime
 
-from sqlalchemy.orm import Session
+from fastapi import HTTPException
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import conflict, not_found, validation_error
-from app.core.storage import get_storage_adapter
-from app.models.audit import AuditJob
-from app.models.user import User
-from app.models.website import WebsiteStatus
-from app.repositories.audit import (
-    AuditFindingRepository,
-    AuditJobRepository,
-    AuditPageRepository,
-    EvidenceRepository,
+from app.models.audit import (
+    AuditEvidence,
+    AuditJob,
+    AuditJobStatus,
+    AuditPage,
 )
-from app.repositories.organization import log_activity
-from app.security.permissions import Role, require_permission
-from app.security.ssrf import SSRFError, extract_domain, normalize_url, validate_website_url
-from app.services.organization_service import get_membership_or_404
-from app.services.website_service import _get_website_for_user
+from app.models.website import Website, WebsiteStatus
+from app.schemas.audits import (
+    AuditEvidenceResponse,
+    AuditJobResponse,
+    AuditPageResponse,
+    AuditReportResponse,
+)
+from app.services import activity_log_service, billing_service
+from app.services.website_service import normalize_url
 
-logger = logging.getLogger(__name__)
-
-DEFAULT_MAX_PAGES = 20
-MAX_MAX_PAGES = 100
-DEFAULT_MAX_DEPTH = 2
-MAX_MAX_DEPTH = 3
-DEFAULT_PER_PAGE_TIMEOUT_SECONDS = 30
-MAX_PER_PAGE_TIMEOUT_SECONDS = 120
+CANCELLABLE_STATUSES = {AuditJobStatus.QUEUED, AuditJobStatus.RUNNING}
 
 
-def _utcnow() -> datetime:
-    return datetime.now(UTC)
-
-
-def _get_job_for_user(
-    db: Session, job_id: uuid.UUID, user: User
-) -> tuple[AuditJob, object]:
-    """Load a job + the caller's membership of its org (404 for
-    non-members, exactly like the Phase 2 website lookups)."""
-    job = AuditJobRepository(db).get_by_id(job_id)
-    if job is None:
-        raise not_found("Audit not found")
-    member = get_membership_or_404(db, job.organization_id, user.id)
-    return job, member
-
-
-def _job_counts(db: Session, job: AuditJob) -> dict[str, int]:
+def audit_job_response(job: AuditJob) -> dict:
     return {
-        "pages_total": AuditPageRepository(db).count_for_audit(job.id),
-        "findings_count": AuditFindingRepository(db).count_for_audit(job.id),
-        "evidence_count": EvidenceRepository(db).count_for_audit(job.id),
+        "id": str(job.id),
+        "organization_id": str(job.organization_id),
+        "website_id": str(job.website_id),
+        "created_by_id": str(job.created_by_id) if job.created_by_id else None,
+        "start_url": job.start_url,
+        "config": job.config or {},
+        "status": job.status.value,
+        "progress": job.progress,
+        "started_at": job.started_at.isoformat() if job.started_at else None,
+        "finished_at": job.finished_at.isoformat() if job.finished_at else None,
+        "failure_reason": job.failure_reason,
+        "pages_collected": job.pages_collected,
+        "pages_failed": job.pages_failed,
+        "execution_mode": job.execution_mode,
     }
 
 
-def start_audit(
-    db: Session, *, website_id: uuid.UUID, user: User,
-    start_url: str | None = None, max_pages: int = DEFAULT_MAX_PAGES,
-    max_depth: int = DEFAULT_MAX_DEPTH,
-    allowed_page_types: list[str] | None = None,
-    per_page_timeout_seconds: int = DEFAULT_PER_PAGE_TIMEOUT_SECONDS,
-) -> tuple[AuditJob, bool]:
-    """Validate the request, create the queued AuditJob and enqueue
-    it. Returns (job, needs_sync_fallback): when True the router
-    must run the worker in-process via BackgroundTasks."""
-    website, member = _get_website_for_user(db, website_id, user)
-    require_permission(Role(member.role), "audits:manage")
-    if website.status != WebsiteStatus.VERIFIED.value:
-        raise conflict(
-            "Website must be verified before an audit can start "
-            f"(current status: '{website.status}')"
+def audit_page_response(page: AuditPage) -> dict:
+    return {
+        "id": str(page.id),
+        "url": page.url,
+        "title": page.title,
+        "status_code": page.status_code,
+        "load_time_ms": page.load_time_ms,
+        "depth": page.depth,
+        "order_index": page.order_index,
+        "status": page.status.value,
+        "error": page.error,
+        "collected_at": page.collected_at.isoformat() if page.collected_at else None,
+    }
+
+
+def audit_evidence_response(evidence: AuditEvidence) -> dict:
+    return {
+        "id": str(evidence.id),
+        "audit_page_id": str(evidence.audit_page_id) if evidence.audit_page_id else None,
+        "kind": evidence.kind.value,
+        "stored_filename": evidence.stored_filename,
+        "content_type": evidence.content_type,
+        "size_bytes": evidence.size_bytes,
+    }
+
+
+async def create_audit(
+    db: AsyncSession,
+    organization_id: uuid.UUID,
+    website: Website,
+    created_by_id: uuid.UUID,
+    start_url: str | None,
+    max_pages: int,
+    max_depth: int,
+    capture_screenshots: bool,
+) -> AuditJob:
+    # 2026-12-05 (Alan's decision): verification is optional, never
+    # a blocker — any registered website may be audited, own site or
+    # competitor's. Only an archived website is refused.
+    if website.status == WebsiteStatus.ARCHIVED:
+        raise HTTPException(
+            status_code=409,
+            detail="Website is archived and cannot be audited",
         )
-    if not isinstance(max_pages, int) or isinstance(max_pages, bool) \
-            or max_pages < 1 or max_pages > MAX_MAX_PAGES:
-        raise validation_error(
-            f"max_pages must be between 1 and {MAX_MAX_PAGES} (got {max_pages!r})"
-        )
-    if not isinstance(max_depth, int) or isinstance(max_depth, bool) \
-            or max_depth < 0 or max_depth > MAX_MAX_DEPTH:
-        raise validation_error(
-            f"max_depth must be between 0 and {MAX_MAX_DEPTH} (got {max_depth!r})"
-        )
-    if not isinstance(per_page_timeout_seconds, int) \
-            or isinstance(per_page_timeout_seconds, bool) \
-            or per_page_timeout_seconds < 1 \
-            or per_page_timeout_seconds > MAX_PER_PAGE_TIMEOUT_SECONDS:
-        raise validation_error(
-            "per_page_timeout_seconds must be between 1 and "
-            f"{MAX_PER_PAGE_TIMEOUT_SECONDS} (got {per_page_timeout_seconds!r})"
-        )
-    page_types: list[str] = []
-    if allowed_page_types is not None:
-        if not isinstance(allowed_page_types, list) or not all(
-            isinstance(t, str) and t.strip() for t in allowed_page_types
-        ):
-            raise validation_error(
-                "allowed_page_types must be a list of non-empty strings"
+    # Request validation first: an invalid start_url must be a 422
+    # even when the org is also at its audit quota (a 403 would hide
+    # the real error). The quota check runs after validation, before
+    # the job row is created.
+    if start_url is not None:
+        try:
+            normalized, domain = normalize_url(start_url)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        if domain != website.domain:
+            raise HTTPException(
+                status_code=422,
+                detail=f"start_url must be on the website's own domain ({website.domain})",
             )
-        seen: set[str] = set()
-        for item in allowed_page_types:
-            lowered = item.strip().lower()
-            if lowered not in seen:
-                seen.add(lowered)
-                page_types.append(lowered)
-    raw_start = (start_url or website.url).strip()
-    try:
-        start = normalize_url(validate_website_url(raw_start))
-    except SSRFError as exc:
-        raise validation_error(f"Invalid start URL: {exc}") from exc
-    if extract_domain(start) != website.domain:
-        raise validation_error(
-            "Start URL must be on the verified website's domain "
-            f"'{website.domain}' (got '{extract_domain(start)}')"
-        )
-    config = {
-        "start_url": start,
-        "max_pages": max_pages,
-        "max_depth": max_depth,
-        "allowed_page_types": page_types,
-        "per_page_timeout_seconds": per_page_timeout_seconds,
-    }
-    job = AuditJobRepository(db).create(
-        website_id=website.id, organization_id=website.organization_id,
-        config=config, created_by=user.id,
+    else:
+        normalized = website.url
+    # Phase B: the current plan's monthly audit quota (Free: 1/month).
+    await billing_service.check_audit_limit(db, organization_id)
+    job = AuditJob(
+        organization_id=organization_id,
+        website_id=website.id,
+        created_by_id=created_by_id,
+        start_url=normalized,
+        config={
+            "max_pages": max_pages,
+            "max_depth": max_depth,
+            "capture_screenshots": capture_screenshots,
+        },
+        status=AuditJobStatus.QUEUED,
+        progress=0,
     )
-    log_activity(
-        db, organization_id=website.organization_id, user_id=user.id,
-        action="audit.started", entity_type="audit_job", entity_id=job.id,
+    db.add(job)
+    await db.commit()
+    await db.refresh(job)
+    # Phase 11: the audit creation is a key action in the activity log.
+    activity_log_service.record(
+        db,
+        organization_id,
+        created_by_id,
+        activity_log_service.ACTION_AUDIT_CREATED,
+        "audit_job",
+        job.id,
+        {"website_id": str(website.id), "start_url": normalized},
     )
-    db.commit()
-    db.refresh(job)
-    from app.workers.audit_worker import enqueue_audit_job
-
-    enqueued = enqueue_audit_job(str(job.id))
-    if not enqueued:
-        logger.warning(
-            "Audit job %s could not be enqueued on RQ; "
-            "caller will run it synchronously instead", job.id,
-        )
-    return job, not enqueued
-
-
-def list_audits_for_website(
-    db: Session, *, website_id: uuid.UUID, user: User, skip: int = 0, limit: int = 20,
-) -> tuple[list[AuditJob], int]:
-    website, member = _get_website_for_user(db, website_id, user)
-    require_permission(Role(member.role), "audits:read")
-    return AuditJobRepository(db).list_for_website(website.id, skip=skip, limit=limit)
-
-
-def get_audit(
-    db: Session, *, audit_id: uuid.UUID, user: User,
-) -> tuple[AuditJob, dict[str, int]]:
-    job, member = _get_job_for_user(db, audit_id, user)
-    require_permission(Role(member.role), "audits:read")
-    return job, _job_counts(db, job)
-
-
-def list_pages(
-    db: Session, *, audit_id: uuid.UUID, user: User, skip: int = 0, limit: int = 20,
-):
-    job, member = _get_job_for_user(db, audit_id, user)
-    require_permission(Role(member.role), "audits:read")
-    return AuditPageRepository(db).list_for_audit(job.id, skip=skip, limit=limit)
-
-
-def list_findings(
-    db: Session, *, audit_id: uuid.UUID, user: User, skip: int = 0, limit: int = 20,
-):
-    job, member = _get_job_for_user(db, audit_id, user)
-    require_permission(Role(member.role), "audits:read")
-    return AuditFindingRepository(db).list_for_audit(job.id, skip=skip, limit=limit)
-
-
-def list_evidence(
-    db: Session, *, audit_id: uuid.UUID, user: User, skip: int = 0, limit: int = 20,
-):
-    job, member = _get_job_for_user(db, audit_id, user)
-    require_permission(Role(member.role), "audits:read")
-    return EvidenceRepository(db).list_for_audit(job.id, skip=skip, limit=limit)
-
-
-def get_evidence_file(
-    db: Session, *, audit_id: uuid.UUID, evidence_id: uuid.UUID, user: User,
-) -> tuple[object, bytes, str]:
-    """Return (evidence, file bytes, media type). The file is served
-    only to members of the audit's organisation; a missing stored
-    file is a 404, not a 500."""
-    job, member = _get_job_for_user(db, audit_id, user)
-    require_permission(Role(member.role), "audits:read")
-    evidence = EvidenceRepository(db).get_by_id(evidence_id)
-    if evidence is None or evidence.audit_id != job.id:
-        raise not_found("Evidence not found")
-    media_type = {
-        "screenshot": "image/png",
-        "html_snapshot": "text/html",
-        "text_excerpt": "text/plain",
-    }.get(evidence.kind, "application/octet-stream")
-    try:
-        data = get_storage_adapter().read_bytes(evidence.stored_path)
-    except (FileNotFoundError, OSError, ValueError) as exc:
-        raise not_found("Evidence file is missing from storage") from exc
-    return evidence, data, media_type
-
-
-def cancel_audit(db: Session, *, audit_id: uuid.UUID, user: User) -> AuditJob:
-    """Cancel a queued/running audit. Terminal jobs (completed /
-    partially_succeeded / failed / already cancelled) → 409: audit
-    runs are immutable once finished."""
-    job, member = _get_job_for_user(db, audit_id, user)
-    require_permission(Role(member.role), "audits:manage")
-    if job.status not in ("queued", "running"):
-        raise conflict(
-            f"Cannot cancel an audit in status '{job.status}' "
-            "(only 'queued' or 'running' audits can be cancelled)"
-        )
-    AuditJobRepository(db).update(
-        job, status="cancelled", finished_at=_utcnow(),
-    )
-    log_activity(
-        db, organization_id=job.organization_id, user_id=user.id,
-        action="audit.cancelled", entity_type="audit_job", entity_id=job.id,
-    )
-    db.commit()
-    db.refresh(job)
+    await db.commit()
     return job
+
+
+async def get_audit(
+    db: AsyncSession,
+    organization_id: uuid.UUID,
+    audit_id: uuid.UUID,
+    website_id: uuid.UUID | None = None,
+) -> AuditJob:
+    job = await db.get(AuditJob, audit_id)
+    if (
+        job is None
+        or job.organization_id != organization_id
+        or (website_id is not None and job.website_id != website_id)
+    ):
+        raise HTTPException(status_code=404, detail="Audit job not found")
+    return job
+
+
+async def get_audit_evidence(
+    db: AsyncSession,
+    audit_id: uuid.UUID,
+    evidence_id: uuid.UUID,
+) -> AuditEvidence:
+    """One evidence row, only when it belongs to this audit job.
+
+    The caller has already scoped the job to the org/website via
+    ``get_audit``; an evidence id from another job (or another org)
+    is a 404, never a leak of the row's existence."""
+    row = await db.execute(
+        select(AuditEvidence).where(
+            AuditEvidence.id == evidence_id,
+            AuditEvidence.audit_job_id == audit_id,
+        )
+    )
+    evidence = row.scalar_one_or_none()
+    if evidence is None:
+        raise HTTPException(status_code=404, detail="Audit evidence not found")
+    return evidence
+
+
+async def list_audits(
+    db: AsyncSession,
+    organization_id: uuid.UUID,
+    website_id: uuid.UUID,
+    page: int,
+    page_size: int,
+    status: AuditJobStatus | None = None,
+) -> tuple[list[AuditJob], int]:
+    stmt = select(AuditJob).where(
+        AuditJob.organization_id == organization_id,
+        AuditJob.website_id == website_id,
+    )
+    if status is not None:
+        stmt = stmt.where(AuditJob.status == status)
+    count = await db.execute(select(func.count()).select_from(stmt.subquery()))
+    total = int(count.scalar_one())
+    rows = await db.execute(
+        stmt.order_by(AuditJob.created_at.desc()).offset((page - 1) * page_size).limit(page_size)
+    )
+    return list(rows.scalars().all()), total
+
+
+async def cancel_audit(db: AsyncSession, job: AuditJob) -> AuditJob:
+    if job.status not in CANCELLABLE_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail=f"Audit job in status {job.status.value} cannot be cancelled",
+        )
+    job.status = AuditJobStatus.CANCELLED
+    job.failure_reason = "Audit cancelled by the user"
+    # A queued job never started; a running job sees the flag at the
+    # next page boundary (see audit_runner). Either way the report
+    # shows a finish time.
+    if job.finished_at is None:
+        job.finished_at = datetime.now(UTC)
+    job.progress = 100
+    await db.commit()
+    await db.refresh(job)
+    return job
+
+
+async def get_audit_report(
+    db: AsyncSession,
+    organization_id: uuid.UUID,
+    audit_id: uuid.UUID,
+    website_id: uuid.UUID | None = None,
+) -> AuditReportResponse:
+    job = await get_audit(db, organization_id, audit_id, website_id)
+    pages_rows = await db.execute(
+        select(AuditPage)
+        .where(AuditPage.audit_job_id == job.id)
+        .order_by(AuditPage.order_index.asc())
+    )
+    pages = list(pages_rows.scalars().all())
+    evidence_rows = await db.execute(
+        select(AuditEvidence).where(AuditEvidence.audit_job_id == job.id)
+    )
+    evidences = list(evidence_rows.scalars().all())
+    duration_ms = None
+    if job.started_at is not None and job.finished_at is not None:
+        duration_ms = int((job.finished_at - job.started_at).total_seconds() * 1000)
+    from app.services import detection_service
+
+    findings_counts = await detection_service.finding_counts_by_category(
+        db, organization_id, audit_id
+    )
+    runs_row = await db.execute(
+        select(func.count())
+        .select_from(detection_service.DetectionRun)
+        .where(detection_service.DetectionRun.audit_job_id == job.id)
+    )
+    return AuditReportResponse(
+        job=AuditJobResponse(**audit_job_response(job)),
+        summary={
+            "pages_collected": job.pages_collected,
+            "pages_failed": job.pages_failed,
+            "pages_attempted": job.pages_collected + job.pages_failed,
+            "evidence_files": len(evidences),
+            "evidence_bytes": sum(e.size_bytes for e in evidences),
+            "duration_ms": duration_ms,
+            # Phase 6: real counts from the findings table. Zero
+            # means no findings were recorded for this audit (either
+            # no detection run yet, or no rule matched) — never an
+            # invented number, and never a claim that the site has
+            # no dark patterns.
+            "findings": findings_counts,
+            "detection_runs": int(runs_row.scalar_one()),
+        },
+        pages=[AuditPageResponse(**audit_page_response(p)) for p in pages],
+        evidences=[AuditEvidenceResponse(**audit_evidence_response(e)) for e in evidences],
+    )
+
+
+async def count_audits_for_org(db: AsyncSession, organization_id: uuid.UUID) -> int:
+    row = await db.execute(
+        select(func.count())
+        .select_from(AuditJob)
+        .where(AuditJob.organization_id == organization_id)
+    )
+    return int(row.scalar_one())

@@ -1,185 +1,249 @@
-"""Overview tests (Phase 3).
+"""Business Overview tests (Phase 3, extended in Phase 11): real
+aggregates from Phase 2 rows, module availability, and tenant/RBAC
+rules. Every module now has a real data source (reports arrived in
+Phase 11), so no module is ``not_implemented`` any more."""
 
-Covers: organisation overview counts (websites by status, members
-by role, recent activity), website overview (verification summary,
-pages_count, recent activity), the ``not_available`` list of future
-modules, tenant isolation (non-member -> 404), authentication
-(anonymous -> 401), and read access for the Viewer role.
+from __future__ import annotations
 
-The verification fetch is faked with ``monkeypatch`` on
-``website_service.fetch_url_content`` — no real network access
-happens in these tests. Nothing here asserts a metric that has no
-real source: audits, dark patterns, journeys and datasets must NOT
-appear as data in any overview response.
-"""
-
-from fastapi.testclient import TestClient
-
-from app.main import app
-from app.security.permissions import Role
-from app.services import website_service
-from tests.helpers import (
-    add_member_direct,
-    make_org,
-    make_verified_user,
-    make_website,
+import app.services.website_verification as verifier
+from tests.conftest import (
+    authed_org,
+    buy_plan,
+    enable_sepay,
+    login,
+    login_as,
+    register_verified,
+    seed_member,
+    unique_email,
 )
 
 
-def _verify_website(owner_client, website, url: str):
-    """Start meta-tag verification and fake a successful check."""
-    started = owner_client.post(
-        f"/api/v1/websites/{website['id']}/verification/start",
-        json={"method": "meta_tag"},
-    ).json()
-    return started["token"]
-
-
-def _setup_org_with_websites(client, monkeypatch):
-    """Org with one verified and one pending website. Returns
-    (owner_client, org, verified_website, pending_website)."""
-    owner_client, _ = make_verified_user("ov-owner@example.com")
-    org = make_org(owner_client, "Overview Corp")
-    verified_site = make_website(
-        owner_client, org["id"], url="https://verified.example.com", name="Verified Shop"
+def _create(client, org_id, url, name="Shop"):
+    response = client.post(
+        f"/api/v1/organizations/{org_id}/websites",
+        json={"name": name, "url": url},
     )
-    token = _verify_website(owner_client, verified_site, "https://verified.example.com")
+    assert response.status_code == 201, response.text
+    return response.json()
 
-    def fake_fetch(url: str) -> str:
-        return (
-            "<html><head>"
-            f'<meta name="trustcheckout-verification" content="{token}">'
-            "</head></html>"
-        )
 
-    monkeypatch.setattr(website_service, "fetch_url_content", fake_fetch)
-    checked = owner_client.post(
-        f"/api/v1/websites/{verified_site['id']}/verification/check"
+def _overview(client, org_id):
+    return client.get(f"/api/v1/organizations/{org_id}/overview")
+
+
+def _add_member(client, org_id, email, role):
+    response = client.post(
+        f"/api/v1/organizations/{org_id}/members",
+        json={"email": email, "role": role},
     )
-    assert checked.status_code == 200, checked.text
-    assert checked.json()["status"] == "verified"
-    pending_site = make_website(
-        owner_client, org["id"], url="https://pending.example.com", name="Pending Shop"
-    )
-    return owner_client, org, verified_site, pending_site
+    assert response.status_code == 201, response.text
 
 
-def test_organization_overview_counts(client, monkeypatch):
-    owner_client, org, _verified_site, _pending_site = _setup_org_with_websites(
-        client, monkeypatch
-    )
-    # Add a Viewer member so the member counts are non-trivial.
-    _, viewer = make_verified_user("ov-viewer@example.com")
-    add_member_direct(org["id"], viewer["id"], Role.VIEWER)
+def test_overview_requires_auth(client):
+    response = client.get("/api/v1/organizations/00000000-0000-0000-0000-000000000000/overview")
+    assert response.status_code == 401
 
-    response = owner_client.get(f"/api/v1/organizations/{org['id']}/overview")
+
+def test_overview_empty_org_has_zero_counts_and_labelled_modules(client):
+    _, org, _ = authed_org(client)
+    response = _overview(client, org["id"])
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["organization_id"] == org["id"]
-    assert body["organization_name"] == "Overview Corp"
-    assert body["websites"]["total"] == 2
+    assert body["organization"]["id"] == org["id"]
+    assert body["organization"]["name"] == "Acme Corp"
+    assert body["generated_at"]
+
+    websites = body["websites"]
+    assert websites["total"] == 0
+    assert websites["by_status"] == {
+        "pending_verification": 0,
+        "verified": 0,
+        "verification_failed": 0,
+        "suspended": 0,
+        "archived": 0,
+    }
+    assert websites["verified"] == 0
+    assert websites["verified_percentage"] is None  # no denominator, not 0%
+    assert body["members"] == {
+        "total": 1,
+        "by_role": {"owner": 1, "admin": 0, "analyst": 0, "viewer": 0},
+    }
+    assert body["recent_websites"] == []
+    assert body["verification"] == {
+        "total_attempts": 0,
+        "successful_verifications": 0,
+        "websites_with_attempts": 0,
+        "recent_attempts": [],
+    }
+    # No module invents a number: every future module is labelled,
+    # with a null count and the phase that will build it. Datasets
+    # (Phase 4), audits (Phase 5), dark patterns (Phase 6) and
+    # customer journey (Phase 7) are real modules now, so they
+    # report a real count (0).
+    assert body["modules"] == {
+        "audits": {
+            "status": "available",
+            "phase": 5,
+            "label": "Website Audit (Playwright crawl) is available.",
+            "count": 0,
+        },
+        "dark_patterns": {
+            "status": "available",
+            "phase": 6,
+            "label": "Dark Pattern Detection (rule-based findings) is available.",
+            "count": 0,
+        },
+        "datasets": {
+            "status": "available",
+            "phase": 4,
+            "label": "Data Management (CSV import) is available.",
+            "count": 0,
+        },
+        "customer_journey": {
+            "status": "available",
+            "phase": 7,
+            "label": "Customer Journey Analytics is available.",
+            "count": 0,
+        },
+        "process_mining": {
+            "status": "available",
+            "phase": 8,
+            "label": "Process Mining is available.",
+            "count": 0,
+        },
+        "risk_assessments": {
+            "status": "available",
+            "phase": 9,
+            "label": "Risk Assessment (TRS) is available.",
+            "count": 0,
+        },
+        "recommendations": {
+            "status": "available",
+            "phase": 10,
+            "label": "Recommendation Engine (BPS) is available.",
+            "count": 0,
+        },
+        "reports": {
+            "status": "available",
+            "phase": 11,
+            "label": "Reports and Settings are available.",
+            "count": 0,
+        },
+    }
+
+
+def test_overview_website_status_counts_and_recent_websites(client, monkeypatch):
+    _, org, _ = authed_org(client)
+    org_id = org["id"]
+    # Phase B: the Free plan allows 1 website; this test needs 3.
+    enable_sepay(monkeypatch)
+    buy_plan(client, org_id, "growth")
+    site_a = _create(client, org_id, "https://a.example.com")["website"]
+    site_b = _create(client, org_id, "https://b.example.com")["website"]
+    _create(client, org_id, "https://c.example.com")
+
+    assert (
+        client.post(f"/api/v1/organizations/{org_id}/websites/{site_a['id']}/suspend").status_code
+        == 200
+    )
+    assert (
+        client.post(f"/api/v1/organizations/{org_id}/websites/{site_b['id']}/archive").status_code
+        == 200
+    )
+
+    body = _overview(client, org_id).json()
+    websites = body["websites"]
+    assert websites["total"] == 3
+    assert websites["by_status"] == {
+        "pending_verification": 1,
+        "verified": 0,
+        "verification_failed": 0,
+        "suspended": 1,
+        "archived": 1,
+    }
+    assert websites["verified_percentage"] == 0.0
+    assert {w["domain"] for w in body["recent_websites"]} == {
+        "a.example.com",
+        "b.example.com",
+        "c.example.com",
+    }
+
+
+def test_overview_verification_attempts_and_percentage(client, monkeypatch):
+    _, org, _ = authed_org(client)
+    org_id = org["id"]
+    # Phase B: the Free plan allows 1 website; this test needs 2.
+    enable_sepay(monkeypatch)
+    buy_plan(client, org_id, "growth")
+    good = _create(client, org_id, "https://good.example.com")
+    bad = _create(client, org_id, "https://bad.example.com")
+    good_token = good["verification"]["token"]
+
+    async def fake_fetch(url: str) -> str:
+        if "good.example.com" in url:
+            return (
+                f'<html><head><meta name="trustcheckout-verification" '
+                f'content="{good_token}"></head></html>'
+            )
+        return "<html><head><title>No tag here</title></head></html>"
+
+    monkeypatch.setattr(verifier, "fetch_url_text", fake_fetch)
+    assert (
+        client.post(
+            f"/api/v1/organizations/{org_id}/websites/{good['website']['id']}/verify"
+        ).json()["verified"]
+        is True
+    )
+    assert (
+        client.post(
+            f"/api/v1/organizations/{org_id}/websites/{bad['website']['id']}/verify"
+        ).json()["verified"]
+        is False
+    )
+
+    body = _overview(client, org_id).json()
     assert body["websites"]["verified"] == 1
-    assert body["websites"]["pending_verification"] == 1
-    assert body["websites"]["verification_failed"] == 0
-    assert body["websites"]["archived"] == 0
-    assert body["members_total"] == 2
-    assert body["members_by_role"]["owner"] == 1
-    assert body["members_by_role"]["viewer"] == 1
-    assert body["members_by_role"]["admin"] == 0
-    # Recent activity is real ActivityLog rows, newest first.
-    actions = [item["action"] for item in body["recent_activity"]]
-    assert "website.created" in actions
-    assert "organization.created" in actions
-    assert all(item["actor_email"] for item in body["recent_activity"])
-    # Future modules are listed as not available, never as data.
-    # Phase 5: audits exist now, so they are no longer "not available".
-    assert "audits" not in body["not_available"]
-    assert "dark_patterns" in body["not_available"]
-    assert "audits" not in body
-    assert "dark_patterns" not in body
-    assert "trust_score" not in body
+    assert body["websites"]["verification_failed"] == 1
+    assert body["websites"]["verified_percentage"] == 50.0
+    verification = body["verification"]
+    assert verification["total_attempts"] == 2
+    assert verification["successful_verifications"] == 1
+    assert verification["websites_with_attempts"] == 2
+    assert len(verification["recent_attempts"]) == 2
+    by_domain = {a["domain"]: a for a in verification["recent_attempts"]}
+    assert by_domain["good.example.com"]["verified"] is True
+    assert by_domain["good.example.com"]["attempts"] == 1
+    assert by_domain["bad.example.com"]["verified"] is False
+    assert by_domain["bad.example.com"]["last_error"]
 
 
-def test_website_overview_verified_site(client, monkeypatch):
-    owner_client, _org, verified_site, _ = _setup_org_with_websites(client, monkeypatch)
-    response = owner_client.get(
-        f"/api/v1/websites/{verified_site['id']}/overview"
-    )
+def test_overview_cross_org_is_404_and_unknown_org_is_404(client):
+    _, org, _ = authed_org(client)
+    login_as(client, unique_email("other"))
+    assert _overview(client, org["id"]).status_code == 404
+    assert _overview(client, "00000000-0000-0000-0000-000000000000").status_code == 404
+
+
+def test_overview_member_counts_and_viewer_can_read(client, tmp_path):
+    _, org, owner_email = authed_org(client)
+    org_id = org["id"]
+    analyst_email = unique_email("analyst")
+    viewer_email = unique_email("viewer")
+    register_verified(client, analyst_email)
+    register_verified(client, viewer_email)
+    login(client, owner_email)
+    # Batch #14: the analyst membership is seeded directly — the API
+    # no longer assigns the deprecated role (422).
+    seed_member(tmp_path, org_id, analyst_email, "analyst")
+    _add_member(client, org_id, viewer_email, "viewer")
+
+    body = _overview(client, org_id).json()
+    assert body["members"] == {
+        "total": 3,
+        "by_role": {"owner": 1, "admin": 0, "analyst": 1, "viewer": 1},
+    }
+
+    login(client, viewer_email)
+    response = _overview(client, org_id)
     assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["website"]["id"] == verified_site["id"]
-    assert body["website"]["status"] == "verified"
-    assert body["website"]["domain"] == "verified.example.com"
-    assert body["verification"] is not None
-    assert body["verification"]["status"] == "verified"
-    assert body["verification"]["method"] == "meta_tag"
-    assert body["verification"]["attempts"] == 1
-    assert body["verification"]["verified_at"]
-    assert "token" not in body["verification"]
-    # No pages collected yet: the Phase 5 audit worker has not run.
-    assert body["pages_count"] == 0
-    actions = [item["action"] for item in body["recent_activity"]]
-    assert "website.verified" in actions
-    assert "website.created" in actions
-    # Phase 5: audits exist now (see test_audits.py).
-    assert "audits" not in body["not_available"]
-
-
-def test_website_overview_without_verification(client):
-    owner_client, _ = make_verified_user("ov-nostart@example.com")
-    org = make_org(owner_client, "NoStart Corp")
-    website = make_website(owner_client, org["id"], url="https://nostart.example.com")
-    response = owner_client.get(f"/api/v1/websites/{website['id']}/overview")
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["verification"] is None
-    assert body["pages_count"] == 0
-    assert body["recent_activity"]  # website.created is logged
-
-
-def test_overview_tenant_isolation(client, monkeypatch):
-    owner_client, org, verified_site, _ = _setup_org_with_websites(client, monkeypatch)
-    outsider_client, _ = make_verified_user("ov-outsider@example.com")
-    org_response = outsider_client.get(f"/api/v1/organizations/{org['id']}/overview")
-    assert org_response.status_code == 404
-    site_response = outsider_client.get(
-        f"/api/v1/websites/{verified_site['id']}/overview"
-    )
-    assert site_response.status_code == 404
-    # A missing website is indistinguishable from a foreign one.
-    missing = owner_client.get(
-        "/api/v1/websites/00000000-0000-0000-0000-000000000000/overview"
-    )
-    assert missing.status_code == 404
-
-
-def test_overview_requires_authentication(client, monkeypatch):
-    _owner_client, org, verified_site, _ = _setup_org_with_websites(client, monkeypatch)
-    anonymous = TestClient(app)
-    assert (
-        anonymous.get(f"/api/v1/organizations/{org['id']}/overview").status_code == 401
-    )
-    assert (
-        anonymous.get(f"/api/v1/websites/{verified_site['id']}/overview").status_code
-        == 401
-    )
-
-
-def test_overview_viewer_can_read(client, monkeypatch):
-    _owner_client, org, verified_site, _ = _setup_org_with_websites(client, monkeypatch)
-    _, viewer = make_verified_user("ov-viewer2@example.com")
-    add_member_direct(org["id"], viewer["id"], Role.VIEWER)
-    # Log in as the Viewer member (fresh client, same account).
-    from tests.helpers import login
-
-    viewer_client = TestClient(app)
-    logged_in = login(viewer_client, "ov-viewer2@example.com")
-    assert logged_in.status_code == 200, logged_in.text
-    assert (
-        viewer_client.get(f"/api/v1/organizations/{org['id']}/overview").status_code
-        == 200
-    )
-    assert (
-        viewer_client.get(f"/api/v1/websites/{verified_site['id']}/overview").status_code
-        == 200
-    )
+    assert response.json()["members"]["total"] == 3

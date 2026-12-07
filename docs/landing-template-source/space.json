@@ -1,0 +1,8 @@
+{
+  "runtime": "static",
+  "platformVersion": 15,
+  "entry": "index.html",
+  "name": "TrustCheckout Landing",
+  "slug": "trustcheckout-landing",
+  "managedCronJobs": []
+}

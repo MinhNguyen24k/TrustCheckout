@@ -1,0 +1,14 @@
+Subject: [TrustCheckout] Đã tính điểm rủi ro cho {website_url}: {score_text}
+
+Chào {name},
+
+Điểm rủi ro (TRS) của website {website_url} vừa được tính: {score_text}.
+
+Thành phần: {components_text}
+
+Xem chi tiết tại:
+
+{risk_url}
+
+Trân trọng,
+Đội ngũ TrustCheckout
