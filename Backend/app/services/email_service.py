@@ -71,6 +71,7 @@ MAILJET_API_URL = "https://api.mailjet.com/v3.1/send"
 # Template names — one <name>.<lang>.txt file per language.
 TEMPLATE_VERIFY = "verify"
 TEMPLATE_VERIFICATION_CONFIRMED = "verification_confirmed"
+TEMPLATE_PASSWORD_RESET = "reset_password"
 TEMPLATE_PAYMENT_RECEIPT = "payment_receipt"
 TEMPLATE_AUDIT_COMPLETED = "audit_completed"
 TEMPLATE_RISK_COMPUTED = "risk_computed"
@@ -102,6 +103,11 @@ DEFAULT_LANGUAGE = "vi"
 def verification_url(settings: Settings, token: str) -> str:
     """The frontend link a verification email points at."""
     return f"{settings.frontend_base_url.rstrip('/')}/verify-email?token={token}"
+
+
+def password_reset_url(settings: Settings, token: str) -> str:
+    """The frontend link a password-reset email points at."""
+    return f"{settings.frontend_base_url.rstrip('/')}/reset-password?token={token}"
 
 
 def render_template(template: str, language: str, context: dict) -> tuple[str, str]:
@@ -315,6 +321,25 @@ async def send_verification_confirmed_email(
             "name": user.name,
             "email": user.email,
             "app_url": settings.frontend_base_url.rstrip("/"),
+        },
+        user_id=user.id,
+    )
+
+
+async def send_password_reset_email(
+    db: AsyncSession, settings: Settings, user: User, token: str
+) -> bool:
+    """Password-reset email (batch #26.3). The link expires after
+    1 hour and works once; see ``auth_service.reset_password``."""
+    return await send_email(
+        db,
+        settings,
+        to=user.email,
+        template=TEMPLATE_PASSWORD_RESET,
+        language=DEFAULT_LANGUAGE,
+        context={
+            "name": user.name,
+            "reset_url": password_reset_url(settings, token),
         },
         user_id=user.id,
     )

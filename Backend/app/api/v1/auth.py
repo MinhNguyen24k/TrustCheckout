@@ -1,9 +1,24 @@
 """Auth API — /api/v1/auth (Phase 2, Workflow 1).
 
 Cookies: the access JWT (15 min) and refresh token (30 days) are set as
-HttpOnly cookies (``tc_access`` / ``tc_refresh``), Secure in prod,
-SameSite=Lax. JavaScript never sees a token. A Bearer token is also
-accepted for non-browser clients.
+HttpOnly cookies (``tc_access`` / ``tc_refresh``), Secure in prod.
+JavaScript never sees a token. A Bearer token is also accepted for
+non-browser clients.
+
+SameSite (batch #26.2, 2026-12-07): the deployed frontend lives on
+``trust-checkout.vercel.app`` and the API on
+``trustcheckout-api.onrender.com`` — different sites. A ``SameSite=Lax``
+cookie is never sent with a cross-site fetch, so login returned 200
+(the cookies were set) but every later call (``/me``, ``/refresh``)
+arrived without a cookie and answered 401, bouncing the user back to
+the login page. Locally the bug was invisible: frontend :5173 and
+backend :8000 share ``localhost``, so they are same-site and Lax
+cookies were sent. In prod the cookies therefore use
+``SameSite=None`` (which requires ``Secure`` — true in prod); in dev
+they stay ``Lax`` because ``SameSite=None`` without ``Secure`` is
+rejected by browsers and dev runs over plain HTTP. Deleting the
+cookies (logout) must use the same attributes, or a ``Secure`` cookie
+cannot be overwritten by the deletion.
 """
 
 from __future__ import annotations
@@ -20,11 +35,13 @@ from app.core.security import ACCESS_COOKIE, REFRESH_COOKIE
 from app.models.identity import User
 from app.schemas.auth import (
     AuthResponse,
+    ForgotPasswordRequest,
     GoogleLoginRequest,
     LoginRequest,
     RegisterRequest,
     RegisterResponse,
     ResendVerificationRequest,
+    ResetPasswordRequest,
     UserResponse,
     VerifyEmailRequest,
 )
@@ -33,14 +50,26 @@ from app.services import auth_service, email_service
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 
-def _set_auth_cookies(response: Response, settings: Settings, access: str, refresh: str) -> None:
+def _cookie_attrs(settings: Settings) -> tuple[bool, str]:
+    """(secure, samesite) for the auth cookies.
+
+    Prod is cross-site (Vercel frontend, Render API) and HTTPS, so
+    the cookies need ``SameSite=None; Secure`` or the browser will
+    not send them with API calls (batch #26.2). Dev is same-site
+    over plain HTTP, so ``Lax`` without ``Secure``.
+    """
     secure = settings.env == "prod"
+    return secure, ("none" if secure else "lax")
+
+
+def _set_auth_cookies(response: Response, settings: Settings, access: str, refresh: str) -> None:
+    secure, samesite = _cookie_attrs(settings)
     response.set_cookie(
         ACCESS_COOKIE,
         access,
         httponly=True,
         secure=secure,
-        samesite="lax",
+        samesite=samesite,
         max_age=settings.jwt_access_token_expires_minutes * 60,
         path="/",
     )
@@ -49,15 +78,19 @@ def _set_auth_cookies(response: Response, settings: Settings, access: str, refre
         refresh,
         httponly=True,
         secure=secure,
-        samesite="lax",
+        samesite=samesite,
         max_age=settings.jwt_refresh_token_expires_days * 24 * 3600,
         path="/",
     )
 
 
-def _clear_auth_cookies(response: Response) -> None:
-    response.delete_cookie(ACCESS_COOKIE, path="/")
-    response.delete_cookie(REFRESH_COOKIE, path="/")
+def _clear_auth_cookies(response: Response, settings: Settings) -> None:
+    # Same attributes as when the cookies were set: a Secure cookie
+    # can only be overwritten (including by a deletion) from a
+    # Set-Cookie that is itself Secure.
+    secure, samesite = _cookie_attrs(settings)
+    response.delete_cookie(ACCESS_COOKIE, path="/", secure=secure, samesite=samesite)
+    response.delete_cookie(REFRESH_COOKIE, path="/", secure=secure, samesite=samesite)
 
 
 def _to_user_response(user: User) -> UserResponse:
@@ -132,6 +165,41 @@ async def resend_verification(
     }
 
 
+@router.post("/forgot-password")
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    settings: Annotated[Settings, Depends(get_settings)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Request a password-reset email (batch #26.3).
+
+    Always answers 200 with the same message, whether or not an
+    account with a password exists for the address — the endpoint
+    must not reveal whether an address is registered (or whether
+    it signs in with Google). Best effort: a mail failure must not
+    break the response (email_service never raises; it logs the
+    failure)."""
+    result = await auth_service.request_password_reset(db, settings, payload.email)
+    if result is not None and settings.email_configured():
+        user, token = result
+        await email_service.send_password_reset_email(db, settings, user, token)
+    return {"detail": "If an account exists for this email, a password-reset email has been sent."}
+
+
+@router.post("/reset-password", response_model=AuthResponse)
+async def reset_password(
+    payload: ResetPasswordRequest,
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Consume a reset token and set a new password. The token is
+    single-use and expires after 1 hour; resetting also revokes
+    every refresh session, so the session cannot be renewed.
+    Returns the user; the frontend then sends the user to the
+    login page (no auto-login, same as email verification)."""
+    user = await auth_service.reset_password(db, payload.token, payload.password)
+    return AuthResponse(user=_to_user_response(user))
+
+
 @router.post("/login", response_model=AuthResponse)
 async def login(
     payload: LoginRequest,
@@ -196,21 +264,23 @@ async def refresh(
 async def logout(
     request: Request,
     response: Response,
+    settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     await auth_service.logout(db, request.cookies.get(REFRESH_COOKIE))
-    _clear_auth_cookies(response)
+    _clear_auth_cookies(response, settings)
     return {"status": "ok"}
 
 
 @router.post("/logout-all")
 async def logout_all(
     response: Response,
+    settings: Annotated[Settings, Depends(get_settings)],
     user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     revoked = await auth_service.logout_all(db, user)
-    _clear_auth_cookies(response)
+    _clear_auth_cookies(response, settings)
     return {"status": "ok", "sessions_revoked": revoked}
 
 

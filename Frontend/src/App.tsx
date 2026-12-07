@@ -25,6 +25,12 @@ const RegisterPage = lazy(() =>
 const VerifyEmailPage = lazy(() =>
   import('./pages/auth').then((m) => ({ default: m.VerifyEmailPage })),
 )
+const ForgotPasswordPage = lazy(() =>
+  import('./pages/auth').then((m) => ({ default: m.ForgotPasswordPage })),
+)
+const ResetPasswordPage = lazy(() =>
+  import('./pages/auth').then((m) => ({ default: m.ResetPasswordPage })),
+)
 const BillingPage = lazy(() =>
   import('./pages/billing').then((m) => ({ default: m.BillingPage })),
 )
@@ -98,6 +104,8 @@ function AppRoutes() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
         <Route
           path="/app"
           element={

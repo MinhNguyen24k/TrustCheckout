@@ -315,3 +315,24 @@ class EmailVerification(Base):
     token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class PasswordReset(Base):
+    """One row per password-reset email (batch #26.3).
+
+    Same shape as EmailVerification: only the token hash is stored,
+    the token expires after 1 hour, and it is single-use. Resetting
+    the password also revokes every refresh session (see
+    ``auth_service.reset_password``), so the session cannot be
+    renewed — the stateless access JWT still works until its
+    15-minute expiry, same as logout-all.
+    """
+
+    __tablename__ = "password_resets"
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)

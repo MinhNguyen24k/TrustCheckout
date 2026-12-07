@@ -181,6 +181,11 @@ export function LoginPage() {
             required
           />
         </div>
+        <div className="flex justify-end">
+          <Link to="/forgot-password" className="text-sm font-semibold text-primary underline-offset-2 hover:underline">
+            {t.forgotPassword}
+          </Link>
+        </div>
         {error ? <Alert>{error}</Alert> : null}
         <Button className="w-full bg-navy text-white hover:bg-navy-2" disabled={busy}>
           {t.login}
@@ -349,6 +354,155 @@ export function VerifyEmailPage() {
         </Alert>
       )}
       {state === 'error' && <Alert>{message}</Alert>}
+    </AuthShell>
+  )
+}
+
+export function ForgotPasswordPage() {
+  const { t } = useLang()
+  const navigate = useNavigate()
+  const [email, setEmail] = useState('')
+  const [sent, setSent] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      // The endpoint always answers 200, even for unknown
+      // addresses, so the user sees the same "sent" screen either
+      // way — it never reveals whether an address is registered.
+      await authApi.forgotPassword(email)
+      setSent(true)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (sent) {
+    return (
+      <AuthShell title={t.forgotPasswordTitle} panel="signin">
+        <Alert tone="success">{t.forgotPasswordSent}</Alert>
+        <Button className="mt-4 w-full" onClick={() => navigate('/login')}>
+          {t.backToLogin}
+        </Button>
+      </AuthShell>
+    )
+  }
+
+  return (
+    <AuthShell title={t.forgotPasswordTitle} subtitle={t.forgotPasswordHint} panel="signin">
+      <form onSubmit={(e) => void submit(e)} className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="email">{t.email}</Label>
+          <Input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        </div>
+        {error ? <Alert>{error}</Alert> : null}
+        <Button className="w-full bg-navy text-white hover:bg-navy-2" disabled={busy}>
+          {t.forgotPasswordTitle}
+        </Button>
+      </form>
+      <p className="mt-5 text-center text-sm text-muted-foreground">
+        <Link to="/login" className="font-bold text-foreground underline">
+          {t.backToLogin}
+        </Link>
+      </p>
+    </AuthShell>
+  )
+}
+
+export function ResetPasswordPage() {
+  const { t, lang } = useLang()
+  const c = landingCopy[lang]
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const [password, setPassword] = useState('')
+  const [confirm, setConfirm] = useState('')
+  const [done, setDone] = useState(false)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const token = params.get('token') ?? ''
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setError('')
+    if (password !== confirm) {
+      setError(t.passwordsMismatch)
+      return
+    }
+    setBusy(true)
+    try {
+      await authApi.resetPassword(token, password)
+      setDone(true)
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : String(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (!token) {
+    return (
+      <AuthShell title={t.resetPasswordTitle} panel="signin">
+        <Alert>Missing token.</Alert>
+        <Button className="mt-4 w-full" onClick={() => navigate('/forgot-password')}>
+          {t.forgotPasswordTitle}
+        </Button>
+      </AuthShell>
+    )
+  }
+
+  if (done) {
+    return (
+      <AuthShell title={t.resetPasswordTitle} panel="signin">
+        <Alert tone="success">{t.resetPasswordSuccess}</Alert>
+        <Button className="mt-4 w-full" onClick={() => navigate('/login')}>
+          {t.signIn}
+        </Button>
+      </AuthShell>
+    )
+  }
+
+  return (
+    <AuthShell title={t.resetPasswordTitle} panel="signin">
+      <form onSubmit={(e) => void submit(e)} className="space-y-4">
+        <div className="space-y-2">
+          <Label htmlFor="password">{t.newPassword}</Label>
+          <p className="-mt-1 text-[13px] text-muted-foreground">{c.authPwHint}</p>
+          <PasswordInput
+            id="password"
+            value={password}
+            onChange={setPassword}
+            autoComplete="new-password"
+            minLength={8}
+            required
+          />
+        </div>
+        <div className="space-y-2">
+          <Label htmlFor="confirm">{t.confirmPassword}</Label>
+          <PasswordInput
+            id="confirm"
+            value={confirm}
+            onChange={setConfirm}
+            autoComplete="new-password"
+            minLength={8}
+            required
+          />
+        </div>
+        {error ? <Alert>{error}</Alert> : null}
+        <Button className="w-full bg-navy text-white hover:bg-navy-2" disabled={busy}>
+          {t.resetPassword}
+        </Button>
+      </form>
+      <p className="mt-5 text-center text-sm text-muted-foreground">
+        <Link to="/login" className="font-bold text-foreground underline">
+          {t.backToLogin}
+        </Link>
+      </p>
     </AuthShell>
   )
 }

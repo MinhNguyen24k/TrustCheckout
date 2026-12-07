@@ -1,111 +1,122 @@
-# Batch #26.1 — Email qua Mailjet API (thay thế batch #26)
+# Batch #26.3 — Quên mật khẩu + sửa cookie đăng nhập (gộp 26.2)
 
-## ⚠️ Batch này THAY THẾ batch #26 — chỉ giải nén batch này
+## Lưu ý khi giải nén
 
-Batch #26 (Brevo) chưa được push lên GitHub, nên batch này chứa
-**toàn bộ** thay đổi của batch #26 cộng thêm Mailjet. **Đừng giải
-nén batch #26 nữa** — chỉ giải nén batch #26.1 này đè lên
-`trustcheckout-git2` rồi commit + push một lần.
+Batch này **gộp cả batch #26.2** (sửa cookie SameSite, đã gửi lúc
+00:02 nhưng Alan chưa push) **và tính năng quên mật khẩu mới**.
+Chỉ giải nén batch này, **bỏ qua zip 26.2 cũ** — mọi file của 26.2
+đều nằm trong zip này rồi, không cần push hai lần.
 
-## Vấn đề
+## 1. Quên mật khẩu (tính năng mới, Alan yêu cầu 2026-12-08 00:02)
 
-1. Gmail SMTP không gửi được từ Render Free (gói Free chặn cổng
-   SMTP 25/465/587 → `[Errno 101] Network is unreachable`).
-2. Brevo (batch #26) cũng không dùng được: Brevo bắt xác minh số
-   điện thoại mới cho tạo API key, và Alan không nhận được mã nào
-   qua SMS hay cuộc gọi dù thử nhiều lần và đợi ~20 phút (khả năng
-   Brevo khóa tạm sau nhiều lần gửi, hoặc nhà mạng chặn tin nhắn).
-3. Resend không phải phương án thay thế: gói miễn phí của Resend
-   chỉ gửi được tới đúng email đăng ký tài khoản Resend khi chưa
-   có domain riêng đã xác minh — mà mình chưa có domain.
+Người dùng quên mật khẩu thì bấm **“Quên mật khẩu?”** ngay dưới ô
+mật khẩu ở trang đăng nhập.
 
-## Cách sửa
+Luồng hoạt động:
 
-Gửi email qua **API của Mailjet** (Send API v3.1,
-`POST https://api.mailjet.com/v3.1/send`) chạy trên HTTPS (cổng
-443, Render không chặn). Mailjet miễn phí 6.000 email/tháng, tối
-đa 200/ngày, không cần thẻ; đăng ký chỉ cần xác minh email, không
-cần xác minh điện thoại; địa chỉ Gmail được xác minh làm sender
-bằng link xác nhận trong hộp thư, không cần domain riêng.
+1. Trang `/forgot-password`: nhập email → bấm gửi. Hệ thống luôn
+   trả về cùng một thông báo “đã gửi email” dù email đó có tồn tại
+   hay không — để kẻ xấu không dò được địa chỉ nào đã đăng ký.
+2. Nếu email đó có tài khoản đăng nhập bằng mật khẩu, hệ thống gửi
+   một email đặt lại mật khẩu (qua Mailjet, như email xác minh).
+   Tài khoản chỉ đăng nhập bằng Google thì không gửi (vì không có
+   mật khẩu để đặt lại).
+3. Email chứa đường dẫn `/reset-password?token=...`, **hết hạn sau
+   1 giờ, chỉ dùng được một lần**. Trong email chỉ có link, không
+   có mật khẩu.
+4. Trang `/reset-password`: nhập mật khẩu mới (tối thiểu 8 ký tự)
+   và nhập lại để xác nhận → xong thì về trang đăng nhập, đăng nhập
+   bằng mật khẩu mới.
+5. Đặt lại mật khẩu xong thì **mọi phiên đăng nhập cũ đều bị thu
+   hồi** (không gia hạn được nữa) — giống như bấm “Đăng xuất mọi
+   nơi”. Lưu ý: token đăng nhập đang cầm trên tay vẫn dùng được tối
+   đa 15 phút rồi hết hạn, giống hệt nút logout-all có sẵn.
 
-Thứ tự ưu tiên trong code: Brevo (nếu có key) → Mailjet (nếu có
-cặp key) → SMTP (chỉ còn là fallback cho chạy local).
+Bảo mật: chỉ mã băm (SHA-256) của token được lưu trong database,
+token gốc không lưu ở đâu; token hết hạn hoặc đã dùng rồi thì báo
+lỗi 400.
 
-## Thay đổi trong batch này (so với code trước batch #26)
+## 2. Sửa cookie đăng nhập (từ batch #26.2)
 
-- `Backend/app/core/config.py` — thêm `BREVO_API_KEY`,
-  `BREVO_SENDER_EMAIL`, `MAILJET_API_KEY`, `MAILJET_SECRET_KEY`,
-  `MAILJET_SENDER_EMAIL` (trống = dùng `SMTP_FROM`);
-  `email_configured()` đúng khi có sender + một transport (Brevo
-  key, cặp key Mailjet, hoặc SMTP host).
-- `Backend/app/services/email_service.py` — thêm `_send_via_brevo()`
-  (chỉ gửi `textContent`) và `_send_via_mailjet()` (Basic auth
-  key:secret, chỉ gửi `TextPart`); Mailjet trả HTTP 200 kể cả khi
-  message lỗi nên code kiểm tra thêm `Status` từng message và coi
-  `Status: "error"` là gửi lỗi (ghi vào `email_log` + log).
-- `Backend/app/services/auth_service.py` + `Backend/app/api/v1/auth.py`
-  + `Backend/app/schemas/auth.py` — thêm `POST /api/v1/auth/resend-verification`
-  (body `{"email": ...}`): cấp token mới và gửi lại email xác minh
-  cho tài khoản chưa xác minh. Luôn trả 200 với cùng một thông điệp,
-  kể cả khi không có tài khoản nào — không lộ địa chỉ email có đăng
-  ký hay không.
-- `Frontend/src/lib/api.ts`, `Frontend/src/lib/i18n.tsx`,
-  `Frontend/src/pages/auth.tsx` — màn hình sau khi đăng ký có nút
-  "Gửi lại email xác minh" (VI/EN).
-- `render.yaml` — thêm `MAILJET_API_KEY`, `MAILJET_SECRET_KEY`,
-  `MAILJET_SENDER_EMAIL` (`sync: false`); Brevo giữ lại làm phương
-  án dự phòng.
-- `.env.example` — thêm mục email (Brevo + Mailjet + SMTP).
-- `docs/deploy/DEMO_FREE.md` — mục 6 viết lại theo Mailjet, bảng tài
-  khoản ở mục 0 đổi Brevo → Mailjet.
-- `Backend/tests/test_email_brevo.py` (mới, 10 test) và
-  `Backend/tests/test_email_mailjet.py` (mới, 8 test) — ma trận
-  `email_configured()`, đăng ký qua từng provider (không chạm
-  transport khác), provider lỗi vẫn đăng ký được, sender fallback,
-  resend (gửi token mới / đã xác minh thì không gửi / email lạ thì
-  không gửi / email sai định dạng 422), thứ tự ưu tiên Brevo >
-  Mailjet, Mailjet `Status: "error"` được tính là lỗi, log
-  SENT/FAILED ở tầng service.
+Lỗi gặp live 2026-12-07 23:44: đăng nhập trả 200 nhưng `/me` và
+`/refresh` trả 401, user bị đẩy về lại trang login. Nguyên nhân:
+cookie auth dùng `SameSite=Lax`, trình duyệt không gửi cookie `Lax`
+theo lệnh gọi API khi frontend (`vercel.app`) và backend
+(`onrender.com`) khác site. Ở local không lộ vì cùng `localhost`.
 
-## Kiểm chứng (chạy local, 2026-12-07)
+Cách sửa: ở prod (`ENV=prod`) cookie dùng `SameSite=None; Secure`;
+ở dev giữ `SameSite=Lax`. Lúc đăng xuất cũng xóa cookie đúng thuộc
+tính cũ, không thì cookie `Secure` không xóa được.
 
-- pytest toàn bộ: **655 passed, 4 failed** trong 9 phút 37 giây.
+## Thay đổi trong batch này
+
+- `Backend/app/api/v1/auth.py` (2 endpoint quên/đặt lại mật khẩu
+  + sửa cookie 26.2)
+- `Backend/app/schemas/auth.py` (schema 2 endpoint mới)
+- `Backend/app/services/auth_service.py` (tạo + dùng token đặt lại
+  mật khẩu, thu hồi phiên cũ)
+- `Backend/app/services/email_service.py` (gửi email đặt lại mật
+  khẩu, đường dẫn `/reset-password?token=...`)
+- `Backend/app/models/identity.py` (model `PasswordReset`)
+- `Backend/alembic/versions/0022_password_resets.py` (migration mới:
+  tạo bảng `password_resets`; Render chạy `alembic upgrade head`
+  khi deploy nên không cần làm gì thêm)
+- `Backend/app/templates/email/reset_password.vi.txt`
+  + `reset_password.en.txt` (mẫu email VI/EN)
+- `Backend/tests/test_auth_password_reset.py` (mới, 9 test)
+- `Backend/tests/test_auth_cookies_cross_site.py` (từ 26.2, 6 test)
+- `Frontend/src/lib/api.ts` (2 hàm API mới + comment cookie)
+- `Frontend/src/lib/i18n.tsx` (chuỗi VI/EN cho 2 trang mới)
+- `Frontend/src/pages/auth.tsx` (link “Quên mật khẩu?” ở trang
+  login + 2 trang Forgot/Reset Password)
+- `Frontend/src/App.tsx` (route `/forgot-password`,
+  `/reset-password`)
+
+## Kiểm chứng (chạy local, 2026-12-08)
+
+- Test quên mật khẩu mới: **9 passed** (gửi email đúng tài khoản;
+  email lạ / tài khoản Google-only thì vẫn 200 nhưng không gửi
+  mail; token đúng thì đổi được mật khẩu; token dùng lại, hết hạn,
+  sai token đều 400; mật khẩu ngắn 422; phiên cũ không gia hạn
+  được nữa).
+- Test cookie 26.2 + test auth cũ: **20 passed** (tổng nhóm auth
+  chạy cùng lúc: 29 passed).
+- pytest toàn bộ: **670 passed, 4 failed** trong 9 phút 33 giây.
   4 lỗi là các lỗi đã biết do file `.env` thật còn trong bản copy
   (các test cấu hình SePay/bảo mật), **không phải lỗi code**: khi
-  tạm dời `.env` đi, cả 4 test đó cùng 19 test email (9 Mailjet +
-  10 Brevo) đều pass — **23/23**. File `.env` đã được khôi phục.
-- Ruff check + format: pass (139 files).
+  tạm dời `.env` đi, cả 4 test đó cùng 9 test quên mật khẩu mới và
+  6 test cookie đều pass — **19/19**. File `.env` đã được khôi phục.
+- Ruff check + format: pass.
 - Frontend `npm run build` (tsc + vite): pass.
+- Migration 0022 kiểm chứng riêng trên SQLite mới: upgrade
+  0021→0022 tạo được bảng `password_resets`, head = 0022,
+  downgrade về 0021 rồi upgrade lại đều được. Chưa kiểm chứng
+  trên PostgreSQL thật (Render sẽ chạy khi deploy).
 
-KHÔNG kiểm chứng live: chưa có tài khoản Mailjet thật nên chưa gọi
-API Mailjet thật lần nào; chưa chạy thử trên Render.
+KHÔNG kiểm chứng live: email đặt lại mật khẩu thật và đăng nhập
+sau khi deploy — cần Alan test trên bản deploy.
+
+Hạn chế đã biết: chưa có giới hạn số lần gửi email đặt lại mật khẩu
+(rate limiting) — đây là việc còn tồn đọng chung của cả hệ thống,
+sẽ làm riêng khi tới mục rate limiting trong README.
 
 ## Alan cần làm (theo thứ tự)
 
-1. **Tạo tài khoản Mailjet miễn phí** tại https://www.mailjet.com
-   (đăng ký bằng Gmail của bạn, chỉ cần xác minh email).
-2. **Xác minh địa chỉ gửi:** trong Mailjet vào **Account Settings →
-   Senders & Domains** → **Add a sender address**, nhập Gmail của
-   bạn → mở hộp thư Gmail, bấm link xác nhận Mailjet gửi tới.
-3. **Lấy API key:** trong Mailjet vào **Account Settings → REST API
-   → API Key Management** → copy **API key** và **Secret key**
-   (secret chỉ hiện một lần).
-   Đây là bí mật — chỉ nhập lên Render, **không gửi vào chat**.
-4. **Giải nén batch #26.1 này đè lên `trustcheckout-git2`** (giữ
-   nguyên `.env` local, không copy `.env` trong zip — zip này
-   không chứa `.env`), rồi commit + push như mọi lần.
-   (Bỏ qua file zip batch #26 đã nhận trước đó.)
-5. **Trên Render** → service `trustcheckout-api` → tab **Environment**
-   → thêm hai biến `MAILJET_API_KEY` và `MAILJET_SECRET_KEY` vừa
-   copy (và `MAILJET_SENDER_EMAIL` = Gmail đã xác minh, để trống
-   cũng được vì đã có `SMTP_FROM`). Lưu lại — Render tự deploy lại.
-6. **Kiểm chứng:**
-   - Đăng ký một tài khoản mới trên https://trust-checkout.vercel.app
-     → email xác minh phải tới trong vòng ~1 phút (kiểm tra cả Spam).
-   - Tài khoản `anhhtuan116@gmail.com` đã tạo từ trước (chưa xác minh):
-     đăng ký lại sẽ báo trùng email — thay vào đó bấm **Gửi lại email
-     xác minh** trên màn hình sau khi đăng ký; email mới phải tới,
-     bấm link trong email là đăng nhập được.
-7. Sau khi email chạy, việc còn lại của bản demo: checklist cuối trong
-   `docs/deploy/DEMO_FREE.md` (giá landing, CSV import, TRS, mua thử
-   SePay).
+1. **Giải nén batch #26.3 này đè lên `trustcheckout-git2`**
+   (bỏ qua zip 26.2 cũ), commit + push như mọi lần. Zip này không
+   chứa `.env`.
+2. Đợi Render deploy lại xong (khoảng 2 phút, báo **Live**) —
+   migration 0022 chạy tự động trong lúc deploy.
+3. **Đăng nhập lại** trên https://trust-checkout.vercel.app bằng
+   `enteinmark@gmail.com` — phải vào được dashboard, không còn bị
+   đẩy về trang login nữa. Nếu vẫn lỗi: mở DevTools (F12) → tab
+   Network → bấm Đăng nhập lại → chụp dòng `login`, `me`, `refresh`
+   gửi cho Muse.
+4. **Test quên mật khẩu**: ở trang đăng nhập bấm “Quên mật khẩu?”,
+   nhập `enteinmark@gmail.com` → kiểm tra hộp thư (cả Spam) →
+   bấm link trong email → đặt mật khẩu mới → đăng nhập lại bằng
+   mật khẩu mới phải được.
+5. Sau đó việc còn lại của bản demo: checklist cuối trong
+   `docs/deploy/DEMO_FREE.md` (giá landing, CSV import, TRS, mua
+   thử SePay) và tài khoản `anhhtuan116@gmail.com` vẫn cần bấm
+   **Gửi lại email xác minh** để nhận email mới qua Mailjet.

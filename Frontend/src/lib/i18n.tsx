@@ -30,6 +30,20 @@ const dict = {
     resendVerification: 'Gửi lại email xác minh',
     resendVerificationSent:
       'Đã gửi lại email xác minh — hãy kiểm tra hộp thư (cả mục Spam) và nhấn vào đường dẫn mới nhất.',
+    forgotPassword: 'Quên mật khẩu?',
+    forgotPasswordTitle: 'Quên mật khẩu',
+    forgotPasswordHint:
+      'Nhập email tài khoản của bạn — chúng tôi sẽ gửi một đường dẫn đặt lại mật khẩu, hết hạn sau 1 giờ và chỉ dùng được một lần.',
+    forgotPasswordSent:
+      'Nếu tài khoản tồn tại với email này, chúng tôi đã gửi đường dẫn đặt lại mật khẩu — hãy kiểm tra hộp thư (cả mục Spam) và nhấn vào đường dẫn mới nhất.',
+    resetPasswordTitle: 'Đặt lại mật khẩu',
+    newPassword: 'Mật khẩu mới',
+    confirmPassword: 'Nhập lại mật khẩu mới',
+    passwordsMismatch: 'Hai mật khẩu không khớp.',
+    resetPasswordSuccess:
+      'Đã đặt lại mật khẩu. Bạn có thể đăng nhập bằng mật khẩu mới.',
+    resetPassword: 'Đặt lại mật khẩu',
+    backToLogin: 'Quay lại đăng nhập',
     googleSignIn: 'Đăng nhập bằng Google',
     googleUnavailable: 'Google chưa được cấu hình trên máy chủ này.',
     loading: 'Đang tải…',
@@ -122,6 +136,20 @@ const dict = {
     resendVerification: 'Resend verification email',
     resendVerificationSent:
       'Verification email resent — check your inbox (including Spam) and follow the newest link.',
+    forgotPassword: 'Forgot password?',
+    forgotPasswordTitle: 'Forgot password',
+    forgotPasswordHint:
+      'Enter your account email — we will send a password-reset link, which expires after 1 hour and can only be used once.',
+    forgotPasswordSent:
+      'If an account exists for this email, we sent a password-reset link — check your inbox (including Spam) and follow the newest link.',
+    resetPasswordTitle: 'Reset password',
+    newPassword: 'New password',
+    confirmPassword: 'Confirm new password',
+    passwordsMismatch: 'The two passwords do not match.',
+    resetPasswordSuccess:
+      'Your password has been reset. You can sign in with your new password.',
+    resetPassword: 'Reset password',
+    backToLogin: 'Back to sign in',
     googleSignIn: 'Sign in with Google',
     googleUnavailable: 'Google is not configured on this server.',
     loading: 'Loading…',

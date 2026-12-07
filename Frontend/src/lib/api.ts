@@ -47,8 +47,9 @@ export const API_URL =
 
 /** Absolute URL for a relative API path (e.g. a screenshot URL
  * returned as `/api/v1/...`). Plain <img>/<a> navigation: the
- * auth cookies are HttpOnly SameSite=Lax, so a same-site request
- * carries them — same pattern as `evidenceFileUrl` (batch #8). */
+ * auth cookies are HttpOnly (SameSite=None; Secure in prod, Lax
+ * in dev — batch #26.2), so a top-level navigation carries them,
+ * same pattern as `evidenceFileUrl` (batch #8). */
 export const apiUrl = (path: string) => `${API_URL}${path}`
 
 /** Single axios instance for the whole app (cookies = JWT HttpOnly).
@@ -192,6 +193,10 @@ export const authApi = {
     req<{ user: User }>(() => api.post('/auth/verify-email', { token })),
   resendVerification: (email: string) =>
     req<{ detail: string }>(() => api.post('/auth/resend-verification', { email })),
+  forgotPassword: (email: string) =>
+    req<{ detail: string }>(() => api.post('/auth/forgot-password', { email })),
+  resetPassword: (token: string, password: string) =>
+    req<{ user: User }>(() => api.post('/auth/reset-password', { token, password })),
   login: (body: { email: string; password: string }) =>
     req<{ user: User }>(() => api.post('/auth/login', body)),
   loginGoogle: (idToken: string) =>

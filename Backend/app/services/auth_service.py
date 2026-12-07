@@ -28,7 +28,7 @@ from app.core.security import (
     hash_token,
     verify_password,
 )
-from app.models.identity import EmailVerification, Session, User
+from app.models.identity import EmailVerification, PasswordReset, Session, User
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +151,72 @@ async def resend_verification(
     if settings.env == "dev" and settings.dev_expose_verification_token:
         logger.info("DEV verification URL for %s: /api/v1/auth/verify-email token=%s", email, token)
     return user, token
+
+
+PASSWORD_RESET_TTL = timedelta(hours=1)
+
+
+async def request_password_reset(
+    db: AsyncSession, settings: Settings, email: str
+) -> tuple[User, str] | None:
+    """Issue a password-reset token (batch #26.3, forgot password).
+
+    Returns ``(user, token)``, or None when there is nothing to
+    send: no such account, or a Google-only account with no
+    password to reset (those users sign in with Google). The
+    caller answers the same generic 200 either way, so the
+    endpoint never reveals whether an address is registered.
+    The token is single-use and expires after 1 hour; only its
+    SHA-256 hash is stored, mirroring email verification.
+    """
+    email = normalize_email(email)
+    result = await db.execute(select(User).where(User.email == email))
+    user = result.scalar_one_or_none()
+    if user is None or user.password_hash is None:
+        return None
+    token = generate_token()
+    db.add(
+        PasswordReset(
+            user_id=user.id,
+            token_hash=hash_token(token),
+            expires_at=datetime.now(UTC) + PASSWORD_RESET_TTL,
+        )
+    )
+    await db.commit()
+    if settings.env == "dev" and settings.dev_expose_verification_token:
+        logger.info("DEV password-reset URL for %s: /reset-password?token=%s", email, token)
+    return user, token
+
+
+async def reset_password(db: AsyncSession, token: str, new_password: str) -> User:
+    """Consume a reset token and set a new password.
+
+    Rejects unknown, already-used and expired tokens with 400.
+    Marks the token used and revokes every refresh session, so
+    the session cannot be renewed (the stateless access JWT still
+    works until its 15-minute expiry — same as logout-all).
+    """
+    result = await db.execute(
+        select(PasswordReset).where(PasswordReset.token_hash == hash_token(token))
+    )
+    row = result.scalar_one_or_none()
+    if row is None or row.used_at is not None:
+        raise HTTPException(status_code=400, detail="Invalid or already-used reset token")
+    expires = row.expires_at
+    if expires.tzinfo is None:
+        expires = expires.replace(tzinfo=UTC)
+    if expires < datetime.now(UTC):
+        raise HTTPException(status_code=400, detail="Reset token has expired")
+    user = await db.get(User, row.user_id)
+    if user is None:
+        raise HTTPException(status_code=400, detail="Invalid reset token")
+    row.used_at = datetime.now(UTC)
+    user.password_hash = hash_password(new_password)
+    # logout_all commits: the token use and the new password go
+    # with it (same session). The commit below is a no-op guard.
+    await logout_all(db, user)
+    await db.commit()
+    return user
 
 
 async def login(
