@@ -38,11 +38,13 @@ services:
     # (PlaywrightNotAvailableError) until Chromium is installed;
     # audit the demo site locally before the defense.
     buildCommand: pip install -e .
-    # Runs BEFORE each deploy goes live, so the schema is migrated
-    # exactly once per deploy. Alembic head is 0015_yearly_billing.
-    preDeployCommand: alembic upgrade head
-    # Render supplies $PORT; binding 0.0.0.0 is required.
-    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    # Free tier has NO pre-deploy step, so migrations run here, before
+    # uvicorn opens the port, on every start (sleep/wake included).
+    # `alembic upgrade head` is idempotent: a no-op when already at
+    # head (0021_findings_category_varchar20, migrations 0001-0021).
+    # Without this, the service starts with no tables and registration
+    # fails. Render supplies $PORT; binding 0.0.0.0 is required.
+    startCommand: alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port $PORT
     # Liveness endpoint (Backend/app/main.py). Render restarts the
     # service if this stops answering 200.
     healthCheckPath: /health
@@ -108,6 +110,15 @@ services:
       - key: GOOGLE_CLIENT_ID
         sync: false
       - key: GOOGLE_CLIENT_SECRET
+        sync: false
+      # --- Optional: Gemini AI for the chatbots (leave blank = rule-based) ---
+      # Blank key means both chatbots answer from the rule-based
+      # knowledge base only (no network call). Set it to enable AI
+      # answers; the model defaults to gemini-3.5-flash-lite
+      # (GEMINI_MODEL, also sync: false, overrides it).
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
         sync: false
 
 databases:

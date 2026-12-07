@@ -245,8 +245,7 @@ Làm lần lượt, tick khi xong:
 - **Cách 2:** `git revert` commit lỗi trên máy → `git push` → Render
   tự deploy lại (Blueprint bật auto-deploy theo mặc định).
 
-Lưu ý: `preDeployCommand` chạy `alembic upgrade head` mỗi lần deploy,
-nên migration chỉ đi lên. Nếu bản lỗi đã chạy migration mới thì rollback
+Lưu ý: `startCommand` chạy `alembic upgrade head` trước khi mở cổng mỗi lần service khởi động (gói free không hỗ trợ `preDeployCommand`), nên migration chỉ đi lên. Nếu bản lỗi đã chạy migration mới thì rollback
 code không tự rollback database — với bản demo thì tạo lại database mới
 từ Blueprint là cách sạch nhất.
 
