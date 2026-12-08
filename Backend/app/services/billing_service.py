@@ -891,9 +891,16 @@ async def process_sepay_webhook(
     # The money must have landed in OUR account: a transfer to a
     # different (test) account with the right code is not our
     # payment. The check is skipped when the payload carries no
-    # account number at all.
+    # account number at all. BIDV personal accounts receive via a
+    # virtual account (VA): the QR shows the VA number while the
+    # payload's accountNumber is the main account and subAccount
+    # carries the VA, so either field matching is accepted.
     account_number = payload.get("accountNumber")
-    if account_number and str(account_number) != settings.sepay_account_number:
+    sub_account = payload.get("subAccount")
+    if account_number and settings.sepay_account_number not in (
+        str(account_number),
+        str(sub_account or ""),
+    ):
         return "01", "Order not found"
     try:
         amount = int(payload.get("transferAmount") or 0)

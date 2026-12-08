@@ -439,6 +439,24 @@ def test_webhook_wrong_account_number(client, monkeypatch):
     assert _fetch_order(client, org["id"], order["id"])["status"] == "pending"
 
 
+def test_webhook_bidv_virtual_account(client, monkeypatch):
+    """BIDV personal: QR shows the VA, payload accountNumber is the
+    main account and subAccount carries the VA — must still match."""
+    _, org, _ = authed_org(client)
+    enable_sepay(monkeypatch)
+    monkeypatch.setenv("SEPAY_ACCOUNT_NUMBER", "96247TRUSTCHECKOUT")
+    response = _create_sepay_order(client, org["id"], "growth")
+    order = response.json()
+    body = simulate_sepay_webhook(
+        client,
+        order,
+        accountNumber="1234567890",
+        subAccount="96247TRUSTCHECKOUT",
+    )
+    assert body == {"success": True}
+    assert _fetch_order(client, org["id"], order["id"])["status"] == "paid"
+
+
 def test_sepay_renewal_and_plan_change(client, monkeypatch):
     _, org, _ = authed_org(client)
     enable_sepay(monkeypatch)
