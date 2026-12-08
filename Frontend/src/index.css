@@ -196,8 +196,18 @@
   .tc-hero-visual {
     width: 54vw;
     max-width: none;
-    mask-image: linear-gradient(90deg, transparent 0%, black 14%);
-    -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 14%);
+    /* Wavy left edge (batch 26.11): an SVG mask (public/hero-mask.svg)
+     * whose left boundary is a gentle S-curve instead of a straight
+     * vertical line, filled with a horizontal gradient so the edge
+     * stays a soft fade, not a hard cut. mask-size stretches the
+     * 100x100 viewBox over the whole visual; the wave amplitude is
+     * ~12% of its width. */
+    mask-image: url('/hero-mask.svg');
+    mask-size: 100% 100%;
+    mask-repeat: no-repeat;
+    -webkit-mask-image: url('/hero-mask.svg');
+    -webkit-mask-size: 100% 100%;
+    -webkit-mask-repeat: no-repeat;
   }
 }
 

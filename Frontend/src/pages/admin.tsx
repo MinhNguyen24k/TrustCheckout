@@ -2682,8 +2682,21 @@ export function AdminPage() {
                             {e.action}
                           </TableCell>
                           <TableCell>
-                            {e.entity_type}
-                            {e.entity_id ? ` (${e.entity_id.slice(0, 8)})` : ''}
+                            {e.entity_label ? (
+                              <>
+                                {e.entity_label}
+                                {e.entity_sublabel ? (
+                                  <div className="text-xs text-muted-foreground">
+                                    {e.entity_sublabel}
+                                  </div>
+                                ) : null}
+                              </>
+                            ) : (
+                              <>
+                                {e.entity_type}
+                                {e.entity_id ? ` (${e.entity_id.slice(0, 8)})` : ''}
+                              </>
+                            )}
                           </TableCell>
                           <TableCell>{fmtDate(e.created_at)}</TableCell>
                         </TableRow>

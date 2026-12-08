@@ -50,7 +50,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     desc: 'Khuyến nghị cải thiện được tạo từ phát hiện đã xác nhận, funnel và bottleneck — chấm điểm bằng BPS.',
     formula: 'BPS = 0.40·I + 0.30·R + 0.20·F + 0.10·C',
     formulaNote:
-      'BPS-1.0 là mô hình học thuật đề xuất, không phải chuẩn ngành. Trọng số được chuẩn hoá lại theo các thành phần có dữ liệu.',
+      'BPS là thang điểm ưu tiên riêng của TrustCheckout: tác động kinh doanh (I), rủi ro (R), tần suất (F) và tính khả thi (C) — tất cả tính từ dữ liệu thật trên website của bạn. Phiên bản BPS-1.0 được ghi lại cùng mỗi khuyến nghị nên thứ tự ưu tiên luôn tái tạo được; thành phần nào chưa có dữ liệu thì trọng số được chia lại cho các thành phần còn lại.',
     generate: 'Tạo khuyến nghị',
     generating: 'Đang tạo…',
     generated: 'Đã tạo mới',
@@ -75,7 +75,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     note: 'Ghi chú (tùy chọn)',
     terminal: 'Khuyến nghị đã ở trạng thái cuối, không thể chỉnh sửa.',
     approvalNote:
-      'Phê duyệt / từ chối là quyết định quản lý — chỉ Owner / Admin được thực hiện. Analyst sẽ nhận lỗi 403.',
+      'Phê duyệt / từ chối là quyết định quản lý — chỉ Owner / Admin được thực hiện.',
     editNote:
       'Nội dung chỉ sửa được khi còn ở trạng thái Draft; giao việc và hạn hoàn thành sửa được cho tới khi kết thúc.',
     plainTitle: 'Giải thích đơn giản',
@@ -169,7 +169,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     desc: 'Improvement recommendations generated from confirmed findings, funnel drop-offs and bottlenecks — scored with BPS.',
     formula: 'BPS = 0.40·I + 0.30·R + 0.20·F + 0.10·C',
     formulaNote:
-      'BPS-1.0 is a proposed academic model, not an industry standard. Weights are renormalised over the components that have data.',
+      'BPS is TrustCheckout\u2019s own priority scale: business impact (I), risk (R), frequency (F) and feasibility (C) \u2014 all computed from real data on your website. Version BPS-1.0 is recorded with every recommendation, so the priority order can always be reproduced; any component without data has its weight shared among the remaining components.',
     generate: 'Generate recommendations',
     generating: 'Generating…',
     generated: 'newly created',
@@ -194,7 +194,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     note: 'Note (optional)',
     terminal: 'This recommendation is in a terminal state and cannot be edited.',
     approvalNote:
-      'Approving / rejecting is a management decision — only Owner / Admin may do it. An Analyst gets a 403.',
+      'Approving / rejecting is a management decision — only Owner / Admin may do it.',
     editNote:
       'Content can only be edited while in Draft; assignee and due date can be changed until the recommendation is terminal.',
     plainTitle: 'In plain language',

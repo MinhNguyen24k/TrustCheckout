@@ -13,6 +13,8 @@ from __future__ import annotations
 
 import csv
 import io
+import json
+import re
 
 import pytest
 
@@ -899,3 +901,274 @@ def test_executive_summary_no_imt_claim_for_unpublished_category():
     assert legacy["facts"]["top_category_imt_principles"] is None
     assert "Chi phí ẩn (2 phát hiện)" in legacy["text_vi"]
     assert "vi phạm nguyên tắc" not in legacy["text_vi"]
+
+
+# ---------------------------------------------------------------------------
+# Unified report (Batch 26.12)
+# ---------------------------------------------------------------------------
+
+
+def _generate_unified(client, org_id, website_id=None):
+    payload = {"report_type": "unified"}
+    if website_id is not None:
+        payload["website_id"] = website_id
+    response = _generate(client, org_id, **payload)
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def _evidence_allowed(sections):
+    """Rule IDs, funnel steps and transitions the narrative may cite."""
+    findings = sections.get("findings") or {}
+    allowed = {row.get("rule_id") for row in findings.get("findings") or []}
+    journey = sections.get("journey") or {}
+    allowed |= {step.get("activity") for step in journey.get("funnel") or []}
+    mining = sections.get("process_mining") or {}
+    bottlenecks = mining.get("bottlenecks") or {}
+    for tr in bottlenecks.get("transitions") or []:
+        allowed.add(f"{tr.get('from_activity')} -> {tr.get('to_activity')}")
+    return allowed
+
+
+def test_unified_report_composes_all_sections(client, monkeypatch):
+    """Batch 26.12: one unified report holds every evidence section
+    plus the narrative (meaning / issues / causes / actions) and a
+    progress section. No Gemini key in the test env, so the
+    narrative is rule-based (ai_generated False in both languages)."""
+    org, website, risk, _, _ = _full_fixture(client, monkeypatch)
+    body = _generate_unified(client, org["id"], website["id"])
+    assert body["report_type"] == "unified"
+    assert body["label"] == "Unified Report"
+    assert body["website_id"] == website["id"]
+    sections = body["content"]["sections"]
+    assert set(sections) == {
+        "audit",
+        "findings",
+        "journey",
+        "process_mining",
+        "risk",
+        "recommendations",
+        "narrative",
+        "progress",
+    }
+    # Evidence sections carry the real fixture numbers.
+    assert sections["findings"]["total"] == 10
+    assert sections["risk"]["latest"]["score"] == risk["score"]
+    assert sections["recommendations"]["total"] == 7
+    assert body["summary"]["trs_score"] == risk["score"]
+    assert body["summary"]["total_findings"] == 10
+    assert body["summary"]["overall_conversion"] == 0.2
+    # Narrative: rule-based, both languages, grounded in the data.
+    narrative = sections["narrative"]
+    assert narrative["ai_generated"] == {"vi": False, "en": False}
+    assert narrative["meaning"]["vi"]
+    assert narrative["meaning"]["en"]
+    assert "10" in narrative["meaning"]["vi"]  # counted findings
+    issues = narrative["issues"]["vi"]
+    assert issues
+    assert all(set(item) == {"severity", "where", "text", "evidence"} for item in issues)
+    assert all(item["severity"] in ("high", "medium", "low") for item in issues)
+    assert all(item["text"] for item in issues)
+    allowed = _evidence_allowed(sections)
+    for lang_issues in (narrative["issues"]["vi"], narrative["issues"]["en"]):
+        for item in lang_issues:
+            for ev in item["evidence"]:
+                assert ev in allowed or ev.startswith("TRS:"), ev
+    for lang_causes in (narrative["causes"]["vi"], narrative["causes"]["en"]):
+        assert lang_causes
+        for item in lang_causes:
+            assert set(item) == {"evidence", "text"}
+            assert item["text"]
+            for part in item["evidence"].split(", "):
+                assert part in allowed or part.startswith("TRS:"), part
+    actions = narrative["actions"]
+    assert len(actions) == 3  # top 3 open recommendations by BPS
+    for action in actions:
+        assert set(action) == {
+            "recommendation_id",
+            "title",
+            "action",
+            "expected_impact",
+            "bps_score",
+        }
+        assert action["bps_score"] is not None
+        assert action["title"]["vi"] and action["title"]["en"]
+        assert action["expected_impact"]["vi"] and action["expected_impact"]["en"]
+    # Progress: the first unified report has nothing to compare with.
+    progress = sections["progress"]
+    assert progress["previous_report_id"] is None
+    assert progress["previous_generated_at"] is None
+    assert progress["metrics"] == {}
+    assert progress["note"] == "no_previous"
+
+
+def test_unified_narrative_falls_back_when_gemini_raises(client, monkeypatch):
+    """Batch 26.12: a Gemini failure never fails generation — the
+    report still returns 201 with the rule-based narrative."""
+    org, website, _, _, _ = _full_fixture(client, monkeypatch)
+
+    async def _boom(*args, **kwargs):
+        raise RuntimeError("Gemini is down")
+
+    monkeypatch.setattr("app.services.report_service.gemini_client.generate_reply", _boom)
+    body = _generate_unified(client, org["id"], website["id"])
+    narrative = body["content"]["sections"]["narrative"]
+    assert narrative["ai_generated"] == {"vi": False, "en": False}
+    assert narrative["meaning"]["vi"]
+    assert narrative["meaning"]["en"]
+
+
+def test_unified_narrative_rejects_ungrounded_gemini_reply(client, monkeypatch):
+    """Batch 26.12: a Gemini reply that invents a number (999
+    findings) fails grounding validation — the report still
+    generates with the rule-based narrative."""
+    org, website, _, _, _ = _full_fixture(client, monkeypatch)
+
+    async def _fake(*, system_prompt, context, message, lang, max_output_tokens=800):
+        return json.dumps(
+            {
+                "meaning": "Có 999 phát hiện cần xử lý.",
+                "issues": [],
+                "causes": [],
+                "actions": [],
+            }
+        )
+
+    monkeypatch.setattr("app.services.report_service.gemini_client.generate_reply", _fake)
+    body = _generate_unified(client, org["id"], website["id"])
+    narrative = body["content"]["sections"]["narrative"]
+    assert narrative["ai_generated"] == {"vi": False, "en": False}
+    assert "999" not in narrative["meaning"]["vi"]
+
+
+def test_unified_narrative_uses_gemini_when_available(client, monkeypatch):
+    """Batch 26.12: a grounded Gemini reply replaces the narrative
+    in the org's default language (vi) only; English stays
+    rule-based and the AI label follows the vi text."""
+    org, website, _, _, _ = _full_fixture(client, monkeypatch)
+
+    async def _fake(*, system_prompt, context, message, lang, max_output_tokens=800):
+        score = re.search(r"trs_score: ([\d.]+)", context).group(1)
+        counted = re.search(r"counted_findings: (\d+)", context).group(1)
+        rule_id = re.search(r"finding_rule_ids: ([^\n]+)", context).group(1).split(", ")[0]
+        return json.dumps(
+            {
+                "meaning": (f"Điểm rủi ro là {score} trên 100, có {counted} phát hiện cần xử lý."),
+                "issues": [
+                    {
+                        "severity": "medium",
+                        "where": "Khan hiếm",
+                        "text": f"Có {counted} phát hiện cần xử lý.",
+                        "evidence": [rule_id],
+                    }
+                ],
+                "causes": [
+                    {
+                        "evidence": rule_id,
+                        "text": f"Nhóm phổ biến nhất gây ra {counted} phát hiện.",
+                    }
+                ],
+                "actions": [],
+            },
+            ensure_ascii=False,
+        )
+
+    monkeypatch.setattr("app.services.report_service.gemini_client.generate_reply", _fake)
+    body = _generate_unified(client, org["id"], website["id"])
+    narrative = body["content"]["sections"]["narrative"]
+    assert narrative["ai_generated"] == {"vi": True, "en": False}
+    assert "Điểm rủi ro là" in narrative["meaning"]["vi"]
+    assert narrative["meaning"]["en"]  # rule-based English stays
+    assert narrative["issues"]["vi"][0]["where"] == "Khan hiếm"
+
+
+def test_unified_progress_compares_with_previous(client, monkeypatch):
+    """Batch 26.12: the second unified report compares its key
+    numbers with the first one (same fixture data, so deltas are 0)."""
+    org, website, risk, _, _ = _full_fixture(client, monkeypatch)
+    first = _generate_unified(client, org["id"], website["id"])
+    assert first["content"]["sections"]["progress"]["note"] == "no_previous"
+    second = _generate_unified(client, org["id"], website["id"])
+    progress = second["content"]["sections"]["progress"]
+    assert progress["previous_report_id"] == first["id"]
+    assert progress["note"] == "has_previous"
+    assert progress["previous_generated_at"]
+    metrics = progress["metrics"]
+    assert set(metrics) == {
+        "trs_score",
+        "total_findings",
+        "confirmed_findings",
+        "overall_conversion",
+        "overall_fitness",
+    }
+    assert metrics["trs_score"]["previous"] == risk["score"]
+    assert metrics["trs_score"]["current"] == risk["score"]
+    assert metrics["trs_score"]["delta"] == 0
+    assert metrics["total_findings"] == {"previous": 10, "current": 10, "delta": 0}
+    assert metrics["confirmed_findings"] == {"previous": 2, "current": 2, "delta": 0}
+    assert metrics["overall_conversion"]["delta"] == 0
+    assert metrics["overall_fitness"]["delta"] == pytest.approx(0)
+
+
+def test_old_type_snapshots_still_list_and_open(client, monkeypatch):
+    """Batch 26.12: old types still generate, list and open next to
+    a unified report — only the UI stops offering them."""
+    org, website, _, _, _ = _full_fixture(client, monkeypatch)
+    audit = _generate(client, org["id"], report_type="audit", website_id=website["id"])
+    assert audit.status_code == 201, audit.text
+    summary = _generate(
+        client, org["id"], report_type="management_summary", website_id=website["id"]
+    )
+    assert summary.status_code == 201, summary.text
+    unified = _generate_unified(client, org["id"], website["id"])
+    listing = client.get(_reports_url(org["id"]))
+    assert listing.json()["total"] == 3
+    for report_id in (audit.json()["id"], summary.json()["id"], unified["id"]):
+        fetched = client.get(_reports_url(org["id"]) + f"/{report_id}")
+        assert fetched.status_code == 200, fetched.text
+    filtered = client.get(_reports_url(org["id"]), params={"report_type": "audit"})
+    assert filtered.json()["total"] == 1
+    filtered = client.get(_reports_url(org["id"]), params={"report_type": "unified"})
+    assert filtered.json()["total"] == 1
+
+
+def test_unified_pdf_and_csv_exports(client, monkeypatch):
+    """Batch 26.12: the unified report exports to PDF (real
+    reportlab output, narrative included) and CSV (key metrics +
+    narrative rows) without crashing."""
+    org, website, risk, _, _ = _full_fixture(client, monkeypatch)
+    body = _generate_unified(client, org["id"], website["id"])
+    pdf = client.get(_reports_url(org["id"]) + f"/{body['id']}/export", params={"format": "pdf"})
+    assert pdf.status_code == 200, pdf.text
+    assert "application/pdf" in pdf.headers["content-type"]
+    assert pdf.content[:5] == b"%PDF-"
+    assert len(pdf.content) > 1000
+    csv_response = client.get(
+        _reports_url(org["id"]) + f"/{body['id']}/export", params={"format": "csv"}
+    )
+    assert csv_response.status_code == 200, csv_response.text
+    rows = {row["metric"]: row["value"] for row in _parse_csv(csv_response.text)}
+    assert rows["trs_score"] == str(risk["score"])
+    assert rows["total_findings"] == "10"
+    assert "narrative_meaning" in rows
+    assert rows["narrative_meaning"]
+
+
+def test_unified_empty_org_wide(client):
+    """Batch 26.12: an org with no data gets a unified report that
+    says so — empty issues, no invented numbers, no previous."""
+    _, org, _ = authed_org(client)
+    body = _generate_unified(client, org["id"])
+    assert body["website_id"] is None
+    assert body["summary"]["trs_score"] is None
+    assert body["summary"]["total_findings"] == 0
+    narrative = body["content"]["sections"]["narrative"]
+    assert narrative["ai_generated"] == {"vi": False, "en": False}
+    assert "Chưa có đánh giá rủi ro" in narrative["meaning"]["vi"]
+    assert narrative["issues"]["vi"] == []
+    assert narrative["issues"]["en"] == []
+    assert narrative["causes"]["vi"] == []
+    assert narrative["actions"] == []
+    progress = body["content"]["sections"]["progress"]
+    assert progress["note"] == "no_previous"
+    assert progress["previous_report_id"] is None

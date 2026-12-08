@@ -35,7 +35,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     desc: 'Điểm Transparency Risk Score (TRS) từ dữ liệu thật: phát hiện dark pattern, hành trình khách hàng và process mining.',
     formula: 'TRS = 0.30·S + 0.25·V + 0.25·U + 0.20·E',
     formulaNote:
-      'TRS-1.1 là mô hình học thuật đề xuất, không phải chuẩn ngành. Trọng số được chuẩn hoá lại theo các thành phần có dữ liệu.',
+      'TRS là thang điểm riêng của TrustCheckout, tính từ dữ liệu thật trên website của bạn — mức nghiêm trọng (S), mức hiển thị (V), quyền kiểm soát của người dùng (U) và độ tin cậy bằng chứng (E). Phiên bản TRS-1.1 được ghi lại cùng mỗi lần tính điểm nên điểm luôn tái tạo được; thành phần nào chưa có dữ liệu thì trọng số được chia lại cho các thành phần còn lại.',
     compute: 'Tính điểm rủi ro',
     computing: 'Đang tính…',
     latest: 'Đánh giá mới nhất',
@@ -138,7 +138,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     desc: 'Transparency Risk Score (TRS) from real data: dark-pattern findings, customer journey and process mining.',
     formula: 'TRS = 0.30·S + 0.25·V + 0.25·U + 0.20·E',
     formulaNote:
-      'TRS-1.1 is a proposed academic model, not an industry standard. Weights are renormalised over the components that have data.',
+      'TRS is TrustCheckout\u2019s own scoring scale, computed from real data on your website \u2014 severity (S), visibility (V), user control (U) and evidence confidence (E). Version TRS-1.1 is recorded with every assessment, so a score can always be reproduced; any component without data has its weight shared among the remaining components.',
     compute: 'Compute risk score',
     computing: 'Computing…',
     latest: 'Latest assessment',

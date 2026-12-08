@@ -28,12 +28,16 @@ _GEMINI_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/{mod
 
 
 async def generate_reply(
-    *, system_prompt: str, context: str, message: str, lang: str
+    *, system_prompt: str, context: str, message: str, lang: str, max_output_tokens: int = 800
 ) -> str | None:
     """Ask Gemini to answer ``message`` using only ``context``.
 
     Returns the reply text, or ``None`` when Gemini is not
     configured or the call failed / produced no usable text.
+
+    ``max_output_tokens`` is 800 for the chatbots; the unified
+    report narrative (batch 26.12) asks for more, since one JSON
+    narrative is longer than a short chat answer.
     """
     settings = get_settings()
     if not settings.gemini_api_key:
@@ -55,7 +59,7 @@ async def generate_reply(
                     "contents": [{"parts": [{"text": prompt}]}],
                     "generationConfig": {
                         "temperature": 0.2,
-                        "maxOutputTokens": 800,
+                        "maxOutputTokens": max_output_tokens,
                     },
                 },
             )

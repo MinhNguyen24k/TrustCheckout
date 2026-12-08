@@ -576,6 +576,136 @@ class _Builder:
         if len(rows) > MAX_ROWS:
             story.append(self.cap_note(len(rows)))
 
+    def narrative_section(self, story: list) -> None:
+        """Batch 26.12: the unified report's narrative — meaning,
+        issues, causes and prioritised actions, in the org's
+        language (same font rule as the executive summary). Reports
+        without a ``narrative`` key render nothing, no error."""
+        narrative = self.sections.get("narrative")
+        if not isinstance(narrative, dict):
+            return
+        lang = "vi" if (self.language == "vi" and self.font_ok) else "en"
+        ai_generated = narrative.get("ai_generated", {})
+        is_ai = bool(ai_generated.get(lang)) if isinstance(ai_generated, dict) else False
+        story.append(
+            Paragraph("Nhận định tổng hợp" if lang == "vi" else "Unified narrative", self.h1)
+        )
+        if is_ai:
+            story.append(self.p("Trả lời bởi AI" if lang == "vi" else "AI-generated"))
+        meaning = narrative.get("meaning", {})
+        text = meaning.get(lang) if isinstance(meaning, dict) else None
+        if text:
+            if not self.font_ok:
+                text = str(text).replace("→", "->")
+            for para in str(text).split("\n\n"):
+                para = para.strip()
+                if para:
+                    story.append(Paragraph(escape(para).replace("\n", "<br/>"), self.body))
+        issues = narrative.get("issues", {})
+        items = issues.get(lang) if isinstance(issues, dict) else None
+        if isinstance(items, list) and items:
+            story.append(Paragraph("Vấn đề" if lang == "vi" else "Issues", self.h2))
+            story.append(
+                self.data_table(
+                    [
+                        "Severity" if lang == "en" else "Mức độ",
+                        "Where" if lang == "en" else "Ở đâu",
+                        "Issue" if lang == "en" else "Vấn đề",
+                    ],
+                    [
+                        [
+                            item.get("severity"),
+                            item.get("where"),
+                            item.get("text"),
+                        ]
+                        for item in items[:MAX_ROWS]
+                        if isinstance(item, dict)
+                    ],
+                )
+            )
+            if len(items) > MAX_ROWS:
+                story.append(self.cap_note(len(items)))
+        causes = narrative.get("causes", {})
+        cause_items = causes.get(lang) if isinstance(causes, dict) else None
+        if isinstance(cause_items, list) and cause_items:
+            story.append(Paragraph("Nguyên nhân" if lang == "vi" else "Causes", self.h2))
+            for item in cause_items[:MAX_ROWS]:
+                if isinstance(item, dict):
+                    text = f"{item.get('evidence')}: {item.get('text')}"
+                    if not self.font_ok:
+                        text = text.replace("→", "->")
+                    story.append(self.p(text))
+            if len(cause_items) > MAX_ROWS:
+                story.append(self.cap_note(len(cause_items)))
+        actions = narrative.get("actions", [])
+        if isinstance(actions, list) and actions:
+            story.append(
+                Paragraph("Đề xuất ưu tiên" if lang == "vi" else "Prioritised actions", self.h2)
+            )
+            rows = []
+            for action in actions[:MAX_ROWS]:
+                if not isinstance(action, dict):
+                    continue
+                title = action.get("title", {})
+                impact = action.get("expected_impact", {})
+                rows.append(
+                    [
+                        title.get(lang) if isinstance(title, dict) else None,
+                        impact.get(lang) if isinstance(impact, dict) else None,
+                        action.get("bps_score"),
+                    ]
+                )
+            story.append(
+                self.data_table(
+                    [
+                        "Title" if lang == "en" else "Tiêu đề",
+                        "Expected impact" if lang == "en" else "Kết quả kỳ vọng",
+                        "BPS",
+                    ],
+                    rows,
+                )
+            )
+            if len(actions) > MAX_ROWS:
+                story.append(self.cap_note(len(actions)))
+
+    def progress_section(self, story: list) -> None:
+        """Batch 26.12: the unified report's progress comparison
+        with the previous unified report. No previous report prints
+        the honest note instead of invented deltas."""
+        progress = self.sections.get("progress")
+        if not isinstance(progress, dict):
+            return
+        lang = "vi" if (self.language == "vi" and self.font_ok) else "en"
+        story.append(Paragraph("Tiến triển" if lang == "vi" else "Progress", self.h1))
+        if not progress.get("previous_report_id"):
+            story.append(
+                self.p(
+                    "Chưa có báo cáo tổng hợp trước đó để so sánh."
+                    if lang == "vi"
+                    else "No previous unified report to compare with."
+                )
+            )
+            return
+        metrics = progress.get("metrics", {})
+        if not isinstance(metrics, dict) or not metrics:
+            story.append(self.no_data())
+            return
+        story.append(
+            self.data_table(
+                [
+                    "Metric" if lang == "en" else "Chỉ số",
+                    "Previous" if lang == "en" else "Trước đó",
+                    "Current" if lang == "en" else "Hiện tại",
+                    "Change" if lang == "en" else "Thay đổi",
+                ],
+                [
+                    [key, value.get("previous"), value.get("current"), value.get("delta")]
+                    for key, value in metrics.items()
+                    if isinstance(value, dict)
+                ],
+            )
+        )
+
     # -- build -----------------------------------------------------------
 
     def build(self) -> list:
@@ -600,6 +730,16 @@ class _Builder:
         elif report_type == ReportType.MANAGEMENT_SUMMARY:
             self.summary_section(story)
             self.executive_summary_section(story)
+            self.audit_section(story)
+            self.findings_section(story)
+            self.journey_section(story)
+            self.mining_section(story)
+            self.risk_section(story)
+            self.recommendations_section(story)
+        elif report_type == ReportType.UNIFIED:
+            self.summary_section(story)
+            self.narrative_section(story)
+            self.progress_section(story)
             self.audit_section(story)
             self.findings_section(story)
             self.journey_section(story)

@@ -93,7 +93,7 @@ const dict = {
     featureRisk: 'Risk Assessment',
     featureRiskDesc: 'Điểm TRS = 0.30S + 0.25V + 0.25U + 0.20E, mô hình học thuật đề xuất.',
     formulaNote:
-      'TRS và BPS là mô hình học thuật đề xuất, không phải chuẩn ngành.',
+      'TRS và BPS là thang điểm riêng của TrustCheckout, tính từ dữ liệu thật trên website của bạn.',
     notImplemented: 'Chưa triển khai',
     planned: 'Đã lên kế hoạch',
     viewDetails: 'Xem chi tiết',
@@ -197,7 +197,7 @@ const dict = {
     featureJourneyDesc: '5-step funnel from your real event data.',
     featureRisk: 'Risk Assessment',
     featureRiskDesc: 'TRS = 0.30S + 0.25V + 0.25U + 0.20E, a proposed academic model.',
-    formulaNote: 'TRS and BPS are proposed academic models, not industry standards.',
+    formulaNote: 'TRS and BPS are TrustCheckout\u2019s own scoring scales, computed from real data on your website.',
     notImplemented: 'Not implemented',
     planned: 'Planned',
     viewDetails: 'View details',

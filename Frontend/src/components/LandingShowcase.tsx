@@ -306,16 +306,18 @@ export function HeroProgress({ paused }: { paused: boolean }) {
  * Batch 26.9: the strip is no longer inside a boxed browser card —
  * it bleeds past the container to the viewport edge and dissolves
  * into the hero on its left (index.css: tc-hero-visual), OpenReplay
- * style. The chrome bar floats directly on the navy hero (white
- * text), and the mini cards are bright white panels even in dark
- * app theme (the light token set is forced by tc-hero-visual). The
- * strip viewport still clips the track (overflow-hidden) and fades
- * both edges (tc-hero-strip), so no card ever renders outside the
- * visual. */
+ * style. Batch 26.11: that left edge is a wavy S-curve (SVG mask)
+ * instead of a straight line, and the cards are bigger
+ * (340/360px instead of 280/300px). The chrome bar floats directly
+ * on the navy hero (white text), and the mini cards are bright white
+ * panels even in dark app theme (the light token set is forced by
+ * tc-hero-visual). The strip viewport still clips the track
+ * (overflow-hidden) and fades both edges (tc-hero-strip), so no card
+ * ever renders outside the visual. */
 export function HeroCarousel({ c, paused }: { c: Copy; paused: boolean }) {
   const reduced = usePrefersReducedMotion()
   const slides = HERO_VISUALS.map((Visual, i) => (
-    <div key={c.showcase[i].tab} className="w-[280px] shrink-0 sm:w-[300px]">
+    <div key={c.showcase[i].tab} className="w-[340px] shrink-0 sm:w-[360px]">
       <Visual c={c} />
     </div>
   ))
@@ -326,7 +328,7 @@ export function HeroCarousel({ c, paused }: { c: Copy; paused: boolean }) {
         <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
         <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
         <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
-        <span className="ml-2 text-[15px] font-extrabold">
+        <span className="ml-2 text-base font-extrabold">
           {c.demoTitle} — {DEMO.site}
         </span>
         <DemoBadge label={c.demoBadge} />

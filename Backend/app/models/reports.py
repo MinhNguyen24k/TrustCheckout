@@ -10,11 +10,13 @@ new generation creates a new row.
 
 OrganizationSettings is one row per organization (1:1). The
 notification preferences record what the organization *wants* to
-be told. ``notify_audit_completed`` actually sends an email to
-the org owners when SMTP is configured (see
-``app.services.email_service``); ``notify_risk_computed`` and
-``notify_recommendation_approved`` are still stored preferences
-only — no mail exists for them yet.
+be told. All three toggles send real mail when opted in (see
+``app.services.email_service``): ``notify_audit_completed`` on
+audit finish, ``notify_risk_computed`` on risk computation, and
+``notify_recommendation_approved`` on approval. (An older version
+of this docstring said the latter two were stored preferences
+only; the notify functions and their call sites were added after
+that was written — batch #26.5 note, 2026-12-08.)
 
 ActivityLog is append-only: one row per key action (audit created,
 finding reviewed, risk computed, recommendation status changed,
@@ -52,6 +54,13 @@ class ReportType(enum.StrEnum):
     RISK_ASSESSMENT = "risk_assessment"
     MANAGEMENT_SUMMARY = "management_summary"
     IMPROVEMENT_PROGRESS = "improvement_progress"
+    # Batch 26.12: the single unified report — one report that
+    # reads every feature's data (audit, findings, journey, process
+    # mining, risk, recommendations) and narrates what it means,
+    # where the problems are, why, and what to do first. The seven
+    # old types stay valid for stored snapshots and the extension
+    # per-scan flow; only the UI stops offering them for new reports.
+    UNIFIED = "unified"
 
 
 # Report types that need a website: the five single-source reports
@@ -75,6 +84,7 @@ REPORT_TYPE_LABELS: dict[ReportType, str] = {
     ReportType.RISK_ASSESSMENT: "Risk Assessment Report",
     ReportType.MANAGEMENT_SUMMARY: "Management Summary",
     ReportType.IMPROVEMENT_PROGRESS: "Improvement Progress Report",
+    ReportType.UNIFIED: "Unified Report",
 }
 
 

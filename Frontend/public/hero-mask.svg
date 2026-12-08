@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" preserveAspectRatio="none">
+  <!--
+    Hero visual mask (batch 26.11): the left boundary is a gentle
+    S-curve instead of a straight vertical line, filled with a
+    horizontal gradient (black -> white over the first 24% of the
+    width) so the edge stays a soft fade, not a hard cut. Used as a
+    CSS mask on .tc-hero-visual (index.css), stretched over the whole
+    visual with mask-size: 100% 100%.
+
+    Kept as a separate file (not a data URI): Vite + lightningcss
+    mangle the url(#g) gradient reference and % escapes inside a
+    data-URI mask at build time.
+  -->
+  <defs>
+    <linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="24" y2="0">
+      <stop offset="0" stop-color="#000" />
+      <stop offset="1" stop-color="#fff" />
+    </linearGradient>
+  </defs>
+  <path d="M100 0 L16 0 C6 20 6 32 12 50 C18 68 20 80 14 100 L100 100 Z" fill="url(#g)" />
+</svg>

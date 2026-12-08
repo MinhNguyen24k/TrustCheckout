@@ -47,10 +47,8 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     orgWide: 'Toàn tổ chức (không chọn website)',
     generate: 'Tạo báo cáo',
     generating: 'Đang tạo…',
-    websiteRequired:
-      'Loại báo cáo này bắt buộc phải chọn website.',
     list: 'Báo cáo đã tạo',
-    noReports: 'Chưa có báo cáo nào. Chọn loại báo cáo và tạo báo cáo đầu tiên.',
+    noReports: 'Chưa có báo cáo nào. Chọn website (hoặc toàn tổ chức) và tạo báo cáo tổng hợp đầu tiên.',
     detail: 'Nội dung snapshot đã lưu (chỉ đọc)',
     exportJson: 'Xuất JSON',
     exportCsv: 'Xuất CSV',
@@ -79,6 +77,25 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     secRecs: 'Khuyến nghị',
     secRiskTrend: 'Xu hướng rủi ro',
     secExecutive: 'Tóm tắt điều hành',
+    unifiedLabel: 'Báo cáo tổng hợp',
+    secNarrative: 'Nhận định tổng hợp',
+    secMeaning: 'Ý nghĩa',
+    secIssues: 'Vấn đề',
+    secCauses: 'Nguyên nhân',
+    secActions: 'Đề xuất ưu tiên',
+    secProgress: 'Tiến triển',
+    aiLabel: 'Trả lời bởi AI',
+    noPrevious: 'Chưa có báo cáo tổng hợp trước đó để so sánh.',
+    noIssues: 'Không có vấn đề nào được ghi nhận từ dữ liệu hiện có.',
+    noCauses: 'Chưa xác định được nguyên nhân cụ thể từ dữ liệu hiện có.',
+    colWhere: 'Ở đâu',
+    colEvidence: 'Bằng chứng',
+    colIssue: 'Vấn đề',
+    colExpectedImpact: 'Kết quả kỳ vọng',
+    colPrevious: 'Trước đó',
+    colCurrent: 'Hiện tại',
+    colChange: 'Thay đổi',
+    colMetric: 'Chỉ số',
     totalJobs: 'Tổng số job',
     pagesCollected: 'Trang đã quét',
     pagesFailed: 'Trang lỗi',
@@ -153,9 +170,8 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     orgWide: 'Org-wide (no website)',
     generate: 'Generate report',
     generating: 'Generating…',
-    websiteRequired: 'This report type requires a website.',
     list: 'Generated reports',
-    noReports: 'No reports yet. Pick a report type and generate the first one.',
+    noReports: 'No reports yet. Pick a website (or org-wide) and generate the first unified report.',
     detail: 'Stored snapshot content (read-only)',
     exportJson: 'Export JSON',
     exportCsv: 'Export CSV',
@@ -184,6 +200,25 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     secRecs: 'Recommendations',
     secRiskTrend: 'Risk Trend',
     secExecutive: 'Executive summary',
+    unifiedLabel: 'Unified Report',
+    secNarrative: 'Unified narrative',
+    secMeaning: 'What it means',
+    secIssues: 'Issues',
+    secCauses: 'Causes',
+    secActions: 'Prioritised actions',
+    secProgress: 'Progress',
+    aiLabel: 'AI-generated',
+    noPrevious: 'No previous unified report to compare with.',
+    noIssues: 'No issues found in the current data.',
+    noCauses: 'No specific cause could be identified from the current data.',
+    colWhere: 'Where',
+    colEvidence: 'Evidence',
+    colIssue: 'Issue',
+    colExpectedImpact: 'Expected impact',
+    colPrevious: 'Previous',
+    colCurrent: 'Current',
+    colChange: 'Change',
+    colMetric: 'Metric',
     totalJobs: 'Total jobs',
     pagesCollected: 'Pages collected',
     pagesFailed: 'Pages failed',
@@ -251,25 +286,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     colMax: 'Max (s)',
   },
 }
-
-/** Exact report_type strings the backend expects (ReportType enum). */
-const REPORT_TYPES = [
-  { value: 'audit', label: 'Website Audit Report' },
-  { value: 'dark_pattern_findings', label: 'Dark Pattern Findings Report' },
-  { value: 'customer_journey', label: 'Customer Journey Report' },
-  { value: 'process_mining', label: 'Process Mining Report' },
-  { value: 'risk_assessment', label: 'Risk Assessment Report' },
-  { value: 'management_summary', label: 'Management Summary' },
-  { value: 'improvement_progress', label: 'Improvement Progress Report' },
-] as const
-
-const WEBSITE_REQUIRED = new Set([
-  'audit',
-  'dark_pattern_findings',
-  'customer_journey',
-  'process_mining',
-  'risk_assessment',
-])
 
 /** Backend returns extra fields (label/title/summary/scope) the
  *  shared Report type does not declare. */
@@ -938,6 +954,177 @@ function RiskTrendSection({ section: trend, s, noData }: RecordSectionProps) {
   )
 }
 
+/** Batch 26.12: the unified report's narrative — meaning, issues,
+ *  causes and AI-prioritised actions, written at generation time.
+ *  The AI badge shows only when the snapshot says this language
+ *  was written by Gemini (ai_generated). */
+function NarrativeSection({
+  section: narrative,
+  s,
+  lang,
+}: {
+  section: Record<string, unknown>
+  s: DetailStrings
+  lang: Lang
+}) {
+  const aiGenerated = asRecord(narrative.ai_generated)
+  const isAi = aiGenerated[lang] === true
+  const meaning = asRecord(narrative.meaning)
+  const meaningText = str(meaning[lang])
+  const issues = asArr(asRecord(narrative.issues)[lang])
+  const causes = asArr(asRecord(narrative.causes)[lang])
+  const actions = asArr(narrative.actions)
+  return (
+    <div className="space-y-4">
+      {isAi ? <Badge>{s.aiLabel}</Badge> : null}
+      {meaningText ? (
+        <div>
+          <h4 className="mb-2 text-sm font-semibold">{s.secMeaning}</h4>
+          <div className="space-y-3">
+            {meaningText.split('\n\n').map((para, i) => (
+              <p key={i} className="whitespace-pre-line text-sm leading-relaxed">
+                {para}
+              </p>
+            ))}
+          </div>
+        </div>
+      ) : null}
+      <div>
+        <h4 className="mb-2 text-sm font-semibold">{s.secIssues}</h4>
+        {issues.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{s.noIssues}</p>
+        ) : (
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{s.colSeverity}</TableHead>
+                  <TableHead>{s.colWhere}</TableHead>
+                  <TableHead>{s.colIssue}</TableHead>
+                  <TableHead>{s.colEvidence}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {issues.slice(0, MAX_ROWS).map((item, i) => {
+                  const row = asRecord(item)
+                  const severity =
+                    typeof row.severity === 'string' ? row.severity : ''
+                  return (
+                    <TableRow key={i}>
+                      <TableCell>
+                        {severity ? severityLabel(severity, lang) : '—'}
+                      </TableCell>
+                      <TableCell>{fmtVal(row.where, s.yes, s.no)}</TableCell>
+                      <TableCell>{fmtVal(row.text, s.yes, s.no)}</TableCell>
+                      <TableCell>{fmtVal(row.evidence, s.yes, s.no)}</TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+            <CapNote s={s} total={issues.length} />
+          </div>
+        )}
+      </div>
+      <div>
+        <h4 className="mb-2 text-sm font-semibold">{s.secCauses}</h4>
+        {causes.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{s.noCauses}</p>
+        ) : (
+          <ul className="list-disc space-y-2 pl-5 text-sm">
+            {causes.slice(0, MAX_ROWS).map((item, i) => {
+              const row = asRecord(item)
+              return (
+                <li key={i}>
+                  <span className="font-medium">
+                    {fmtVal(row.evidence, s.yes, s.no)}:
+                  </span>{' '}
+                  {fmtVal(row.text, s.yes, s.no)}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        <CapNote s={s} total={causes.length} />
+      </div>
+      {actions.length > 0 ? (
+        <div>
+          <h4 className="mb-2 text-sm font-semibold">{s.secActions}</h4>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{s.colTitle}</TableHead>
+                  <TableHead>{s.colExpectedImpact}</TableHead>
+                  <TableHead>{s.colBps}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {actions.slice(0, MAX_ROWS).map((item, i) => {
+                  const row = asRecord(item)
+                  const title = asRecord(row.title)
+                  const impact = asRecord(row.expected_impact)
+                  return (
+                    <TableRow key={str(row.recommendation_id) ?? i}>
+                      <TableCell className="font-medium">
+                        {fmtVal(title[lang], s.yes, s.no)}
+                      </TableCell>
+                      <TableCell>{fmtVal(impact[lang], s.yes, s.no)}</TableCell>
+                      <TableCell>{fmtVal(row.bps_score, s.yes, s.no)}</TableCell>
+                    </TableRow>
+                  )
+                })}
+              </TableBody>
+            </Table>
+            <CapNote s={s} total={actions.length} />
+          </div>
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** Batch 26.12: the unified report's progress — key numbers vs
+ *  the most recent previous unified report for the same scope.
+ *  A first report honestly says there is no previous report. */
+function ProgressSection({ section: progress, s, noData }: RecordSectionProps) {
+  const metrics = asRecord(progress.metrics)
+  const entries = Object.entries(metrics)
+  if (!str(progress.previous_report_id)) {
+    return <p className="text-sm text-muted-foreground">{s.noPrevious}</p>
+  }
+  if (entries.length === 0) {
+    return <p className="text-sm text-muted-foreground">{noData}</p>
+  }
+  return (
+    <div className="overflow-x-auto">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>{s.colMetric}</TableHead>
+            <TableHead>{s.colPrevious}</TableHead>
+            <TableHead>{s.colCurrent}</TableHead>
+            <TableHead>{s.colChange}</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {entries.map(([key, value]) => {
+            const m = asRecord(value)
+            return (
+              <TableRow key={key}>
+                <TableCell className="font-medium">{humanKey(key)}</TableCell>
+                <TableCell>{fmtVal(m.previous, s.yes, s.no)}</TableCell>
+                <TableCell>{fmtVal(m.current, s.yes, s.no)}</TableCell>
+                <TableCell>{fmtVal(m.delta, s.yes, s.no)}</TableCell>
+              </TableRow>
+            )
+          })}
+        </TableBody>
+      </Table>
+    </div>
+  )
+}
+
 /** Formatted, read-only rendering of one stored report snapshot. */
 function ReportDetail({
   detail,
@@ -1006,7 +1193,7 @@ function ReportDetail({
 
       <KvTable
         rows={[
-          [s.reportType, content.label ?? type],
+          [s.reportType, type === 'unified' ? s.unifiedLabel : (content.label ?? type)],
           [s.orgLabel, org.name],
           [s.website, websiteText],
           [s.periodStart, str(period.start)?.slice(0, 19) ?? null],
@@ -1053,7 +1240,26 @@ function ReportDetail({
         </DetailSection>
       ) : null}
 
-      {type === 'audit' || type === 'management_summary' ? (
+      {type === 'unified' ? (
+        <DetailSection title={s.secNarrative}>
+          <NarrativeSection
+            section={asRecord(sections.narrative)}
+            s={s}
+            lang={lang}
+          />
+        </DetailSection>
+      ) : null}
+      {type === 'unified' ? (
+        <DetailSection title={s.secProgress}>
+          <ProgressSection
+            section={asRecord(sections.progress)}
+            s={s}
+            noData={noData}
+          />
+        </DetailSection>
+      ) : null}
+
+      {type === 'audit' || type === 'management_summary' || type === 'unified' ? (
         <DetailSection title={s.secAudit}>
           <AuditSection
             section={asRecord(sections.audit)}
@@ -1064,7 +1270,8 @@ function ReportDetail({
       ) : null}
       {type === 'dark_pattern_findings' ||
       type === 'management_summary' ||
-      type === 'improvement_progress' ? (
+      type === 'improvement_progress' ||
+      type === 'unified' ? (
         <DetailSection title={s.secFindings}>
           <FindingsSection
             section={asRecord(sections.findings)}
@@ -1073,7 +1280,7 @@ function ReportDetail({
           />
         </DetailSection>
       ) : null}
-      {type === 'customer_journey' || type === 'management_summary' ? (
+      {type === 'customer_journey' || type === 'management_summary' || type === 'unified' ? (
         <DetailSection title={s.secJourney}>
           <JourneySection
             section={sections.journey ? asRecord(sections.journey) : null}
@@ -1082,7 +1289,7 @@ function ReportDetail({
           />
         </DetailSection>
       ) : null}
-      {type === 'process_mining' || type === 'management_summary' ? (
+      {type === 'process_mining' || type === 'management_summary' || type === 'unified' ? (
         <DetailSection title={s.secMining}>
           <MiningSection
             section={sections.process_mining ? asRecord(sections.process_mining) : null}
@@ -1091,7 +1298,7 @@ function ReportDetail({
           />
         </DetailSection>
       ) : null}
-      {type === 'risk_assessment' || type === 'management_summary' ? (
+      {type === 'risk_assessment' || type === 'management_summary' || type === 'unified' ? (
         <DetailSection title={s.secRisk}>
           <RiskSection
             section={asRecord(sections.risk)}
@@ -1100,7 +1307,7 @@ function ReportDetail({
           />
         </DetailSection>
       ) : null}
-      {type === 'management_summary' || type === 'improvement_progress' ? (
+      {type === 'management_summary' || type === 'improvement_progress' || type === 'unified' ? (
         <DetailSection title={s.secRecs}>
           <RecommendationsSection
             section={asRecord(sections.recommendations)}
@@ -1145,7 +1352,6 @@ export function ReportsPage() {
   const { org, orgsLoading } = useOrg()
   const timeZone = useOrgTimezone()
   const queryClient = useQueryClient()
-  const [reportType, setReportType] = useState<string>('management_summary')
   const [websiteId, setWebsiteId] = useState<string>('org-wide')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
@@ -1165,13 +1371,11 @@ export function ReportsPage() {
 
   const generate = useMutation({
     mutationFn: () => {
-      const needsWebsite = WEBSITE_REQUIRED.has(reportType)
       const website = websiteId === 'org-wide' ? undefined : websiteId
-      if (needsWebsite && !website) {
-        throw new Error(s.websiteRequired)
-      }
+      // Batch 26.12: there is only one report type now — the form
+      // always creates a unified report.
       return reportApi.create(org!.id, {
-        report_type: reportType,
+        report_type: 'unified',
         website_id: website,
       })
     },
@@ -1195,8 +1399,6 @@ export function ReportsPage() {
 
   const reports = (listQuery.data?.items ?? []) as ReportWire[]
   const detail = (detailQuery.data ?? null) as ReportWire | null
-  const needsWebsite = WEBSITE_REQUIRED.has(reportType)
-  const canGenerate = !needsWebsite || websiteId !== 'org-wide'
 
   return (
     <>
@@ -1205,30 +1407,13 @@ export function ReportsPage() {
       <Card className="mb-6">
         <CardContent className="flex flex-wrap items-end gap-4 pt-6">
           <div className="w-80 max-w-full space-y-1">
-            <label className="text-sm font-medium">{s.reportType}</label>
-            <Select value={reportType} onValueChange={setReportType}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {REPORT_TYPES.map((rt) => (
-                  <SelectItem key={rt.value} value={rt.value}>
-                    {rt.label}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </div>
-          <div className="w-80 max-w-full space-y-1">
             <label className="text-sm font-medium">{s.website}</label>
             <Select value={websiteId} onValueChange={setWebsiteId}>
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                {!needsWebsite ? (
-                  <SelectItem value="org-wide">{s.orgWide}</SelectItem>
-                ) : null}
+                <SelectItem value="org-wide">{s.orgWide}</SelectItem>
                 {(websites ?? []).map((w) => (
                   <SelectItem key={w.id} value={w.id}>
                     {w.name} — {w.url}
@@ -1239,7 +1424,7 @@ export function ReportsPage() {
           </div>
           <Button
             onClick={() => void generate.mutate()}
-            disabled={!canGenerate || generate.isPending}
+            disabled={generate.isPending}
           >
             {generate.isPending ? s.generating : s.generate}
           </Button>
@@ -1284,7 +1469,9 @@ export function ReportsPage() {
                       className={selectedId === r.id ? 'bg-muted/50' : undefined}
                     >
                       <TableCell>
-                        <div className="font-medium">{r.label ?? r.report_type}</div>
+                        <div className="font-medium">
+                          {r.report_type === 'unified' ? s.unifiedLabel : (r.label ?? r.report_type)}
+                        </div>
                         <div className="text-xs text-muted-foreground">
                           {r.title ?? r.report_type}
                         </div>

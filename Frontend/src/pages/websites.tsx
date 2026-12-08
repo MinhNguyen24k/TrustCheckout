@@ -11,9 +11,8 @@ import {
   LoadingState,
   PageHeader,
   fmtDate,
-  statusVariant,
 } from '@/components/common'
-import { Alert, Badge, Label } from '@/components/ui/misc'
+import { Alert, Label } from '@/components/ui/misc'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input, Textarea } from '@/components/ui/input'
@@ -276,7 +275,6 @@ export function WebsitesPage() {
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-medium">{w.name}</span>
-                      <Badge variant={statusVariant(w.status)}>{w.status}</Badge>
                     </div>
                     <a
                       href={w.url}

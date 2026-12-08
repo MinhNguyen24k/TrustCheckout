@@ -1436,6 +1436,111 @@ async def get_platform_health(settings: Settings, db: AsyncSession) -> dict:
     }
 
 
+async def _entity_labels(
+    db: AsyncSession, entries: list[AdminActionLog]
+) -> dict[str, tuple[str | None, str | None]]:
+    """Display names for log targets, keyed by entry id.
+
+    The recorded ``detail`` wins (it survives the target being deleted
+    later — the log must show what was true when the action happened);
+    a live row is the fallback for entries recorded without a name.
+    Returns (label, sublabel); both None means the caller renders the
+    ``type (id8)`` fallback.
+    """
+    user_ids: set[uuid.UUID] = set()
+    org_ids: set[uuid.UUID] = set()
+    plan_ids: set[uuid.UUID] = set()
+    sub_ids: set[uuid.UUID] = set()
+    for e in entries:
+        if e.entity_id is None:
+            continue
+        detail = e.detail or {}
+        # A live lookup is needed whenever the recorded detail has no
+        # display name — even when it has an email or plan code, the
+        # live name is nicer than the recorded identifier.
+        if e.entity_type == "user" and not detail.get("name"):
+            user_ids.add(e.entity_id)
+        elif e.entity_type == "organization" and not detail.get("name"):
+            org_ids.add(e.entity_id)
+        elif e.entity_type == "plan" and not detail.get("name"):
+            plan_ids.add(e.entity_id)
+        elif e.entity_type == "subscription" and not detail.get("plan_code"):
+            sub_ids.add(e.entity_id)
+    users: dict[str, User] = {}
+    if user_ids:
+        rows = await db.execute(select(User).where(User.id.in_(user_ids)))
+        users = {str(u.id): u for u in rows.scalars().all()}
+    orgs: dict[str, Organization] = {}
+    if org_ids:
+        rows = await db.execute(select(Organization).where(Organization.id.in_(org_ids)))
+        orgs = {str(o.id): o for o in rows.scalars().all()}
+    plans: dict[str, Plan] = {}
+    if plan_ids:
+        rows = await db.execute(select(Plan).where(Plan.id.in_(plan_ids)))
+        plans = {str(p.id): p for p in rows.scalars().all()}
+    # Subscriptions resolve to their plan code; fetch the plan via the sub.
+    sub_plan_codes: dict[str, str] = {}
+    if sub_ids:
+        rows = await db.execute(select(Subscription).where(Subscription.id.in_(sub_ids)))
+        subs = list(rows.scalars().all())
+        plan_ids_of_subs = {s.plan_id for s in subs if s.plan_id is not None}
+        if plan_ids_of_subs:
+            plan_rows = await db.execute(select(Plan).where(Plan.id.in_(plan_ids_of_subs)))
+            plans_by_id = {str(p.id): p for p in plan_rows.scalars().all()}
+            sub_plan_codes = {
+                str(s.id): plans_by_id[str(s.plan_id)].code
+                for s in subs
+                if s.plan_id is not None and str(s.plan_id) in plans_by_id
+            }
+    # Org names for subscription sublabels (via the entry's organization_id).
+    sub_org_names: dict[str, str] = {}
+    sub_org_ids = {
+        e.organization_id
+        for e in entries
+        if e.entity_type == "subscription" and e.organization_id is not None
+    }
+    if sub_org_ids:
+        rows = await db.execute(select(Organization).where(Organization.id.in_(sub_org_ids)))
+        sub_org_names = {str(o.id): o.name for o in rows.scalars().all()}
+
+    out: dict[str, tuple[str | None, str | None]] = {}
+    for e in entries:
+        detail = e.detail or {}
+        label: str | None = None
+        sublabel: str | None = None
+        if e.entity_type == "user":
+            live = users.get(str(e.entity_id)) if e.entity_id else None
+            label = (
+                detail.get("name")
+                or (live.name if live else None)
+                or detail.get("email")
+                or (live.email if live else None)
+            )
+            email = detail.get("email") or (live.email if live else None)
+            if email and email != label:
+                sublabel = email
+        elif e.entity_type == "organization":
+            live = orgs.get(str(e.entity_id)) if e.entity_id else None
+            label = detail.get("name") or (live.name if live else None)
+        elif e.entity_type == "plan":
+            live = plans.get(str(e.entity_id)) if e.entity_id else None
+            label = (
+                detail.get("name")
+                or (live.name if live else None)
+                or detail.get("plan_code")
+                or (live.code if live else None)
+            )
+            code = detail.get("plan_code") or (live.code if live else None)
+            if code and code != label:
+                sublabel = code
+        elif e.entity_type == "subscription":
+            label = detail.get("plan_code") or sub_plan_codes.get(str(e.entity_id))
+            if e.organization_id is not None:
+                sublabel = sub_org_names.get(str(e.organization_id))
+        out[str(e.id)] = (label, sublabel)
+    return out
+
+
 async def list_admin_actions(
     db: AsyncSession,
     page: int,
@@ -1457,6 +1562,7 @@ async def list_admin_actions(
     if actor_ids:
         users = await db.execute(select(User).where(User.id.in_(actor_ids)))
         actors = {str(u.id): u.email for u in users.scalars().all()}
+    labels = await _entity_labels(db, entries)
     return [
         {
             "id": str(e.id),
@@ -1466,6 +1572,8 @@ async def list_admin_actions(
             "action": e.action,
             "entity_type": e.entity_type,
             "entity_id": str(e.entity_id) if e.entity_id else None,
+            "entity_label": labels[str(e.id)][0],
+            "entity_sublabel": labels[str(e.id)][1],
             "detail": e.detail or {},
             "created_at": _iso(e.created_at),
         }

@@ -286,7 +286,61 @@ def test_admin_plans_list_and_update(client, tmp_path):
     assert len(entries) == 1
     assert entries[0]["actor_email"] == admin_email
     assert entries[0]["entity_type"] == "plan"
+    assert entries[0]["entity_label"] == "Starter"
     assert entries[0]["detail"]["changes"]["price_monthly_vnd"]["to"] == 349_000
+
+
+def test_admin_activity_entity_labels(client, tmp_path):
+    """The action log shows target names, not raw ids: a user target
+    shows the name + email, and the recorded detail still names the
+    target after the row is deleted."""
+    make_admin(client, tmp_path)
+    target_email = unique_email("target")
+    response = client.post(
+        "/api/v1/admin/users",
+        json={"name": "Test User", "email": target_email, "password": "CorrectHorse123"},
+    )
+    assert response.status_code == 201, response.text
+    target_id = response.json()["id"]
+
+    # Grant platform admin: the entry names the target user.
+    response = client.patch(
+        f"/api/v1/admin/users/{target_id}/platform-admin",
+        json={"is_platform_admin": True},
+    )
+    assert response.status_code == 200, response.text
+
+    response = client.get("/api/v1/admin/activity?action=admin.platform_admin_granted")
+    assert response.status_code == 200, response.text
+    entries = response.json()["items"]
+    assert len(entries) == 1
+    assert entries[0]["entity_type"] == "user"
+    assert entries[0]["entity_label"] == "Test User"
+    assert entries[0]["entity_sublabel"] == target_email
+
+    # The create entry names the user from its recorded detail.
+    response = client.get("/api/v1/admin/activity?action=admin.user_created")
+    assert response.status_code == 200, response.text
+    entries = response.json()["items"]
+    assert len(entries) == 1
+    assert entries[0]["entity_label"] == "Test User"
+    assert entries[0]["entity_sublabel"] == target_email
+
+    # Delete the user: the row is gone, but the log still names the
+    # target — the grant entry falls back to the email recorded in
+    # its detail, and the create entry keeps the recorded name.
+    response = client.delete(f"/api/v1/admin/users/{target_id}")
+    assert response.status_code == 200, response.text
+    response = client.get("/api/v1/admin/activity?action=admin.platform_admin_granted")
+    entries = response.json()["items"]
+    assert len(entries) == 1
+    assert entries[0]["entity_label"] == target_email
+    assert entries[0]["entity_sublabel"] is None
+    response = client.get("/api/v1/admin/activity?action=admin.user_created")
+    entries = response.json()["items"]
+    assert len(entries) == 1
+    assert entries[0]["entity_label"] == "Test User"
+    assert entries[0]["entity_sublabel"] == target_email
 
 
 def test_admin_health(client, tmp_path):

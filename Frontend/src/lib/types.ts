@@ -651,6 +651,8 @@ export interface AdminActionLogEntry {
   action: string
   entity_type: string
   entity_id?: string | null
+  entity_label?: string | null
+  entity_sublabel?: string | null
   detail?: Record<string, unknown>
   created_at?: string
 }
