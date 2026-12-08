@@ -94,7 +94,9 @@ export function GoogleButton() {
   // official button into the container. Re-renders when the width,
   // theme or language changes: dark mode gets the black variant,
   // light mode the white outline variant, and the label follows the
-  // app language.
+  // app language. Size stays "medium" on purpose: Google only renders
+  // the personalized "Sign in as <name>" button (with avatar + email)
+  // at the large size, and Alan wants the plain generic label.
   useEffect(() => {
     if (!GOOGLE_CLIENT_ID) return
     let cancelled = false
@@ -109,7 +111,7 @@ export function GoogleButton() {
       window.google.accounts.id.renderButton(el, {
         type: 'standard',
         theme: theme === 'dark' ? 'filled_black' : 'outline',
-        size: 'large',
+        size: 'medium',
         text: 'signin_with',
         shape: 'rectangular',
         logo_alignment: 'left',
@@ -152,7 +154,7 @@ export function GoogleButton() {
 
   return (
     <div className="space-y-2">
-      <div ref={measureRef} className="flex min-h-10 w-full justify-center" />
+      <div ref={measureRef} className="flex min-h-10 w-full items-center justify-center" />
       {error ? <Alert>{error}</Alert> : null}
     </div>
   )

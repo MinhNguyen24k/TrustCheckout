@@ -322,12 +322,13 @@ export function LandingPage() {
             </div>
           </nav>
 
-          {/* Split hero (batch #16): text left, sliding strip right on
-              desktop; stacked (text first) on mobile. Batch 26.9: the
-              strip is no longer a boxed card — it bleeds to the
-              viewport edge and dissolves into the hero (tc-hero-visual),
-              OpenReplay style. */}
-          <div className="grid items-center gap-12 pb-16 pt-12 lg:grid-cols-[1.02fr_1fr] lg:gap-14 lg:pt-16">
+          {/* Split hero (batch #16): text left, large product panel
+              right on desktop; stacked (text first) on mobile. Batch
+              26.16: the panel is 66vw wide, pulled left under the
+              text column (which stays above it) and bleeds to the
+              viewport edge, dissolving into the hero
+              (tc-hero-visual), OpenReplay style. */}
+          <div className="grid items-center gap-12 pb-14 pt-12 lg:grid-cols-[0.92fr_1.08fr] lg:gap-10 lg:pb-10 lg:pt-10">
             <div className="relative z-[2] text-left">
               <h1 className="max-w-[600px] text-[clamp(38px,4.8vw,62px)] font-extrabold leading-[1.05] tracking-[-0.03em]">
                 {c.heroH1a}
@@ -381,8 +382,8 @@ export function LandingPage() {
               </p>
             </div>
             </div>
-            <div className="relative z-[2] min-w-0">
-              <div className="tc-hero-visual lg:-ml-8">
+            <div className="relative z-[1] min-w-0">
+              <div className="tc-hero-visual lg:-ml-[11vw]">
                 <div aria-hidden="true" className="tc-hero-demo-glow" />
                 <HeroCarousel c={c} paused={heroPaused} />
               </div>

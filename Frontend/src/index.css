@@ -167,11 +167,15 @@
   pointer-events: none;
 }
 
-/* Hero demo visual (batch 26.9, OpenReplay-style): the demo strip is
- * no longer a boxed card. On desktop it is wider than its column and
- * bleeds past the container to the viewport edge (the hero header
- * clips it), and its left edge dissolves into the navy hero with a
- * gradient mask — floating product panels, not a stiff box.
+/* Hero demo visual (batch 26.9, enlarged in 26.16): a large
+ * OpenReplay-style product panel, wider than its column so it bleeds
+ * past the container to the viewport edge (the hero header clips it).
+ * Its left edge is a broad arc (clip-path ellipse) dissolving into
+ * the navy hero with an alpha gradient mask — floating product
+ * panels, not a stiff box. Batch 26.11's SVG mask filled the wave
+ * with an opaque black-to-white gradient; CSS image masks read the
+ * alpha channel, so that gradient produced a hard cut and the fade
+ * disappeared. The mask below fades alpha directly.
  *
  * The light token set is forced here, so the demo cards stay bright
  * white panels on the dark hero even when the app theme is dark:
@@ -194,20 +198,26 @@
 
 @media (min-width: 1024px) {
   .tc-hero-visual {
-    width: 54vw;
+    width: 66vw;
     max-width: none;
-    /* Wavy left edge (batch 26.11): an SVG mask (public/hero-mask.svg)
-     * whose left boundary is a gentle S-curve instead of a straight
-     * vertical line, filled with a horizontal gradient so the edge
-     * stays a soft fade, not a hard cut. mask-size stretches the
-     * 100x100 viewBox over the whole visual; the wave amplitude is
-     * ~12% of its width. */
-    mask-image: url('/hero-mask.svg');
-    mask-size: 100% 100%;
-    mask-repeat: no-repeat;
-    -webkit-mask-image: url('/hero-mask.svg');
-    -webkit-mask-size: 100% 100%;
-    -webkit-mask-repeat: no-repeat;
+    clip-path: ellipse(118% 108% at 118% 50%);
+    -webkit-clip-path: ellipse(118% 108% at 118% 50%);
+    mask-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.1) 6%,
+      rgba(0, 0, 0, 0.32) 14%,
+      rgba(0, 0, 0, 0.68) 22%,
+      black 30%
+    );
+    -webkit-mask-image: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.1) 6%,
+      rgba(0, 0, 0, 0.32) 14%,
+      rgba(0, 0, 0, 0.68) 22%,
+      black 30%
+    );
   }
 }
 
@@ -252,16 +262,22 @@
   animation: tc-fade-slide-in 0.55s ease both;
 }
 
-/* Hero strip: the track holds two identical sets of cards and slides
- * left by exactly one set (25s = 5 cards x 5s each), then loops. */
+/* Hero strip: each track holds two identical sets of cards and slides
+ * left by exactly one set, then loops. The second row runs in reverse
+ * (batch 26.16) so the enlarged panel reads as a moving product
+ * surface rather than one thin strip. */
 @keyframes tc-marquee {
   from { transform: translateX(0); }
   to { transform: translateX(-50%); }
 }
 
 .tc-marquee-track {
-  animation: tc-marquee 25s linear infinite;
+  animation: tc-marquee 30s linear infinite;
   will-change: transform;
+}
+
+.tc-marquee-track-reverse {
+  animation-direction: reverse;
 }
 
 /* The strip viewport fades BOTH edges (batch #16: the old mask faded
@@ -272,20 +288,8 @@
  * overflow-hidden on the strip element is what clips the track; the
  * mask only softens the cut. */
 .tc-hero-strip {
-  mask-image: linear-gradient(90deg, transparent 0%, black 10%, black 88%, transparent 100%);
-  -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 10%, black 88%, transparent 100%);
-}
-
-.tc-hero-arc {
-  position: absolute;
-  right: -22%;
-  top: -30%;
-  width: 560px;
-  height: 560px;
-  border-radius: 50%;
-  pointer-events: none;
-  background:
-    radial-gradient(closest-side, rgba(95, 211, 179, 0.22), rgba(14, 124, 102, 0.08) 55%, transparent 72%);
+  mask-image: linear-gradient(90deg, transparent 0%, black 14%, black 92%, transparent 100%);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 14%, black 92%, transparent 100%);
 }
 
 @media (prefers-reduced-motion: reduce) {

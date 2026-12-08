@@ -102,9 +102,9 @@ function MiniCard({
   children: React.ReactNode
 }) {
   return (
-    <div className="w-full rounded-[14px] border bg-card p-4 text-left text-foreground shadow-[0_14px_34px_rgba(8,20,38,0.12)]">
-      <div className="mb-2 flex items-center justify-between gap-2">
-        <h5 className="text-sm font-bold">{title}</h5>
+    <div className="w-full rounded-[16px] border bg-card p-5 text-left text-foreground shadow-[0_14px_34px_rgba(8,20,38,0.12)]">
+      <div className="mb-3 flex items-center justify-between gap-2">
+        <h5 className="text-base font-bold">{title}</h5>
         {badge}
       </div>
       {children}
@@ -114,7 +114,7 @@ function MiniCard({
 
 function StatRow({ label, value, accent }: { label: string; value: string; accent?: boolean }) {
   return (
-    <div className="flex justify-between border-t py-1.5 text-[12.5px] first:border-t-0">
+    <div className="flex justify-between border-t py-2 text-sm first:border-t-0">
       <span>{label}</span>
       <b className={accent ? 'text-green-600' : undefined}>{value}</b>
     </div>
@@ -266,7 +266,14 @@ function RecsVisual({ c }: { c: Copy }) {
   )
 }
 
-const HERO_VISUALS = [AuditVisual, DarkPatternVisual, FunnelVisual, PmVisual, RiskVisual]
+const HERO_VISUALS = [
+  AuditVisual,
+  DarkPatternVisual,
+  FunnelVisual,
+  PmVisual,
+  RiskVisual,
+  RecsVisual,
+]
 const SHOWCASE_VISUALS = [
   AuditVisual,
   DarkPatternVisual,
@@ -298,59 +305,69 @@ export function HeroProgress({ paused }: { paused: boolean }) {
   )
 }
 
-/** Hero product strip: a continuously sliding strip of demo dashboard
- * cards behind a curved teal arc (the quarter-circle wipe adapted from
- * OpenReplay's hero mask). One card passes every ~5s; the strip loops
- * seamlessly. The strip fills its hero column (batch #16 split layout).
+/** Hero product panel: two continuously sliding rows of demo dashboard
+ * cards inside one large light panel. The panel bleeds past the hero
+ * container to the viewport edge and dissolves into the navy hero on
+ * its left (index.css: tc-hero-visual), OpenReplay style.
  *
- * Batch 26.9: the strip is no longer inside a boxed browser card —
- * it bleeds past the container to the viewport edge and dissolves
- * into the hero on its left (index.css: tc-hero-visual), OpenReplay
- * style. Batch 26.11: that left edge is a wavy S-curve (SVG mask)
- * instead of a straight line, and the cards are bigger
- * (340/360px instead of 280/300px). The chrome bar floats directly
- * on the navy hero (white text), and the mini cards are bright white
- * panels even in dark app theme (the light token set is forced by
- * tc-hero-visual). The strip viewport still clips the track
- * (overflow-hidden) and fades both edges (tc-hero-strip), so no card
- * ever renders outside the visual. */
+ * Batch 26.16: Alan found the previous one-row strip too small and
+ * its SVG mask had lost the gradient fade (opaque gradient = hard
+ * cut). The panel is now 66vw wide and ~580px tall on desktop, with
+ * 440px cards in two rows moving in opposite directions; the chrome
+ * bar is padded past the fade zone so its title is never sliced.
+ * Each strip viewport still clips its track (overflow-hidden) and
+ * fades both edges (tc-hero-strip). */
 export function HeroCarousel({ c, paused }: { c: Copy; paused: boolean }) {
   const reduced = usePrefersReducedMotion()
-  const slides = HERO_VISUALS.map((Visual, i) => (
-    <div key={c.showcase[i].tab} className="w-[340px] shrink-0 sm:w-[360px]">
-      <Visual c={c} />
-    </div>
-  ))
+  const rows = [HERO_VISUALS.slice(0, 3), HERO_VISUALS.slice(3)]
   return (
-    <div className="relative z-[2] w-full text-left">
-      <div aria-hidden="true" className="tc-hero-arc" />
-      <div className="relative flex flex-wrap items-center gap-2 px-1 py-3.5 text-white">
+    <div className="relative z-[2] w-full overflow-hidden rounded-l-[36px] border border-white/25 bg-[linear-gradient(135deg,rgba(255,255,255,0.98),rgba(224,237,247,0.94))] text-left text-[#0a1c33] shadow-[0_32px_90px_rgba(0,0,0,0.28)] lg:min-h-[580px]">
+      <div className="relative flex flex-wrap items-center gap-2 px-5 py-4 lg:pl-[28%] lg:pr-[10%]">
         <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
         <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
         <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
-        <span className="ml-2 text-base font-extrabold">
+        <span className="ml-2 text-lg font-extrabold">
           {c.demoTitle} — {DEMO.site}
         </span>
         <DemoBadge label={c.demoBadge} />
-        <span className="ml-auto flex items-center gap-2 text-[13px] font-semibold text-[#c9dae8]">
+        <span className="ml-auto flex items-center gap-2 text-[13px] font-semibold text-slate-600">
           <span className="h-2 w-2 rounded-full bg-green-500 shadow-[0_0_0_4px_rgba(34,197,94,0.18)]" />
           {c.demoLive} · {c.demoDays}
         </span>
       </div>
-      <div className="tc-hero-strip relative overflow-hidden px-5 py-5">
-        {reduced ? (
-          <div className="flex gap-4 px-5">{slides}</div>
-        ) : (
-          <div
-            className="tc-marquee-track flex w-max"
-            style={{ animationPlayState: paused ? 'paused' : 'running' }}
-          >
-            <div className="flex gap-4 pr-4">{slides}</div>
-            <div className="flex gap-4 pr-4" aria-hidden="true">
-              {slides}
+      <div className="space-y-4 pb-6 pt-1">
+        {rows.map((row, rowIndex) => {
+          const slides = row.map((Visual, i) => {
+            const index = rowIndex * 3 + i
+            return (
+              <div
+                key={c.showcase[index].tab}
+                className="w-[340px] shrink-0 sm:w-[400px] lg:w-[440px]"
+              >
+                <Visual c={c} />
+              </div>
+            )
+          })
+          return (
+            <div key={rowIndex} className="tc-hero-strip relative overflow-hidden px-5 py-1">
+              {reduced ? (
+                <div className="flex gap-4 px-5">{slides}</div>
+              ) : (
+                <div
+                  className={`tc-marquee-track flex w-max ${
+                    rowIndex === 1 ? 'tc-marquee-track-reverse' : ''
+                  }`}
+                  style={{ animationPlayState: paused ? 'paused' : 'running' }}
+                >
+                  <div className="flex gap-4 pr-4">{slides}</div>
+                  <div className="flex gap-4 pr-4" aria-hidden="true">
+                    {slides}
+                  </div>
+                </div>
+              )}
             </div>
-          </div>
-        )}
+          )
+        })}
       </div>
     </div>
   )
