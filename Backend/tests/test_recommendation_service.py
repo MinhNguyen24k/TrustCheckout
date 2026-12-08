@@ -159,8 +159,21 @@ def test_vi_journey_payment_initiated_exact_text():
         "và sửa chỗ vướng nhất, rồi đo lại phễu."
     )
     assert texts["expected_outcome"] == (
-        "Tỉ lệ bỏ dở tại Khởi tạo thanh toán giảm và ít phiên bị mất hơn ở đây. "
-        "Tỉ lệ chuyển đổi chung tăng lên trên 20%."
+        "Tỉ lệ bỏ dở tại Khởi tạo thanh toán giảm và ít phiên bị mất hơn ở đây."
+    )
+
+
+def test_en_stored_journey_outcome_drops_stale_overall_clause():
+    """Batch 26.17: old stored English outcomes promised conversion
+    would rise above a rate frozen in evidence; rendering drops it."""
+    rec = _row(RecommendationSource.JOURNEY, {})
+    rec.expected_outcome = (
+        "Drop-off at Added to Cart falls and fewer sessions are lost there. "
+        "Overall conversion rises above 20%."
+    )
+    texts = localise_recommendation_texts(rec, "en")
+    assert texts["expected_outcome"] == (
+        "Drop-off at Added to Cart falls and fewer sessions are lost there."
     )
 
 

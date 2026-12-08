@@ -648,6 +648,7 @@ def test_management_summary_executive_summary_demo_scenario(client, monkeypatch)
     assert "quyền kiểm soát của người dùng" in executive["text_vi"]
     assert "Không còn phát hiện dark pattern nào cần xử lý" in executive["text_vi"]
     assert "Tỉ lệ chuyển đổi tổng thể là 20%" in executive["text_vi"]
+    assert "%%" not in executive["text_vi"]
     assert "Thêm vào giỏ hàng" in executive["text_vi"]
     assert "3 trong 10 phiên" in executive["text_vi"]
     assert "0.7133" in executive["text_vi"]
@@ -658,6 +659,7 @@ def test_management_summary_executive_summary_demo_scenario(client, monkeypatch)
     assert "user control" in executive["text_en"]
     assert "No dark-pattern findings need attention" in executive["text_en"]
     assert "Overall conversion is 20%" in executive["text_en"]
+    assert "%%" not in executive["text_en"]
     assert "Added to Cart" in executive["text_en"]
     assert "3 of 10 sessions" in executive["text_en"]
     assert "Do first:" in executive["text_en"]
@@ -935,10 +937,12 @@ def test_unified_report_composes_all_sections(client, monkeypatch):
     plus the narrative (meaning / issues / causes / actions) and a
     progress section. No Gemini key in the test env, so the
     narrative is rule-based (ai_generated False in both languages)."""
-    org, website, risk, _, _ = _full_fixture(client, monkeypatch)
+    org, website, risk, _, owner_email = _full_fixture(client, monkeypatch)
     body = _generate_unified(client, org["id"], website["id"])
     assert body["report_type"] == "unified"
     assert body["label"] == "Unified Report"
+    assert body["generated_by_name"] == "Test User"
+    assert body["generated_by_email"] == owner_email
     assert body["website_id"] == website["id"]
     sections = body["content"]["sections"]
     assert set(sections) == {
@@ -961,9 +965,12 @@ def test_unified_report_composes_all_sections(client, monkeypatch):
     # Narrative: rule-based, both languages, grounded in the data.
     narrative = sections["narrative"]
     assert narrative["ai_generated"] == {"vi": False, "en": False}
-    assert narrative["meaning"]["vi"]
-    assert narrative["meaning"]["en"]
+    assert narrative["meaning"]["vi"].startswith("Kết luận cốt lõi:")
+    assert narrative["meaning"]["en"].startswith("Core conclusion:")
     assert "10" in narrative["meaning"]["vi"]  # counted findings
+    assert "%%" not in narrative["meaning"]["vi"]
+    assert "%%" not in narrative["meaning"]["en"]
+    assert "Ưu tiên làm trước" not in narrative["meaning"]["vi"]
     issues = narrative["issues"]["vi"]
     assert issues
     assert all(set(item) == {"severity", "where", "text", "evidence"} for item in issues)
@@ -994,6 +1001,8 @@ def test_unified_report_composes_all_sections(client, monkeypatch):
         assert action["bps_score"] is not None
         assert action["title"]["vi"] and action["title"]["en"]
         assert action["expected_impact"]["vi"] and action["expected_impact"]["en"]
+        assert "tăng lên trên" not in action["expected_impact"]["vi"]
+        assert "rises above" not in action["expected_impact"]["en"]
     # Progress: the first unified report has nothing to compare with.
     progress = sections["progress"]
     assert progress["previous_report_id"] is None
@@ -1164,7 +1173,7 @@ def test_unified_empty_org_wide(client):
     assert body["summary"]["total_findings"] == 0
     narrative = body["content"]["sections"]["narrative"]
     assert narrative["ai_generated"] == {"vi": False, "en": False}
-    assert "Chưa có đánh giá rủi ro" in narrative["meaning"]["vi"]
+    assert "chưa đủ dữ liệu để chấm điểm rủi ro" in narrative["meaning"]["vi"]
     assert narrative["issues"]["vi"] == []
     assert narrative["issues"]["en"] == []
     assert narrative["causes"]["vi"] == []

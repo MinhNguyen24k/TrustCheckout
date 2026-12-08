@@ -774,14 +774,14 @@ def _executive_text(
         reached = facts["top_abandonment_reached"]
         rate = _fmt_pct(facts["top_abandonment_rate"])
         if vi:
-            sentence = f"Tỉ lệ chuyển đổi tổng thể là {conv}%; bước bỏ dở nhiều nhất là {step}"
+            sentence = f"Tỉ lệ chuyển đổi tổng thể là {conv}; bước bỏ dở nhiều nhất là {step}"
             if dropped is not None and reached:
                 sentence += f" ({dropped} trong {reached} phiên)"
             elif rate:
                 sentence += f" ({rate} phiên bỏ dở)"
             sentence += "."
         else:
-            sentence = f"Overall conversion is {conv}%; the step with the most drop-off is {step}"
+            sentence = f"Overall conversion is {conv}; the step with the most drop-off is {step}"
             if dropped is not None and reached:
                 sentence += f" ({dropped} of {reached} sessions)"
             elif rate:
@@ -872,7 +872,8 @@ _NARRATIVE_SYSTEM_PROMPT = {
         "gói bằng chứng dưới đây — không được bịa thêm bất kỳ con số, mã hay "
         "sự kiện nào. Trả về DUY NHẤT một đối tượng JSON (không giải thích, "
         "không dùng markdown), đúng lược đồ sau: "
-        '{"meaning": "2-4 câu diễn giải ý nghĩa các con số bằng lời thường", '
+        '{"meaning": "kết luận cốt lõi trong 2-3 câu: mức rủi ro, vấn đề chính '
+        'và độ tin cậy của dữ liệu; không liệt kê lại hành động", '
         '"issues": [{"severity": "high|medium|low", "where": "nơi xảy ra (trang/bước/khu vực)", '
         '"text": "vấn đề là gì", "evidence": ["mã quy tắc hoặc tên bước"]}], '
         '"causes": [{"evidence": "mã quy tắc, tên bước, tên chuyển đổi hoặc TRS:<thành phần>", '
@@ -887,7 +888,8 @@ _NARRATIVE_SYSTEM_PROMPT = {
         "in the evidence pack below — never invent any number, ID or fact. "
         "Return ONLY one JSON object (no explanation, no markdown), "
         "following exactly this schema: "
-        '{"meaning": "2-4 sentences explaining what the numbers mean in plain language", '
+        '{"meaning": "the core conclusion in 2-3 sentences: risk level, main problem '
+        'and data confidence; do not repeat the action list", '
         '"issues": [{"severity": "high|medium|low", "where": "where it happens (page/step/area)", '
         '"text": "what the problem is", "evidence": ["rule ID or step name"]}], '
         '"causes": [{"evidence": "rule ID, step name, transition name or TRS:<component>", '
@@ -1170,6 +1172,166 @@ def _narrative_actions(top_recs: list[dict]) -> list[dict]:
     ]
 
 
+def _unified_meaning_text(
+    facts: dict,
+    sections: dict,
+    lang: str,
+    website_scoped: bool,
+    journey_usable: bool,
+    mining_usable: bool,
+) -> str:
+    """The core conclusion first (batch 26.17): verdict, the main
+    problem, the commercial/process signal, and how much data the
+    conclusion rests on. Actions are deliberately not repeated here —
+    they have their own prioritised section directly below."""
+    vi = lang == "vi"
+    score = facts.get("trs_score")
+    if score is not None:
+        band = _BAND_LABEL.get(facts.get("trs_band") or "", {}).get(
+            lang, facts.get("trs_band") or ""
+        )
+        verdict = (
+            f"Kết luận cốt lõi: rủi ro minh bạch đang ở mức {band} ({int(round(score))}/100)."
+            if vi
+            else f"Core conclusion: transparency risk is {band} ({int(round(score))}/100)."
+        )
+        if facts.get("trs_driver"):
+            driver = _COMPONENT_LABEL[facts["trs_driver"]][lang]
+            verdict += (
+                f" Điểm bị kéo lên chủ yếu bởi {driver}."
+                if vi
+                else f" The score is driven mainly by {driver}."
+            )
+    else:
+        verdict = (
+            "Kết luận cốt lõi: chưa đủ dữ liệu để chấm điểm rủi ro tổng thể."
+            if vi
+            else "Core conclusion: there is not enough data to score overall risk yet."
+        )
+
+    counted = int(facts.get("counted_findings") or 0)
+    confirmed = int(facts.get("confirmed_findings") or 0)
+    dismissed = int(facts.get("dismissed_findings") or 0)
+    if counted:
+        cat = facts.get("top_category")
+        cat_label = _CATEGORY_LABEL.get(cat or "", {}).get(lang, cat) if cat else None
+        core = (
+            f"Vấn đề cần xử lý là {counted} phát hiện dark pattern"
+            + (f", tập trung ở nhóm {cat_label}" if cat_label else "")
+            + f"; {confirmed} phát hiện đã được xác nhận."
+            if vi
+            else f"The problem to fix is {counted} dark-pattern finding"
+            f"{'s' if counted != 1 else ''}"
+            + (f", concentrated in {cat_label}" if cat_label else "")
+            + f"; {confirmed} are confirmed."
+        )
+        if dismissed:
+            core += (
+                f" {dismissed} phát hiện khác đã bị bác bỏ nên không tính vào rủi ro."
+                if vi
+                else f" Another {dismissed} were dismissed and do not count toward risk."
+            )
+    elif dismissed:
+        core = (
+            (
+                "Không còn phát hiện dark pattern nào cần xử lý; "
+                "các phát hiện đã ghi nhận đều bị bác bỏ."
+            )
+            if vi
+            else "No dark-pattern findings need attention; the recorded findings were dismissed."
+        )
+    else:
+        core = (
+            "Chưa ghi nhận phát hiện dark pattern nào cần xử lý."
+            if vi
+            else "No dark-pattern findings needing attention have been recorded."
+        )
+
+    signals: list[str] = []
+    journey = sections.get("journey") or {}
+    journey_totals = journey.get("totals") or {}
+    total_sessions = int(journey_totals.get("total_sessions") or 0)
+    if journey_usable:
+        conv = _fmt_pct(facts.get("overall_conversion"))
+        step = _activity_label(facts.get("top_abandonment_step"), lang)
+        dropped = facts.get("top_abandonment_sessions")
+        reached = facts.get("top_abandonment_reached")
+        if vi:
+            signal = f"Về hành trình mua hàng, {conv} phiên hoàn tất đơn"
+            if step:
+                signal += f"; điểm rớt lớn nhất là {step}"
+                if dropped is not None and reached:
+                    signal += f" ({dropped}/{reached} phiên)"
+            signals.append(signal + ".")
+        else:
+            signal = f"On the buying journey, {conv} of sessions completed an order"
+            if step:
+                signal += f"; the largest drop-off is {step}"
+                if dropped is not None and reached:
+                    signal += f" ({dropped}/{reached} sessions)"
+            signals.append(signal + ".")
+    mining = sections.get("process_mining") or {}
+    mining_totals = mining.get("totals") or {}
+    conformance = mining.get("conformance") or {}
+    total_traces = int(mining_totals.get("total_traces") or 0)
+    conforming = conformance.get("conforming_cases")
+    if mining_usable and conforming is not None and total_traces:
+        signals.append(
+            f"Về quy trình, {conforming}/{total_traces} case đi đúng luồng chuẩn."
+            if vi
+            else f"On process, {conforming}/{total_traces} cases followed the reference flow."
+        )
+
+    audit = sections.get("audit") or {}
+    audit_jobs = int(audit.get("total_jobs") or 0)
+    basis_parts = []
+    if total_sessions:
+        basis_parts.append(f"{total_sessions} phiên" if vi else f"{total_sessions} sessions")
+    if total_traces:
+        basis_parts.append(f"{total_traces} trace" if vi else f"{total_traces} traces")
+    if audit_jobs:
+        basis_parts.append(f"{audit_jobs} job kiểm toán" if vi else f"{audit_jobs} audit jobs")
+    if basis_parts:
+        basis = (
+            "Căn cứ dữ liệu: " + ", ".join(basis_parts) + "."
+            if vi
+            else "Data basis: " + ", ".join(basis_parts) + "."
+        )
+    else:
+        basis = (
+            "Căn cứ dữ liệu hiện còn rất mỏng." if vi else "The current data basis is very thin."
+        )
+    if website_scoped and audit_jobs == 0:
+        basis += (
+            (
+                " Chưa có job kiểm toán website trong snapshot, nên kết luận "
+                "chưa dựa trên một lần quét toàn trang."
+            )
+            if vi
+            else (
+                " There is no website audit job in the snapshot, so the conclusion "
+                "does not yet rest on a full-page crawl."
+            )
+        )
+    if 0 < total_sessions < 30:
+        basis += (
+            " Mẫu phiên còn nhỏ, vì vậy đây là tín hiệu ban đầu chứ chưa phải xu hướng dài hạn."
+            if vi
+            else (
+                " The session sample is small, so this is an early signal "
+                "rather than a long-term trend."
+            )
+        )
+    if not website_scoped:
+        basis += (
+            " Báo cáo toàn tổ chức không gồm hành trình và process mining của một website cụ thể."
+            if vi
+            else " An org-wide report does not include one website's journey or process mining."
+        )
+
+    return f"{verdict} {core}\n\n{' '.join([*signals, basis])}"
+
+
 def build_unified_narrative(
     *,
     facts: dict,
@@ -1182,13 +1344,17 @@ def build_unified_narrative(
     """Rule-based unified narrative (both languages), built only
     from the facts and sections already in the snapshot. Pure
     function of its inputs so it can be unit-tested from a stored
-    snapshot. The meaning is the executive-summary text (batch
-    #18); issues and causes are structured lists derived from the
+    snapshot. The meaning is the core conclusion (batch 26.17);
+    issues and causes are structured lists derived from the
     same facts."""
     return {
         "meaning": {
-            "vi": _executive_text(facts, "vi", website_scoped, journey_usable, mining_usable),
-            "en": _executive_text(facts, "en", website_scoped, journey_usable, mining_usable),
+            "vi": _unified_meaning_text(
+                facts, sections, "vi", website_scoped, journey_usable, mining_usable
+            ),
+            "en": _unified_meaning_text(
+                facts, sections, "en", website_scoped, journey_usable, mining_usable
+            ),
         },
         "issues": {
             "vi": _narrative_issues(facts, sections, "vi"),
@@ -1234,6 +1400,18 @@ def _evidence_pack(facts: dict, sections: dict, top_recs: list[dict], website_sc
     funnel = (journey or {}).get("funnel") or []
     if funnel:
         lines.append(f"funnel_steps: {len(funnel)}")
+    journey_totals = (journey or {}).get("totals") or {}
+    if journey_totals.get("total_sessions") is not None:
+        lines.append(f"total_sessions: {journey_totals.get('total_sessions')}")
+    mining = sections.get("process_mining") or {}
+    mining_totals = mining.get("totals") or {}
+    if mining_totals.get("total_traces") is not None:
+        lines.append(f"total_traces: {mining_totals.get('total_traces')}")
+    conformance = mining.get("conformance") or {}
+    if conformance.get("conforming_cases") is not None:
+        lines.append(f"conforming_cases: {conformance.get('conforming_cases')}")
+    audit = sections.get("audit") or {}
+    lines.append(f"audit_jobs: {audit.get('total_jobs') or 0}")
     if facts.get("overall_conversion") is not None:
         conv = facts["overall_conversion"]
         lines.append(f"overall_conversion: {conv} ({conv * 100:.1f}%)")
@@ -1937,7 +2115,12 @@ async def generate_report(
     return report
 
 
-def report_response(report: Report, include_content: bool = True) -> dict:
+def report_response(
+    report: Report,
+    include_content: bool = True,
+    generated_by_name: str | None = None,
+    generated_by_email: str | None = None,
+) -> dict:
     body = {
         "id": str(report.id),
         "organization_id": str(report.organization_id),
@@ -1949,6 +2132,8 @@ def report_response(report: Report, include_content: bool = True) -> dict:
         "summary": report.summary,
         "scope": report.scope,
         "generated_by_id": str(report.generated_by_id) if report.generated_by_id else None,
+        "generated_by_name": generated_by_name,
+        "generated_by_email": generated_by_email,
         "generated_at": report.generated_at.isoformat() if report.generated_at else None,
         "created_at": report.created_at.isoformat() if report.created_at else None,
     }

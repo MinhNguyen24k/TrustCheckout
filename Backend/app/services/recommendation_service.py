@@ -450,9 +450,6 @@ def _journey_texts_vi(evidence: dict) -> dict[str, str] | None:
     else:
         problem = f"{dropoff} phiên đã không tới {step_vi}."
     outcome = f"Tỉ lệ bỏ dở tại {step_vi} giảm và ít phiên bị mất hơn ở đây."
-    overall = evidence.get("overall_conversion")
-    if overall is not None:
-        outcome += f" Tỉ lệ chuyển đổi chung tăng lên trên {overall:.0%}."
     return {
         "title": f"Giảm tỉ lệ bỏ dở tại {step_vi} ({prev_vi} → {step_vi})",
         "problem_description": problem,
@@ -549,7 +546,13 @@ def localise_recommendation_texts(rec: Recommendation, lang: str = "en") -> dict
         "title": rec.title,
         "problem_description": rec.problem_description,
         "suggested_action": rec.suggested_action,
-        "expected_outcome": rec.expected_outcome,
+        # Older journey recommendations promised overall conversion
+        # would rise above the rate stored in their evidence; that
+        # rate goes stale as new sessions arrive, so the clause is
+        # dropped at render time (batch 26.17).
+        "expected_outcome": (rec.expected_outcome or "").split(" Overall conversion rises above ")[
+            0
+        ],
     }
     if lang != "vi":
         return stored
@@ -835,8 +838,6 @@ def _journey_candidates(
             FEASIBILITY_JOURNEY,
         )
         outcome = f"Drop-off at {step['activity']} falls and fewer sessions are lost there."
-        if overall is not None:
-            outcome += f" Overall conversion rises above {overall:.0%}."
         candidates.append(
             {
                 "source_type": RecommendationSource.JOURNEY,

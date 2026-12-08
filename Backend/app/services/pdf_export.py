@@ -18,7 +18,9 @@ from __future__ import annotations
 
 import io
 import json
+from datetime import UTC, datetime
 from xml.sax.saxutils import escape
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
@@ -92,7 +94,7 @@ def _fmt(value: object) -> str:
     if isinstance(value, bool):
         return "Yes" if value else "No"
     if isinstance(value, float):
-        return f"{value:.4f}".rstrip("0").rstrip(".")
+        return f"{value:.2f}".rstrip("0").rstrip(".")
     if isinstance(value, (dict, list)):
         return json.dumps(value, ensure_ascii=False)
     return str(value)
@@ -109,16 +111,331 @@ def _esc(value: object) -> str:
     return escape(_fmt(value))
 
 
+# Batch 26.17: the PDF speaks one language end to end. Before this,
+# a Vietnamese report opened with English metadata, methodology and
+# raw summary keys, and only the narrative was Vietnamese — the
+# "half-and-half" feel Alan flagged. Labels live here (not imported
+# from report_service) so the exporter stays self-contained.
+_LABELS: dict[str, dict[str, str]] = {
+    "vi": {
+        "snapshot_note": (
+            "Snapshot đã lưu từ dữ liệu thật của TrustCheckout; "
+            "số liệu không thay đổi khi dữ liệu sau đó thay đổi."
+        ),
+        "organization": "Tổ chức",
+        "website": "Website",
+        "org_wide": "Toàn tổ chức",
+        "generated_at": "Tạo lúc",
+        "period": "Kỳ dữ liệu",
+        "core": "Kết luận cốt lõi",
+        "ai": "Diễn giải bởi AI từ dữ liệu trong báo cáo",
+        "rule_based": "Diễn giải tự động từ dữ liệu trong báo cáo",
+        "actions": "Việc cần làm trước",
+        "do": "Việc cần làm",
+        "expected": "Kỳ vọng",
+        "issues_causes": "Vấn đề và nguyên nhân",
+        "severity": "Mức độ",
+        "issue": "Vấn đề",
+        "cause": "Nguyên nhân / bằng chứng",
+        "key_metrics": "Chỉ số chính",
+        "progress": "Tiến triển so với báo cáo trước",
+        "evidence": "Bằng chứng chi tiết",
+        "methodology": "Phương pháp và hạn chế",
+        "no_data": "Chưa có dữ liệu.",
+        "no_previous": "Chưa có báo cáo tổng hợp trước đó để so sánh.",
+        "audit": "Kiểm toán website",
+        "findings": "Phát hiện dark pattern",
+        "journey": "Hành trình khách hàng",
+        "mining": "Process mining",
+        "risk": "Đánh giá rủi ro",
+        "recommendations": "Khuyến nghị",
+        "risk_trend": "Xu hướng rủi ro",
+        "executive": "Tóm tắt điều hành",
+        "unified": "Báo cáo tổng hợp",
+        "trs": "Điểm rủi ro TRS",
+        "trs_band": "Mức rủi ro",
+        "total_findings": "Phát hiện ghi nhận",
+        "confirmed_findings": "Phát hiện đã xác nhận",
+        "total_sessions": "Tổng phiên",
+        "overall_conversion": "Tỉ lệ hoàn tất đơn",
+        "top_abandonment": "Bước rớt nhiều nhất",
+        "fitness": "Độ phù hợp quy trình",
+        "total_recommendations": "Tổng khuyến nghị",
+        "open_recommendations": "Khuyến nghị đang mở",
+        "metric": "Chỉ số",
+        "previous": "Trước đó",
+        "current": "Hiện tại",
+        "change": "Thay đổi",
+        "total_jobs": "Tổng job kiểm toán",
+        "pages_collected": "Trang đã quét",
+        "pages_failed": "Trang lỗi",
+        "evidence_files": "Tệp bằng chứng",
+        "status": "Trạng thái",
+        "start_url": "URL bắt đầu",
+        "pages": "Trang",
+        "failed": "Lỗi",
+        "mode": "Chế độ",
+        "created": "Tạo lúc",
+        "by_category": "Theo nhóm",
+        "by_severity": "Theo mức độ",
+        "by_status": "Theo trạng thái",
+        "rule": "Quy tắc",
+        "category": "Nhóm",
+        "confidence": "Độ tin cậy",
+        "page_url": "URL trang",
+        "completed_sessions": "Phiên hoàn thành",
+        "total_events": "Tổng sự kiện",
+        "total_cases": "Tổng case",
+        "step": "Bước",
+        "activity": "Hoạt động",
+        "sessions": "Phiên",
+        "conv_prev": "Chuyển đổi từ bước trước",
+        "conv_overall": "Chuyển đổi tổng thể",
+        "dropoff": "Rớt",
+        "total_traces": "Tổng trace",
+        "total_transitions": "Tổng chuyển đổi",
+        "conforming": "Case đúng luồng chuẩn",
+        "non_conforming": "Case lệch luồng chuẩn",
+        "slowest": "Chuyển đổi chậm nhất",
+        "from": "Từ",
+        "to": "Đến",
+        "count": "Số lần",
+        "latest_score": "Điểm mới nhất",
+        "latest_band": "Mức mới nhất",
+        "formula": "Công thức",
+        "computed_at": "Tính lúc",
+        "score": "Điểm",
+        "band": "Mức",
+        "title": "Tiêu đề",
+        "source": "Nguồn",
+        "priority": "Ưu tiên",
+        "open": "Đang mở",
+        "first_score": "Điểm đầu tiên",
+        "needs_website": "Phần này cần báo cáo cho một website cụ thể.",
+        "data_source": (
+            "Nguồn dữ liệu: snapshot TrustCheckout đã lưu — cùng dữ liệu với bản xuất JSON/CSV."
+        ),
+    },
+    "en": {
+        "snapshot_note": (
+            "Stored snapshot from real TrustCheckout data; "
+            "values do not change when later data changes."
+        ),
+        "organization": "Organization",
+        "website": "Website",
+        "org_wide": "Org-wide",
+        "generated_at": "Generated at",
+        "period": "Data period",
+        "core": "Core conclusion",
+        "ai": "AI interpretation grounded in this report's data",
+        "rule_based": "Automatic interpretation from this report's data",
+        "actions": "Do first",
+        "do": "Action",
+        "expected": "Expected",
+        "issues_causes": "Issues and causes",
+        "severity": "Severity",
+        "issue": "Issue",
+        "cause": "Cause / evidence",
+        "key_metrics": "Key metrics",
+        "progress": "Progress vs previous report",
+        "evidence": "Detailed evidence",
+        "methodology": "Methodology and limitations",
+        "no_data": "No data yet.",
+        "no_previous": "No previous unified report to compare with.",
+        "audit": "Website audit",
+        "findings": "Dark-pattern findings",
+        "journey": "Customer journey",
+        "mining": "Process mining",
+        "risk": "Risk assessment",
+        "recommendations": "Recommendations",
+        "risk_trend": "Risk trend",
+        "executive": "Executive summary",
+        "unified": "Unified Report",
+        "trs": "TRS risk score",
+        "trs_band": "Risk band",
+        "total_findings": "Recorded findings",
+        "confirmed_findings": "Confirmed findings",
+        "total_sessions": "Total sessions",
+        "overall_conversion": "Order completion rate",
+        "top_abandonment": "Largest drop-off step",
+        "fitness": "Process fitness",
+        "total_recommendations": "Total recommendations",
+        "open_recommendations": "Open recommendations",
+        "metric": "Metric",
+        "previous": "Previous",
+        "current": "Current",
+        "change": "Change",
+        "total_jobs": "Audit jobs",
+        "pages_collected": "Pages collected",
+        "pages_failed": "Pages failed",
+        "evidence_files": "Evidence files",
+        "status": "Status",
+        "start_url": "Start URL",
+        "pages": "Pages",
+        "failed": "Failed",
+        "mode": "Mode",
+        "created": "Created",
+        "by_category": "By category",
+        "by_severity": "By severity",
+        "by_status": "By status",
+        "rule": "Rule",
+        "category": "Category",
+        "confidence": "Confidence",
+        "page_url": "Page URL",
+        "completed_sessions": "Completed sessions",
+        "total_events": "Total events",
+        "total_cases": "Total cases",
+        "step": "Step",
+        "activity": "Activity",
+        "sessions": "Sessions",
+        "conv_prev": "Conv. from prev.",
+        "conv_overall": "Overall conv.",
+        "dropoff": "Drop-off",
+        "total_traces": "Total traces",
+        "total_transitions": "Total transitions",
+        "conforming": "Conforming cases",
+        "non_conforming": "Non-conforming cases",
+        "slowest": "Slowest transition",
+        "from": "From",
+        "to": "To",
+        "count": "Count",
+        "latest_score": "Latest score",
+        "latest_band": "Latest band",
+        "formula": "Formula",
+        "computed_at": "Computed at",
+        "score": "Score",
+        "band": "Band",
+        "title": "Title",
+        "source": "Source",
+        "priority": "Priority",
+        "open": "Open",
+        "first_score": "First score",
+        "needs_website": "This section needs a report for a specific website.",
+        "data_source": (
+            "Data source: stored TrustCheckout snapshot — the same data as the JSON/CSV exports."
+        ),
+    },
+}
+
+_ENUM_LABELS: dict[str, dict[str, dict[str, str]]] = {
+    "vi": {
+        "band": {"low": "Thấp", "medium": "Trung bình", "high": "Cao", "critical": "Rất cao"},
+        "severity": {"low": "Thấp", "medium": "Trung bình", "high": "Cao"},
+        "category": {
+            "sneaking": "Lén lút",
+            "urgency": "Gấp gáp",
+            "scarcity": "Khan hiếm",
+            "misdirection": "Đánh lạc hướng",
+            "social_proof": "Bằng chứng xã hội",
+            "forced_action": "Ép buộc hành động",
+            "obstruction": "Cản trở",
+            "hidden_costs": "Chi phí ẩn",
+            "preselection": "Chọn trước",
+        },
+        "status": {
+            "unreviewed": "Chưa xem xét",
+            "confirmed": "Đã xác nhận",
+            "dismissed": "Đã bác bỏ",
+            "false_positive": "Báo sai",
+            "generated": "Đã tạo",
+            "computed": "Đã tính",
+            "draft": "Bản nháp",
+            "approved": "Đã duyệt",
+            "in_progress": "Đang làm",
+            "completed": "Hoàn thành",
+            "rejected": "Đã từ chối",
+            "cancelled": "Đã huỷ",
+            "queued": "Đang chờ",
+            "running": "Đang chạy",
+            "failed": "Thất bại",
+            "partial": "Một phần",
+        },
+        "priority": {"low": "Thấp", "medium": "Trung bình", "high": "Cao", "critical": "Rất cao"},
+        "source": {
+            "finding": "Phát hiện",
+            "journey": "Hành trình",
+            "bottleneck": "Điểm nghẽn",
+            "risk": "Rủi ro",
+        },
+        "component": {
+            "severity": "Mức nghiêm trọng",
+            "visibility": "Mức hiển thị",
+            "user_control": "Quyền kiểm soát của người dùng",
+            "evidence_confidence": "Độ tin cậy bằng chứng",
+        },
+        "activity": {
+            "Product Viewed": "Xem sản phẩm",
+            "Added to Cart": "Thêm vào giỏ hàng",
+            "Checkout Started": "Bắt đầu thanh toán",
+            "Payment Initiated": "Khởi tạo thanh toán",
+            "Order Completed": "Hoàn tất đơn hàng",
+            "Payment Failed": "Thanh toán thất bại",
+        },
+    },
+    "en": {
+        "band": {"low": "Low", "medium": "Medium", "high": "High", "critical": "Very high"},
+        "severity": {"low": "Low", "medium": "Medium", "high": "High"},
+        "category": {
+            "sneaking": "Sneaking",
+            "urgency": "Urgency",
+            "scarcity": "Scarcity",
+            "misdirection": "Misdirection",
+            "social_proof": "Social proof",
+            "forced_action": "Forced action",
+            "obstruction": "Obstruction",
+            "hidden_costs": "Hidden costs",
+            "preselection": "Preselection",
+        },
+        "status": {
+            "unreviewed": "Unreviewed",
+            "confirmed": "Confirmed",
+            "dismissed": "Dismissed",
+            "false_positive": "False positive",
+            "generated": "Generated",
+            "computed": "Computed",
+            "draft": "Draft",
+            "approved": "Approved",
+            "in_progress": "In progress",
+            "completed": "Completed",
+            "rejected": "Rejected",
+            "cancelled": "Cancelled",
+            "queued": "Queued",
+            "running": "Running",
+            "failed": "Failed",
+            "partial": "Partial",
+        },
+        "priority": {"low": "Low", "medium": "Medium", "high": "High", "critical": "Very high"},
+        "source": {
+            "finding": "Finding",
+            "journey": "Journey",
+            "bottleneck": "Bottleneck",
+            "risk": "Risk",
+        },
+        "component": {
+            "severity": "Severity",
+            "visibility": "Visibility",
+            "user_control": "User control",
+            "evidence_confidence": "Evidence confidence",
+        },
+        "activity": {},
+    },
+}
+
+
 class _Builder:
     """Assembles the platypus story for one report."""
 
-    def __init__(self, report: Report, language: str = "en") -> None:
+    def __init__(
+        self, report: Report, language: str = "en", timezone: str = "Asia/Ho_Chi_Minh"
+    ) -> None:
         self.report = report
         # Batch #18: the executive summary renders in the org's
         # default language when it is Vietnamese AND the DejaVu font
         # is available; otherwise English (Helvetica has no
         # Vietnamese glyphs, so a VI text would render as boxes).
+        # Batch 26.17: the whole PDF follows that one language.
         self.language = language if language in ("vi", "en") else "en"
+        self.timezone = timezone or "Asia/Ho_Chi_Minh"
         self.content = report.content if isinstance(report.content, dict) else {}
         self.sections = (
             self.content.get("sections", {})
@@ -127,6 +444,7 @@ class _Builder:
         )
         self.summary = report.summary if isinstance(report.summary, dict) else {}
         self.font_ok = _register_fonts()
+        self.lang = "vi" if (self.language == "vi" and self.font_ok) else "en"
         self.font = _FONT if self.font_ok else "Helvetica"
         self.font_bold = _FONT_BOLD if self.font_ok else "Helvetica-Bold"
         self.title_style = ParagraphStyle(
@@ -171,6 +489,63 @@ class _Builder:
     def p(self, text: str, style: ParagraphStyle | None = None) -> Paragraph:
         return Paragraph(escape(text), style or self.body)
 
+    def t(self, key: str) -> str:
+        return _LABELS[self.lang].get(key, key)
+
+    def enum(self, group: str, value: object) -> str:
+        if value is None:
+            return "—"
+        text = str(value)
+        return _ENUM_LABELS[self.lang].get(group, {}).get(text, text)
+
+    def activity(self, value: object) -> str:
+        return self.enum("activity", value)
+
+    def fmt_score(self, value: object) -> str:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return f"{float(value):.1f}".rstrip("0").rstrip(".")
+        return _fmt(value)
+
+    def fmt_pct(self, value: object) -> str:
+        if isinstance(value, (int, float)) and not isinstance(value, bool):
+            return f"{float(value) * 100:.1f}".rstrip("0").rstrip(".") + "%"
+        return _fmt(value)
+
+    def fmt_counts(self, group: str, value: object) -> str:
+        if isinstance(value, dict) and value:
+            return " · ".join(
+                f"{self.enum(group, key)}: {_fmt(count)}" for key, count in value.items()
+            )
+        return "—"
+
+    def fmt_date(self, value: object) -> str:
+        if value is None:
+            return "—"
+        parsed: datetime | None = None
+        if isinstance(value, datetime):
+            parsed = value
+        elif isinstance(value, str) and value:
+            try:
+                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                return value[:19].replace("T", " ")
+        if parsed is None:
+            return _fmt(value)
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=UTC)
+        try:
+            parsed = parsed.astimezone(ZoneInfo(self.timezone))
+        except (ZoneInfoNotFoundError, ValueError):
+            parsed = parsed.astimezone(UTC)
+        return parsed.strftime("%d/%m/%Y %H:%M")
+
+    def short_url(self, value: object) -> str:
+        text = _fmt(value)
+        if text == "—":
+            return text
+        text = text.split("?", 1)[0].split("#", 1)[0]
+        return text if len(text) <= 90 else text[:89] + "…"
+
     def kv_table(self, rows: list[tuple[str, object]]) -> Table:
         data = [
             [Paragraph(escape(k), self.cell_bold), Paragraph(escape(_fmt(v)), self.cell)]
@@ -192,14 +567,19 @@ class _Builder:
         )
         return table
 
-    def data_table(self, header: list[str], rows: list[list[object]]) -> Table:
+    def data_table(
+        self,
+        header: list[str],
+        rows: list[list[object]],
+        col_widths: list[float] | None = None,
+    ) -> Table:
         """A headed table; ``rows`` already truncated to MAX_ROWS by
         the caller, which appends a cap note when it cut rows off."""
         data = [[Paragraph(escape(h), self.cell_head) for h in header]]
         for row in rows:
             data.append([Paragraph(escape(_short(v)), self.cell) for v in row])
-        width = 170 * mm / max(len(header), 1)
-        table = Table(data, colWidths=[width] * len(header), repeatRows=1)
+        widths = col_widths or [170 * mm / max(len(header), 1)] * len(header)
+        table = Table(data, colWidths=widths, repeatRows=1)
         table.setStyle(
             TableStyle(
                 [
@@ -222,16 +602,31 @@ class _Builder:
         return table
 
     def no_data(self) -> Paragraph:
-        return Paragraph("No data", self.body)
+        return Paragraph(escape(self.t("no_data")), self.body)
 
     def cap_note(self, total: int) -> Paragraph:
-        return Paragraph(
-            f"Showing first {MAX_ROWS} of {total} rows — see the JSON or CSV "
-            "export for the full table.",
-            self.small,
+        text = (
+            f"Hiển thị {MAX_ROWS} dòng đầu trong tổng số {total} — xem đủ trong bản xuất JSON/CSV."
+            if self.lang == "vi"
+            else (
+                f"Showing first {MAX_ROWS} of {total} rows — "
+                "see the JSON or CSV export for the full table."
+            )
         )
+        return Paragraph(escape(text), self.small)
 
     # -- header ----------------------------------------------------------
+
+    def display_title(self) -> str:
+        if self.report.report_type == ReportType.UNIFIED:
+            website = self.content.get("website")
+            scope = (
+                website.get("name")
+                if isinstance(website, dict) and website.get("name")
+                else self.t("org_wide")
+            )
+            return f"{self.t('unified')} — {scope}"
+        return self.report.title or "TrustCheckout Report"
 
     def header(self, story: list) -> None:
         report = self.report
@@ -239,31 +634,30 @@ class _Builder:
         org = content.get("organization", {}) if isinstance(content, dict) else {}
         website = content.get("website")
         period = content.get("period", {}) if isinstance(content, dict) else {}
-        story.append(Paragraph(escape(report.title or "Report"), self.title_style))
-        story.append(
-            self.p(
-                "TrustCheckout report — generated from the stored snapshot. "
-                "No values in this document are invented; every number comes "
-                "from the snapshot the JSON/CSV exports use.",
-                self.small,
+        title = self.display_title()
+        story.append(Paragraph(escape(title), self.title_style))
+        story.append(self.p(self.t("snapshot_note"), self.small))
+        website_text = self.t("org_wide")
+        if isinstance(website, dict):
+            website_text = " — ".join(
+                str(part) for part in (website.get("name"), website.get("url")) if part
             )
-        )
         rows: list[tuple[str, object]] = [
-            ("Report type", content.get("label", report.report_type.value)),
-            ("Organization", org.get("name", "—")),
-            ("Website", website.get("name", "—") if isinstance(website, dict) else "Org-wide"),
-            ("Website URL", website.get("url", "—") if isinstance(website, dict) else "—"),
-            ("Generated at", content.get("generated_at", report.generated_at)),
-            ("Period start", period.get("start")),
-            ("Period end", period.get("end")),
-            ("Methodology", content.get("methodology", "—")),
+            (self.t("organization"), org.get("name", "—")),
+            (self.t("website"), website_text),
+            (
+                self.t("generated_at"),
+                self.fmt_date(content.get("generated_at", report.generated_at)),
+            ),
         ]
+        if period.get("start") or period.get("end"):
+            rows.append(
+                (
+                    self.t("period"),
+                    f"{self.fmt_date(period.get('start'))} → {self.fmt_date(period.get('end'))}",
+                )
+            )
         story.append(self.kv_table(rows))
-        limitations = content.get("limitations") or []
-        if limitations:
-            story.append(Paragraph("Limitations", self.h2))
-            for item in limitations:
-                story.append(self.p(f"• {_fmt(item)}", self.small))
         if not self.font_ok:
             story.append(
                 self.p(
@@ -272,6 +666,123 @@ class _Builder:
                     self.small,
                 )
             )
+
+    def methodology_section(self, story: list) -> None:
+        """Methodology and limitations belong at the end, after the
+        conclusion and evidence — not as the opening of the report."""
+        story.append(Paragraph(escape(self.t("methodology")), self.h1))
+        if self.report.report_type in (ReportType.UNIFIED, ReportType.MANAGEMENT_SUMMARY):
+            if self.lang == "vi":
+                story.append(
+                    self.p(
+                        "Báo cáo tổng hợp dữ liệu kiểm toán, phát hiện dark pattern, "
+                        "hành trình khách hàng, process mining, rủi ro và khuyến nghị "
+                        "trong cùng một snapshot. Phần kết luận chỉ dùng số liệu trong "
+                        "snapshot; khi Gemini viết, mọi con số và mã quy tắc đều được "
+                        "kiểm tra với bằng chứng, không đạt thì dùng bản diễn giải tự động."
+                    )
+                )
+                limitations = [
+                    (
+                        "Mỗi phần bằng chứng có giới hạn riêng; số liệu chỉ phản ánh "
+                        "dữ liệu đã ghi nhận tại thời điểm tạo báo cáo."
+                    ),
+                    (
+                        "Diễn giải có thể bỏ sót ngữ cảnh ngoài dữ liệu; "
+                        "cần đối chiếu với bảng bằng chứng chi tiết."
+                    ),
+                    (
+                        "Tiến triển so với báo cáo trước có thể thay đổi vì dữ liệu mới, "
+                        "không chỉ vì khuyến nghị đã thực hiện."
+                    ),
+                ]
+            else:
+                story.append(
+                    self.p(
+                        "This report aggregates audit, dark-pattern findings, customer "
+                        "journey, process mining, risk and recommendations in one stored "
+                        "snapshot. The conclusion uses only snapshot data; when Gemini "
+                        "writes it, every number and rule ID is checked against the "
+                        "evidence, otherwise the automatic interpretation is used."
+                    )
+                )
+                limitations = [
+                    (
+                        "Each evidence section has its own limits; values reflect only "
+                        "data recorded when the report was generated."
+                    ),
+                    (
+                        "Interpretation can miss context outside the data; "
+                        "check it against the detailed evidence tables."
+                    ),
+                    (
+                        "Progress versus the previous report can move because of new data, "
+                        "not only completed recommendations."
+                    ),
+                ]
+            for item in limitations:
+                story.append(self.p(f"• {item}", self.small))
+            return
+        if self.lang == "vi":
+            vi_methodology = {
+                ReportType.AUDIT: (
+                    "Quét trang bằng Playwright: trang chủ và các liên kết cùng tên miền, "
+                    "lưu ảnh chụp HTML làm bằng chứng."
+                ),
+                ReportType.DARK_PATTERN_FINDINGS: (
+                    "Phát hiện bằng bộ quy tắc trên ảnh chụp HTML đã lưu."
+                ),
+                ReportType.CUSTOMER_JOURNEY: (
+                    "Phễu thanh toán có thứ tự trên sự kiện đã nhập và kiểm chứng; "
+                    "phiên được tách theo khoảng nghỉ của tổ chức."
+                ),
+                ReportType.PROCESS_MINING: (
+                    "Phân tích luồng, biến thể và độ phù hợp quy trình trên sự kiện đã nhập."
+                ),
+                ReportType.RISK_ASSESSMENT: (
+                    "Điểm rủi ro minh bạch TRS-1.1, tính từ mức nghiêm trọng, mức hiển thị, "
+                    "quyền kiểm soát của người dùng và độ tin cậy bằng chứng."
+                ),
+                ReportType.IMPROVEMENT_PROGRESS: (
+                    "Tiến triển từ trạng thái khuyến nghị và lịch sử điểm rủi ro đã lưu."
+                ),
+            }
+            vi_limitations = {
+                ReportType.AUDIT: [
+                    "Kiểm toán chỉ gồm các trang quét tới được trong giới hạn đã đặt.",
+                    "Job lỗi hoặc hoàn thành một phần chỉ cho số liệu một phần.",
+                ],
+                ReportType.DARK_PATTERN_FINDINGS: [
+                    "Phát hiện là tín hiệu theo quy tắc, không phải phán quyết pháp lý.",
+                    "Phát hiện chưa xem xét cần người kiểm tra trước khi kết luận.",
+                ],
+                ReportType.CUSTOMER_JOURNEY: [
+                    "Phiên chỉ được tính cho một bước khi đã qua các bước trước trong cùng phiên.",
+                    "Tỉ lệ không xác định khi mẫu số bằng 0.",
+                ],
+                ReportType.PROCESS_MINING: [
+                    "Lệch luồng chuẩn là khác biệt so với mô hình, không tự động là lỗi.",
+                ],
+                ReportType.RISK_ASSESSMENT: [
+                    "Điểm TRS-1.0 cũ không được tính lại và không so trực tiếp với TRS-1.1.",
+                    "Không có điểm nghĩa là thiếu dữ liệu đầu vào, không phải website đã an toàn.",
+                ],
+                ReportType.IMPROVEMENT_PROGRESS: [
+                    "Không khẳng định kết quả cho khuyến nghị còn đang thực hiện.",
+                    "Điểm rủi ro có thể đổi vì dữ liệu mới, không chỉ vì khuyến nghị.",
+                ],
+            }
+            methodology = vi_methodology.get(self.report.report_type)
+            if methodology:
+                story.append(self.p(methodology))
+            for item in vi_limitations.get(self.report.report_type, []):
+                story.append(self.p(f"• {item}", self.small))
+            return
+        methodology = self.content.get("methodology")
+        if methodology:
+            story.append(self.p(str(methodology)))
+        for item in self.content.get("limitations") or []:
+            story.append(self.p(f"• {_fmt(item)}", self.small))
 
     # -- sections --------------------------------------------------------
 
@@ -282,7 +793,7 @@ class _Builder:
         section = self.sections.get("executive_summary")
         if not isinstance(section, dict):
             return
-        lang = "vi" if (self.language == "vi" and self.font_ok) else "en"
+        lang = self.lang
         text = section.get("text_vi" if lang == "vi" else "text_en")
         if not text:
             return
@@ -290,24 +801,51 @@ class _Builder:
             # Helvetica (WinAnsi) has no arrow glyph; the EN text
             # uses "→" inside recommendation titles.
             text = str(text).replace("→", "->")
-        story.append(
-            Paragraph("Tóm tắt điều hành" if lang == "vi" else "Executive summary", self.h1)
-        )
+        story.append(Paragraph(escape(self.t("executive")), self.h1))
         for para in str(text).split("\n\n"):
             para = para.strip()
             if para:
                 story.append(Paragraph(escape(para).replace("\n", "<br/>"), self.body))
 
     def summary_section(self, story: list) -> None:
-        story.append(Paragraph("Summary", self.h1))
+        story.append(Paragraph(escape(self.t("key_metrics")), self.h1))
         if not self.summary:
             story.append(self.no_data())
             return
-        story.append(self.kv_table([(str(k), v) for k, v in self.summary.items()]))
+        order = [
+            "trs_score",
+            "trs_band",
+            "total_findings",
+            "confirmed_findings",
+            "total_sessions",
+            "overall_conversion",
+            "top_abandonment_step",
+            "overall_fitness",
+            "total_recommendations",
+            "open_recommendations",
+        ]
+        keys = [key for key in order if key in self.summary]
+        keys += [key for key in self.summary if key not in keys]
+        rows: list[tuple[str, object]] = []
+        for key in keys:
+            value = self.summary.get(key)
+            if key == "trs_score":
+                rendered = self.fmt_score(value)
+            elif key == "trs_band":
+                rendered = self.enum("band", value)
+            elif key in ("overall_conversion", "overall_fitness"):
+                rendered = self.fmt_pct(value)
+            elif key == "top_abandonment_step":
+                rendered = self.activity(value)
+            else:
+                rendered = _fmt(value)
+            label = _LABELS[self.lang].get(key, key.replace("_", " ").title())
+            rows.append((label, rendered))
+        story.append(self.kv_table(rows))
 
     def audit_section(self, story: list) -> None:
         audit = self.sections.get("audit") or {}
-        story.append(Paragraph("Website Audit", self.h1))
+        story.append(Paragraph(escape(self.t("audit")), self.h2))
         jobs = audit.get("jobs", []) if isinstance(audit, dict) else []
         if not jobs:
             story.append(self.no_data())
@@ -315,28 +853,36 @@ class _Builder:
         story.append(
             self.kv_table(
                 [
-                    ("Total jobs", audit.get("total_jobs")),
-                    ("Pages collected", audit.get("pages_collected")),
-                    ("Pages failed", audit.get("pages_failed")),
-                    ("Evidence files", audit.get("evidence_files")),
+                    (self.t("total_jobs"), audit.get("total_jobs")),
+                    (self.t("pages_collected"), audit.get("pages_collected")),
+                    (self.t("pages_failed"), audit.get("pages_failed")),
+                    (self.t("evidence_files"), audit.get("evidence_files")),
                 ]
             )
         )
         shown = jobs[:MAX_ROWS]
         story.append(
             self.data_table(
-                ["Status", "Start URL", "Pages", "Failed", "Mode", "Created"],
+                [
+                    self.t("status"),
+                    self.t("start_url"),
+                    self.t("pages"),
+                    self.t("failed"),
+                    self.t("mode"),
+                    self.t("created"),
+                ],
                 [
                     [
-                        j.get("status"),
-                        j.get("start_url"),
+                        self.enum("status", j.get("status")),
+                        self.short_url(j.get("start_url")),
                         j.get("pages_collected"),
                         j.get("pages_failed"),
                         j.get("execution_mode"),
-                        (j.get("created_at") or "")[:19],
+                        self.fmt_date(j.get("created_at")),
                     ]
                     for j in shown
                 ],
+                col_widths=[28 * mm, 58 * mm, 18 * mm, 18 * mm, 22 * mm, 26 * mm],
             )
         )
         if len(jobs) > MAX_ROWS:
@@ -344,7 +890,7 @@ class _Builder:
 
     def findings_section(self, story: list) -> None:
         findings = self.sections.get("findings") or {}
-        story.append(Paragraph("Dark Pattern Findings", self.h1))
+        story.append(Paragraph(escape(self.t("findings")), self.h2))
         rows = findings.get("findings", []) if isinstance(findings, dict) else []
         if not rows:
             story.append(self.no_data())
@@ -352,28 +898,42 @@ class _Builder:
         story.append(
             self.kv_table(
                 [
-                    ("Total findings", findings.get("total")),
-                    ("By category", findings.get("by_category")),
-                    ("By severity", findings.get("by_severity")),
-                    ("By status", findings.get("by_status")),
+                    (self.t("total_findings"), findings.get("total")),
+                    (
+                        self.t("by_category"),
+                        self.fmt_counts("category", findings.get("by_category")),
+                    ),
+                    (
+                        self.t("by_severity"),
+                        self.fmt_counts("severity", findings.get("by_severity")),
+                    ),
+                    (self.t("by_status"), self.fmt_counts("status", findings.get("by_status"))),
                 ]
             )
         )
         shown = rows[:MAX_ROWS]
         story.append(
             self.data_table(
-                ["Rule", "Category", "Severity", "Status", "Confidence", "Page URL"],
+                [
+                    self.t("rule"),
+                    self.t("category"),
+                    self.t("severity"),
+                    self.t("status"),
+                    self.t("confidence"),
+                    self.t("page_url"),
+                ],
                 [
                     [
                         f.get("rule_id"),
-                        f.get("category"),
-                        f.get("severity"),
-                        f.get("status"),
+                        self.enum("category", f.get("category")),
+                        self.enum("severity", f.get("severity")),
+                        self.enum("status", f.get("status")),
                         f.get("confidence"),
-                        f.get("page_url"),
+                        self.short_url(f.get("page_url")),
                     ]
                     for f in shown
                 ],
+                col_widths=[20 * mm, 28 * mm, 24 * mm, 28 * mm, 22 * mm, 48 * mm],
             )
         )
         if len(rows) > MAX_ROWS:
@@ -381,23 +941,23 @@ class _Builder:
 
     def journey_section(self, story: list) -> None:
         journey = self.sections.get("journey")
-        story.append(Paragraph("Customer Journey", self.h1))
+        story.append(Paragraph(escape(self.t("journey")), self.h2))
         if not journey:
-            story.append(
-                self.p("No data — this report is org-wide; the customer journey needs a website.")
-            )
+            story.append(self.p(self.t("needs_website")))
             return
         totals = journey.get("totals", {}) if isinstance(journey, dict) else {}
         story.append(
             self.kv_table(
                 [
-                    ("Total sessions", totals.get("total_sessions")),
-                    ("Total events", totals.get("total_events")),
-                    ("Total cases", totals.get("total_cases")),
-                    ("Completed sessions", totals.get("completed_sessions")),
+                    (self.t("total_sessions"), totals.get("total_sessions")),
+                    (self.t("total_events"), totals.get("total_events")),
+                    (self.t("total_cases"), totals.get("total_cases")),
+                    (self.t("completed_sessions"), totals.get("completed_sessions")),
                     (
-                        "Top abandonment step",
-                        (journey.get("abandonment") or {}).get("top_abandonment_step"),
+                        self.t("top_abandonment"),
+                        self.activity(
+                            (journey.get("abandonment") or {}).get("top_abandonment_step")
+                        ),
                     ),
                 ]
             )
@@ -408,51 +968,63 @@ class _Builder:
             return
         story.append(
             self.data_table(
-                ["Step", "Activity", "Sessions", "Conv. from prev.", "Overall conv.", "Drop-off"],
+                [
+                    self.t("step"),
+                    self.t("activity"),
+                    self.t("sessions"),
+                    self.t("conv_prev"),
+                    self.t("conv_overall"),
+                    self.t("dropoff"),
+                ],
                 [
                     [
                         s.get("step"),
-                        s.get("activity"),
+                        self.activity(s.get("activity")),
                         s.get("sessions_reached"),
-                        s.get("conversion_from_previous"),
-                        s.get("overall_conversion"),
+                        self.fmt_pct(s.get("conversion_from_previous")),
+                        self.fmt_pct(s.get("overall_conversion")),
                         s.get("dropoff_sessions"),
                     ]
                     for s in steps
                 ],
+                col_widths=[16 * mm, 48 * mm, 24 * mm, 34 * mm, 30 * mm, 18 * mm],
             )
         )
 
     def mining_section(self, story: list) -> None:
         mining = self.sections.get("process_mining")
-        story.append(Paragraph("Process Mining", self.h1))
+        story.append(Paragraph(escape(self.t("mining")), self.h2))
         if not mining:
-            story.append(
-                self.p("No data — this report is org-wide; process mining needs a website.")
-            )
+            story.append(self.p(self.t("needs_website")))
             return
         totals = mining.get("totals", {}) if isinstance(mining, dict) else {}
         conformance = mining.get("conformance", {}) if isinstance(mining, dict) else {}
         bottlenecks = mining.get("bottlenecks", {}) if isinstance(mining, dict) else {}
         slowest = bottlenecks.get("slowest_transition") or {}
+        slowest_text = None
+        if slowest:
+            seconds = slowest.get("median_seconds")
+            wait = (
+                f"{float(seconds) / 60:.1f}".rstrip("0").rstrip(".")
+                + (" phút" if self.lang == "vi" else " min")
+                if isinstance(seconds, (int, float))
+                else _fmt(seconds)
+            )
+            slowest_text = (
+                f"{self.activity(slowest.get('from_activity'))} → "
+                f"{self.activity(slowest.get('to_activity'))} "
+                f"({'chờ trung vị' if self.lang == 'vi' else 'median wait'} {wait})"
+            )
         story.append(
             self.kv_table(
                 [
-                    ("Total traces", totals.get("total_traces")),
-                    ("Total events", totals.get("total_events")),
-                    ("Total transitions", totals.get("total_transitions")),
-                    ("Overall fitness", conformance.get("overall_fitness")),
-                    ("Conforming cases", conformance.get("conforming_cases")),
-                    ("Non-conforming cases", conformance.get("non_conforming_cases")),
-                    (
-                        "Slowest transition",
-                        (
-                            f"{slowest.get('from_activity')} → {slowest.get('to_activity')} "
-                            f"(median {slowest.get('median_seconds')} s)"
-                            if slowest
-                            else None
-                        ),
-                    ),
+                    (self.t("total_traces"), totals.get("total_traces")),
+                    (self.t("total_events"), totals.get("total_events")),
+                    (self.t("total_transitions"), totals.get("total_transitions")),
+                    (self.t("fitness"), self.fmt_pct(conformance.get("overall_fitness"))),
+                    (self.t("conforming"), conformance.get("conforming_cases")),
+                    (self.t("non_conforming"), conformance.get("non_conforming_cases")),
+                    (self.t("slowest"), slowest_text),
                 ]
             )
         )
@@ -463,8 +1035,16 @@ class _Builder:
         shown = edges[:MAX_ROWS]
         story.append(
             self.data_table(
-                ["From", "To", "Count"],
-                [[e.get("from_activity"), e.get("to_activity"), e.get("count")] for e in shown],
+                [self.t("from"), self.t("to"), self.t("count")],
+                [
+                    [
+                        self.activity(e.get("from_activity")),
+                        self.activity(e.get("to_activity")),
+                        e.get("count"),
+                    ]
+                    for e in shown
+                ],
+                col_widths=[70 * mm, 70 * mm, 30 * mm],
             )
         )
         if len(edges) > MAX_ROWS:
@@ -472,7 +1052,7 @@ class _Builder:
 
     def risk_section(self, story: list) -> None:
         risk = self.sections.get("risk") or {}
-        story.append(Paragraph("Risk Assessment", self.h1))
+        story.append(Paragraph(escape(self.t("risk")), self.h2))
         assessments = risk.get("assessments", []) if isinstance(risk, dict) else []
         latest = risk.get("latest") if isinstance(risk, dict) else None
         if latest:
@@ -480,14 +1060,26 @@ class _Builder:
             story.append(
                 self.kv_table(
                     [
-                        ("Latest score", latest.get("score")),
-                        ("Latest band", latest.get("band")),
-                        ("Formula", latest.get("formula_version")),
-                        ("Severity (S)", components.get("severity")),
-                        ("Visibility (V)", components.get("visibility")),
-                        ("User control (U)", components.get("user_control")),
-                        ("Evidence confidence (E)", components.get("evidence_confidence")),
-                        ("Computed at", latest.get("computed_at")),
+                        (self.t("latest_score"), self.fmt_score(latest.get("score"))),
+                        (self.t("latest_band"), self.enum("band", latest.get("band"))),
+                        (self.t("formula"), latest.get("formula_version")),
+                        (
+                            self.enum("component", "severity"),
+                            self.fmt_score(components.get("severity")),
+                        ),
+                        (
+                            self.enum("component", "visibility"),
+                            self.fmt_score(components.get("visibility")),
+                        ),
+                        (
+                            self.enum("component", "user_control"),
+                            self.fmt_score(components.get("user_control")),
+                        ),
+                        (
+                            self.enum("component", "evidence_confidence"),
+                            self.fmt_score(components.get("evidence_confidence")),
+                        ),
+                        (self.t("computed_at"), self.fmt_date(latest.get("computed_at"))),
                     ]
                 )
             )
@@ -496,17 +1088,24 @@ class _Builder:
             return
         story.append(
             self.data_table(
-                ["Score", "Band", "Status", "Formula", "Computed at"],
+                [
+                    self.t("score"),
+                    self.t("band"),
+                    self.t("status"),
+                    self.t("formula"),
+                    self.t("computed_at"),
+                ],
                 [
                     [
-                        a.get("score"),
-                        a.get("band"),
-                        a.get("status"),
+                        self.fmt_score(a.get("score")),
+                        self.enum("band", a.get("band")),
+                        self.enum("status", a.get("status")),
                         a.get("formula_version"),
-                        (a.get("computed_at") or "")[:19],
+                        self.fmt_date(a.get("computed_at")),
                     ]
                     for a in assessments[:MAX_ROWS]
                 ],
+                col_widths=[28 * mm, 32 * mm, 34 * mm, 34 * mm, 42 * mm],
             )
         )
         if len(assessments) > MAX_ROWS:
@@ -514,7 +1113,7 @@ class _Builder:
 
     def recommendations_section(self, story: list) -> None:
         recs = self.sections.get("recommendations") or {}
-        story.append(Paragraph("Recommendations", self.h1))
+        story.append(Paragraph(escape(self.t("recommendations")), self.h2))
         items = recs.get("items", []) if isinstance(recs, dict) else []
         if not items:
             story.append(self.no_data())
@@ -522,27 +1121,28 @@ class _Builder:
         story.append(
             self.kv_table(
                 [
-                    ("Total recommendations", recs.get("total")),
-                    ("Open", recs.get("open")),
-                    ("By status", recs.get("by_status")),
-                    ("By priority", recs.get("by_priority")),
+                    (self.t("total_recommendations"), recs.get("total")),
+                    (self.t("open"), recs.get("open")),
+                    (self.t("by_status"), self.fmt_counts("status", recs.get("by_status"))),
+                    (self.t("by_priority"), self.fmt_counts("priority", recs.get("by_priority"))),
                 ]
             )
         )
         shown = items[:MAX_ROWS]
         story.append(
             self.data_table(
-                ["Title", "Source", "Status", "Priority", "BPS score"],
+                [self.t("title"), self.t("source"), self.t("status"), self.t("priority"), "BPS"],
                 [
                     [
                         r.get("title"),
-                        r.get("source_type"),
-                        r.get("status"),
-                        r.get("priority"),
-                        r.get("bps_score"),
+                        self.enum("source", r.get("source_type")),
+                        self.enum("status", r.get("status")),
+                        self.enum("priority", r.get("priority")),
+                        self.fmt_score(r.get("bps_score")),
                     ]
                     for r in shown
                 ],
+                col_widths=[72 * mm, 28 * mm, 28 * mm, 24 * mm, 18 * mm],
             )
         )
         if len(items) > MAX_ROWS:
@@ -550,14 +1150,14 @@ class _Builder:
 
     def risk_trend_section(self, story: list) -> None:
         trend = self.sections.get("risk_trend") or {}
-        story.append(Paragraph("Risk Trend", self.h1))
+        story.append(Paragraph(escape(self.t("risk_trend")), self.h2))
         rows = trend.get("assessments", []) if isinstance(trend, dict) else []
         story.append(
             self.kv_table(
                 [
-                    ("First TRS score", trend.get("first_score")),
-                    ("Latest TRS score", trend.get("latest_score")),
-                    ("Change", trend.get("delta")),
+                    (self.t("first_score"), self.fmt_score(trend.get("first_score"))),
+                    (self.t("latest_score"), self.fmt_score(trend.get("latest_score"))),
+                    (self.t("change"), self.fmt_score(trend.get("delta"))),
                 ]
             )
         )
@@ -566,143 +1166,191 @@ class _Builder:
             return
         story.append(
             self.data_table(
-                ["Score", "Band", "Computed at"],
+                [self.t("score"), self.t("band"), self.t("computed_at")],
                 [
-                    [r.get("score"), r.get("band"), (r.get("computed_at") or "")[:19]]
+                    [
+                        self.fmt_score(r.get("score")),
+                        self.enum("band", r.get("band")),
+                        self.fmt_date(r.get("computed_at")),
+                    ]
                     for r in rows[:MAX_ROWS]
                 ],
+                col_widths=[45 * mm, 45 * mm, 80 * mm],
             )
         )
         if len(rows) > MAX_ROWS:
             story.append(self.cap_note(len(rows)))
 
+    def _evidence_label(self, evidence: object) -> str:
+        text = _fmt(evidence)
+        if text.startswith("TRS:"):
+            return f"TRS — {self.enum('component', text[4:])}"
+        if " -> " in text:
+            left, right = text.split(" -> ", 1)
+            return f"{self.activity(left)} → {self.activity(right)}"
+        return self.activity(text)
+
     def narrative_section(self, story: list) -> None:
-        """Batch 26.12: the unified report's narrative — meaning,
-        issues, causes and prioritised actions, in the org's
-        language (same font rule as the executive summary). Reports
-        without a ``narrative`` key render nothing, no error."""
+        """Batch 26.17: core conclusion first, then the actions,
+        then issues with their causes in one table. The old layout
+        opened with metadata/methodology/raw summary and repeated
+        the same facts as meaning, issues, causes and actions."""
         narrative = self.sections.get("narrative")
         if not isinstance(narrative, dict):
             return
-        lang = "vi" if (self.language == "vi" and self.font_ok) else "en"
+        lang = self.lang
         ai_generated = narrative.get("ai_generated", {})
         is_ai = bool(ai_generated.get(lang)) if isinstance(ai_generated, dict) else False
-        story.append(
-            Paragraph("Nhận định tổng hợp" if lang == "vi" else "Unified narrative", self.h1)
-        )
-        if is_ai:
-            story.append(self.p("Trả lời bởi AI" if lang == "vi" else "AI-generated"))
+        story.append(Paragraph(escape(self.t("core")), self.h1))
+        story.append(self.p(self.t("ai") if is_ai else self.t("rule_based"), self.small))
         meaning = narrative.get("meaning", {})
         text = meaning.get(lang) if isinstance(meaning, dict) else None
         if text:
+            text = str(text).replace("%%", "%")
             if not self.font_ok:
-                text = str(text).replace("→", "->")
-            for para in str(text).split("\n\n"):
+                text = text.replace("→", "->")
+            for para in text.split("\n\n"):
                 para = para.strip()
+                # Old snapshots repeat the action titles at the end
+                # of the meaning; the detailed actions follow below.
+                if para.startswith(("Ưu tiên làm trước", "Do first")):
+                    continue
                 if para:
                     story.append(Paragraph(escape(para).replace("\n", "<br/>"), self.body))
-        issues = narrative.get("issues", {})
-        items = issues.get(lang) if isinstance(issues, dict) else None
-        if isinstance(items, list) and items:
-            story.append(Paragraph("Vấn đề" if lang == "vi" else "Issues", self.h2))
-            story.append(
-                self.data_table(
-                    [
-                        "Severity" if lang == "en" else "Mức độ",
-                        "Where" if lang == "en" else "Ở đâu",
-                        "Issue" if lang == "en" else "Vấn đề",
-                    ],
-                    [
-                        [
-                            item.get("severity"),
-                            item.get("where"),
-                            item.get("text"),
-                        ]
-                        for item in items[:MAX_ROWS]
-                        if isinstance(item, dict)
-                    ],
-                )
-            )
-            if len(items) > MAX_ROWS:
-                story.append(self.cap_note(len(items)))
-        causes = narrative.get("causes", {})
-        cause_items = causes.get(lang) if isinstance(causes, dict) else None
-        if isinstance(cause_items, list) and cause_items:
-            story.append(Paragraph("Nguyên nhân" if lang == "vi" else "Causes", self.h2))
-            for item in cause_items[:MAX_ROWS]:
-                if isinstance(item, dict):
-                    text = f"{item.get('evidence')}: {item.get('text')}"
-                    if not self.font_ok:
-                        text = text.replace("→", "->")
-                    story.append(self.p(text))
-            if len(cause_items) > MAX_ROWS:
-                story.append(self.cap_note(len(cause_items)))
+
         actions = narrative.get("actions", [])
         if isinstance(actions, list) and actions:
-            story.append(
-                Paragraph("Đề xuất ưu tiên" if lang == "vi" else "Prioritised actions", self.h2)
-            )
-            rows = []
-            for action in actions[:MAX_ROWS]:
+            story.append(Paragraph(escape(self.t("actions")), self.h2))
+            for index, action in enumerate(actions[:MAX_ROWS], 1):
                 if not isinstance(action, dict):
                     continue
                 title = action.get("title", {})
+                detail = action.get("action", {})
                 impact = action.get("expected_impact", {})
+                title_text = title.get(lang) if isinstance(title, dict) else None
+                detail_text = detail.get(lang) if isinstance(detail, dict) else None
+                impact_text = impact.get(lang) if isinstance(impact, dict) else None
+                if impact_text:
+                    impact_text = (
+                        str(impact_text)
+                        .split(" Overall conversion rises above ")[0]
+                        .split(" Tỉ lệ chuyển đổi chung tăng lên trên ")[0]
+                    )
+                bps = self.fmt_score(action.get("bps_score"))
+                story.append(
+                    Paragraph(
+                        f"<b>{index}. {escape(_fmt(title_text))}</b> (BPS {escape(bps)})",
+                        self.body,
+                    )
+                )
+                if detail_text:
+                    story.append(self.p(f"{self.t('do')}: {detail_text}"))
+                if impact_text:
+                    story.append(self.p(f"{self.t('expected')}: {impact_text}"))
+            if len(actions) > MAX_ROWS:
+                story.append(self.cap_note(len(actions)))
+
+        issues = narrative.get("issues", {})
+        items = issues.get(lang) if isinstance(issues, dict) else None
+        causes = narrative.get("causes", {})
+        cause_items = causes.get(lang) if isinstance(causes, dict) else None
+        cause_list = (
+            [item for item in cause_items if isinstance(item, dict)]
+            if isinstance(cause_items, list)
+            else []
+        )
+        if isinstance(items, list) and items:
+            story.append(Paragraph(escape(self.t("issues_causes")), self.h2))
+            rows = []
+            used_causes: set[int] = set()
+            for item in items[:MAX_ROWS]:
+                if not isinstance(item, dict):
+                    continue
+                evidence = item.get("evidence") or []
+                evidence_texts = (
+                    [str(value) for value in evidence] if isinstance(evidence, list) else []
+                )
+                matched = None
+                for cause_index, cause in enumerate(cause_list):
+                    if cause_index in used_causes:
+                        continue
+                    cause_evidence = str(cause.get("evidence") or "")
+                    if any(
+                        value and (value in cause_evidence or cause_evidence in value)
+                        for value in evidence_texts
+                    ):
+                        matched = cause
+                        used_causes.add(cause_index)
+                        break
+                if matched is None and len(used_causes) < len(cause_list):
+                    # Rule-based issues/causes are generated in the
+                    # same signal order; use the next unmatched cause.
+                    for cause_index, cause in enumerate(cause_list):
+                        if cause_index not in used_causes:
+                            matched = cause
+                            used_causes.add(cause_index)
+                            break
+                cause_text = "—"
+                if matched is not None:
+                    cause_text = (
+                        f"{self._evidence_label(matched.get('evidence'))}: "
+                        f"{_fmt(matched.get('text'))}"
+                    )
+                where = _fmt(item.get("where"))
+                issue_text = _fmt(item.get("text")).replace("%%", "%")
                 rows.append(
                     [
-                        title.get(lang) if isinstance(title, dict) else None,
-                        impact.get(lang) if isinstance(impact, dict) else None,
-                        action.get("bps_score"),
+                        self.enum("severity", item.get("severity")),
+                        f"{where}: {issue_text}" if where != "—" else issue_text,
+                        cause_text,
                     ]
                 )
             story.append(
                 self.data_table(
-                    [
-                        "Title" if lang == "en" else "Tiêu đề",
-                        "Expected impact" if lang == "en" else "Kết quả kỳ vọng",
-                        "BPS",
-                    ],
+                    [self.t("severity"), self.t("issue"), self.t("cause")],
                     rows,
+                    col_widths=[26 * mm, 72 * mm, 72 * mm],
                 )
             )
-            if len(actions) > MAX_ROWS:
-                story.append(self.cap_note(len(actions)))
+            if len(items) > MAX_ROWS:
+                story.append(self.cap_note(len(items)))
 
     def progress_section(self, story: list) -> None:
-        """Batch 26.12: the unified report's progress comparison
-        with the previous unified report. No previous report prints
-        the honest note instead of invented deltas."""
+        """Progress versus the previous unified report, with the
+        same labels and formatting as the key metrics."""
         progress = self.sections.get("progress")
         if not isinstance(progress, dict):
             return
-        lang = "vi" if (self.language == "vi" and self.font_ok) else "en"
-        story.append(Paragraph("Tiến triển" if lang == "vi" else "Progress", self.h1))
+        story.append(Paragraph(escape(self.t("progress")), self.h1))
         if not progress.get("previous_report_id"):
-            story.append(
-                self.p(
-                    "Chưa có báo cáo tổng hợp trước đó để so sánh."
-                    if lang == "vi"
-                    else "No previous unified report to compare with."
-                )
-            )
+            story.append(self.p(self.t("no_previous")))
             return
         metrics = progress.get("metrics", {})
         if not isinstance(metrics, dict) or not metrics:
             story.append(self.no_data())
             return
+
+        def render(key: str, value: object) -> str:
+            if key in ("overall_conversion", "overall_fitness"):
+                return self.fmt_pct(value)
+            if key == "trs_score":
+                return self.fmt_score(value)
+            return _fmt(value)
+
         story.append(
             self.data_table(
+                [self.t("metric"), self.t("previous"), self.t("current"), self.t("change")],
                 [
-                    "Metric" if lang == "en" else "Chỉ số",
-                    "Previous" if lang == "en" else "Trước đó",
-                    "Current" if lang == "en" else "Hiện tại",
-                    "Change" if lang == "en" else "Thay đổi",
-                ],
-                [
-                    [key, value.get("previous"), value.get("current"), value.get("delta")]
+                    [
+                        _LABELS[self.lang].get(key, key.replace("_", " ").title()),
+                        render(key, value.get("previous")),
+                        render(key, value.get("current")),
+                        render(key, value.get("delta")),
+                    ]
                     for key, value in metrics.items()
                     if isinstance(value, dict)
                 ],
+                col_widths=[62 * mm, 36 * mm, 36 * mm, 36 * mm],
             )
         )
 
@@ -728,8 +1376,9 @@ class _Builder:
             self.summary_section(story)
             self.risk_section(story)
         elif report_type == ReportType.MANAGEMENT_SUMMARY:
-            self.summary_section(story)
             self.executive_summary_section(story)
+            self.summary_section(story)
+            story.append(Paragraph(escape(self.t("evidence")), self.h1))
             self.audit_section(story)
             self.findings_section(story)
             self.journey_section(story)
@@ -737,9 +1386,10 @@ class _Builder:
             self.risk_section(story)
             self.recommendations_section(story)
         elif report_type == ReportType.UNIFIED:
-            self.summary_section(story)
             self.narrative_section(story)
+            self.summary_section(story)
             self.progress_section(story)
+            story.append(Paragraph(escape(self.t("evidence")), self.h1))
             self.audit_section(story)
             self.findings_section(story)
             self.journey_section(story)
@@ -751,26 +1401,24 @@ class _Builder:
             self.findings_section(story)
             self.recommendations_section(story)
             self.risk_trend_section(story)
+        self.methodology_section(story)
         story.append(Spacer(1, 6 * mm))
-        story.append(
-            Paragraph(
-                "Data source: stored TrustCheckout report snapshot — the same "
-                "data as the JSON/CSV exports. Generated by TrustCheckout.",
-                self.small,
-            )
-        )
+        story.append(Paragraph(escape(self.t("data_source")), self.small))
         return story
 
 
-def build_pdf(report: Report, language: str = "en") -> tuple[str, bytes]:
+def build_pdf(
+    report: Report, language: str = "en", timezone: str = "Asia/Ho_Chi_Minh"
+) -> tuple[str, bytes]:
     """Return (filename, PDF bytes) for a stored report. ``language``
-    is the org's default language ("vi" or "en"); the executive
-    summary uses it when the DejaVu font is available, else English."""
-    builder = _Builder(report, language=language)
+    is the org's default language ("vi" or "en"); the whole PDF uses
+    it when the DejaVu font is available, else English. Dates render
+    in the org's timezone."""
+    builder = _Builder(report, language=language, timezone=timezone)
     short_id = str(report.id)[:8]
     filename = f"report_{report.report_type.value}_{short_id}.pdf"
     buffer = io.BytesIO()
-    title = report.title or "TrustCheckout Report"
+    title = builder.display_title()
 
     def footer(canvas, doc) -> None:
         canvas.saveState()
@@ -781,7 +1429,8 @@ def build_pdf(report: Report, language: str = "en") -> tuple[str, bytes]:
             12 * mm,
             f"TrustCheckout — {title[:60]}",
         )
-        canvas.drawRightString(190 * mm, 12 * mm, f"Page {doc.page}")
+        page_label = "Trang" if builder.lang == "vi" else "Page"
+        canvas.drawRightString(190 * mm, 12 * mm, f"{page_label} {doc.page}")
         canvas.restoreState()
 
     doc = SimpleDocTemplate(

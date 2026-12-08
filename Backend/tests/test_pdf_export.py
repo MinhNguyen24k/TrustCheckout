@@ -15,7 +15,7 @@ import pytest
 from pypdf import PdfReader
 
 from tests.conftest import authed_org, create_website
-from tests.test_reports import _full_fixture, _generate, _reports_url
+from tests.test_reports import _full_fixture, _generate, _generate_unified, _reports_url
 
 
 def _pdf_text(pdf_bytes: bytes) -> str:
@@ -45,11 +45,13 @@ def test_pdf_management_summary_contains_real_data(client, monkeypatch):
     assert "Management Summary" in text
     assert org["name"] in text
     assert website["name"] in text
-    # Real numbers from the fixture snapshot: overall funnel conversion
-    # 0.2 (2 of 10 sessions completed) and the TRS score computed by
-    # _full_fixture (risk computed before the findings were confirmed).
-    assert "0.2" in text
-    assert str(risk["score"]) in text
+    # Real numbers from the fixture snapshot, formatted for readers:
+    # overall funnel conversion 20% (2 of 10 sessions completed) and
+    # the TRS score to one decimal place.
+    assert "20%" in text
+    assert f"{risk['score']:.1f}".rstrip("0").rstrip(".") in text
+    assert "trs_score" not in text
+    assert "%%" not in text
     # JSON and CSV exports of the same report still work.
     assert _export(client, org["id"], report["id"], "json").json()["id"] == report["id"]
     assert _export(client, org["id"], report["id"], "csv").status_code == 200
@@ -83,7 +85,7 @@ def test_pdf_every_report_type(client, monkeypatch, report_type, needs_website):
 
 def test_pdf_empty_sections_render_no_data(client, monkeypatch):
     """A fresh website with no audits, findings, events or risk
-    assessments: the PDF must still generate and say "No data"
+    assessments: the PDF must still generate and say there is no data
     instead of failing or inventing numbers."""
     _, org, _ = authed_org(client)
     website = create_website(client, org["id"])["website"]
@@ -94,8 +96,8 @@ def test_pdf_empty_sections_render_no_data(client, monkeypatch):
     pdf = _export(client, org["id"], report["id"])
     assert pdf.content.startswith(b"%PDF")
     text = _pdf_text(pdf.content)
-    assert "No data" in text
-    assert "Risk Assessment" in text
+    assert "Chưa có dữ liệu" in text
+    assert "Đánh giá rủi ro" in text
 
 
 def test_pdf_unknown_format_still_422(client, monkeypatch):
@@ -169,3 +171,26 @@ def test_pdf_management_summary_without_executive_summary_still_builds():
     text = _pdf_text(pdf_bytes)
     assert "Management Summary" in text
     assert "Tóm tắt điều hành" not in text
+
+
+def test_pdf_unified_vietnamese_core_first(client, monkeypatch):
+    """Batch 26.17: a Vietnamese unified PDF opens with the core
+    conclusion and actions, then key metrics/evidence, with
+    methodology and limitations at the end — no English metadata,
+    raw summary keys or double percent signs."""
+    org, website, _, _, _ = _full_fixture(client, monkeypatch)
+    report = _generate_unified(client, org["id"], website["id"])
+    pdf = _export(client, org["id"], report["id"])
+    text = _pdf_text(pdf.content)
+    assert "Báo cáo tổng hợp" in text
+    assert "Kết luận cốt lõi" in text
+    assert "Việc cần làm trước" in text
+    assert "Chỉ số chính" in text
+    assert "Phương pháp và hạn chế" in text
+    assert text.index("Kết luận cốt lõi") < text.index("Chỉ số chính")
+    assert text.index("Chỉ số chính") < text.index("Phương pháp và hạn chế")
+    assert "Methodology" not in text
+    assert "trs_score" not in text
+    assert "%%" not in text
+    assert "rises above" not in text
+    assert "tăng lên trên" not in text

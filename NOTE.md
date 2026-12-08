@@ -1,74 +1,54 @@
-# Batch 26.16 — Hero to kiểu OpenReplay + nút Google thường
+# Batch 26.17 — Báo cáo tổng hợp: đưa kết luận cốt lõi lên đầu
 
-## Vấn đề Alan báo
-1. Form đăng nhập hiện nút Google cá nhân hoá: avatar, “Đăng nhập với
-   tên For” và email. Đây là hành vi mặc định của Google khi trình
-   duyệt đang đăng nhập Google, tài khoản đã từng cấp quyền cho
-   TrustCheckout và nút ở kích thước `large`.
-2. Hero sau batch 26.11 bị cắt cứng ở mép trái, mất gradient mờ dần,
-   visual vẫn nhỏ như một dải card mỏng, không to như OpenReplay.
+## Vấn đề
+Báo cáo Unified Report cũ bị “nửa nạc nửa mỡ”: mở đầu bằng metadata,
+methodology và limitations tiếng Anh, tiếp theo là summary với raw key
+(`trs_score`, `total_findings`…), rồi mới tới nhận định tiếng Việt.
+Cùng một sự thật bị lặp ở meaning, issues, causes và actions; còn có
+`35%%`, BPS/TRS 4 số thập phân, expected outcome cũ hứa chuyển đổi
+“tăng lên trên 20%” dù dữ liệu hiện tại đã khác, người tạo báo cáo hiện
+UUID, và bảng danh sách bị bóp ở màn hình vừa.
 
-## Nguyên nhân hero
-Mask SVG của batch 26.11 tô gradient đen → trắng nhưng cả hai màu
-đều **đục hoàn toàn** (alpha = 1). CSS mask ảnh đọc kênh alpha, nên
-gradient màu bị bỏ qua và chỉ còn đường biên S-curve cắt cứng. Đó là
-lý do bản trước có mờ dần còn bản 26.11 thì mất.
+## Thay đổi chính
+- Báo cáo mới mở đầu bằng **Kết luận cốt lõi**: mức rủi ro, vấn đề chính,
+  tín hiệu hành trình/quy trình và độ tin cậy/căn cứ dữ liệu (số phiên,
+  trace, job kiểm toán; mẫu nhỏ được nói rõ là tín hiệu ban đầu).
+- Ngay sau kết luận là **Việc cần làm trước** với việc cụ thể, kết quả kỳ
+  vọng và BPS làm tròn 1 số thập phân; không lặp danh sách hành động
+  trong phần nhận định nữa.
+- Vấn đề và nguyên nhân được gộp trong PDF; giao diện web cũng đưa kết
+  luận và hành động lên trước chỉ số chính và bằng chứng chi tiết.
+- PDF dùng một ngôn ngữ từ đầu tới cuối theo ngôn ngữ mặc định của tổ
+  chức: tiêu đề, nhãn, trạng thái, nhóm, bước hành trình, ngày giờ theo
+  múi giờ tổ chức. Methodology/hạn chế chuyển xuống cuối báo cáo.
+- Chỉ số chính có nhãn dễ đọc; tỉ lệ hiện dạng phần trăm, điểm làm tròn
+  hợp lý, không còn raw key hay `%%`.
+- Bỏ clause expected outcome dựa trên tỉ lệ chuyển đổi cũ trong bằng
+  chứng khuyến nghị, kể cả khi render lại khuyến nghị tiếng Anh đã lưu.
+- API báo cáo trả thêm `generated_by_name` và `generated_by_email`;
+  giao diện hiện tên/email thay vì UUID.
+- Trang Báo cáo chỉ chia hai cột ở màn hình rất rộng (`xl`), tránh bảng
+  danh sách bị bóp và phải cuộn ngang ở màn hình vừa.
+- Prompt Gemini yêu cầu meaning là kết luận cốt lõi 2–3 câu, không liệt
+  kê lại hành động; evidence pack có thêm số phiên/trace/case đúng luồng/
+  job kiểm toán để nhận định về độ tin cậy dữ liệu vẫn bám số thật.
 
-## Thay đổi
-- `Frontend/src/pages/auth.tsx`
-  - Nút Google chính thức đổi từ `size: 'large'` sang
-    `size: 'medium'`. Google không hiển thị bản cá nhân hoá ở kích
-    thước medium/small, nên nút luôn là nhãn thường “Đăng nhập bằng
-    Google” / “Sign in with Google”, không hiện avatar/tên/email.
-  - Luồng đăng nhập giữ nguyên: credential → `/api/v1/auth/google`
-    → `/app`.
-- `Frontend/src/index.css`
-  - `.tc-hero-visual` desktop rộng `66vw` (trước 54vw).
-  - Bỏ mask SVG; dùng gradient alpha thật:
-    trong suốt → 10% → 32% → 68% → đặc ở 30% chiều rộng, nên mép trái
-    tan dần vào nền navy như bản 26.9.
-  - Thêm `clip-path: ellipse(...)` để mép trái là một cung lớn kiểu
-    OpenReplay thay vì đường thẳng đứng.
-  - Dải card mờ cả hai mép rõ hơn; hàng thứ hai chạy ngược chiều;
-    chu kỳ marquee 30 giây.
-  - Xoá CSS `.tc-hero-arc` không còn dùng.
-- `Frontend/src/components/LandingShowcase.tsx`
-  - Hero thành một panel sản phẩm lớn màu sáng, cao tối thiểu 580px
-    trên desktop, bo góc trái, đổ bóng lớn.
-  - Hai hàng card demo chạy ngược chiều nhau thay vì một dải mỏng;
-    card desktop rộng 440px (trước 360px), gồm đủ 6 visual kể cả
-    Khuyến nghị.
-  - Thanh tiêu đề được đệm qua vùng mờ dần nên không bị cắt chữ;
-    chữ chuyển sang màu navy trên panel sáng.
-  - Card demo padding/chữ to hơn một chút.
-- `Frontend/src/pages/landing.tsx`
-  - Cột visual được kéo trái `11vw`, nằm dưới cột chữ; panel tràn tới
-    mép phải màn hình như OpenReplay.
-
-## File không còn dùng
-`Frontend/public/hero-mask.svg` không còn được tham chiếu nữa. Khi
-commit, xoá luôn cho sạch:
-
-```powershell
-git rm Frontend/public/hero-mask.svg
-```
-
-Nếu quên xoá cũng không ảnh hưởng giao diện, chỉ còn một file thừa.
+## Báo cáo cũ
+- Báo cáo cũ vẫn xem được như trước.
+- Xuất lại PDF của báo cáo cũ sẽ dùng bố cục và định dạng mới; các lỗi
+  trình bày như `%%` và clause expected outcome cũ cũng được làm sạch
+  khi render.
+- Nội dung snapshot đã lưu không bị sửa; muốn có phần “Kết luận cốt lõi”
+  theo cách viết mới thì tạo một báo cáo tổng hợp mới.
+- Không có migration.
 
 ## Kiểm chứng
-- Frontend `tsc -b`: pass.
-- Frontend `npm run build`: pass.
-- `oxlint` trên `auth.tsx`, `landing.tsx`, `LandingShowcase.tsx`:
-  0 lỗi; còn 1 cảnh báo có sẵn ở `ResetPasswordPage`
-  (`set-state-in-effect`), không liên quan.
-- Chưa kiểm chứng trực tiếp bằng trình duyệt trên máy Muse (không có
-  Chromium khả dụng trong VM); Alan kiểm tra sau khi Vercel deploy ở
-  chiều rộng desktop, cả sáng/tối và trang đăng nhập.
+- `pytest tests/test_reports.py tests/test_pdf_export.py tests/test_recommendation_service.py`: 77 passed.
+- `pytest tests/test_recommendations.py`: 11 passed.
+- Ruff check + format check trên các file backend/test đã sửa: pass.
+- Frontend `tsc -b`, `npm run build`, `oxlint src/pages/reports.tsx`: pass.
+- Chưa push và chưa kiểm chứng trực tiếp trên bản deploy.
 
 ## Cách đẩy
-1. Giải nén đè lên `C:\D_Disk\Thuongmaidientu\deploy\trustcheckout-git2`.
-2. Chạy `git rm Frontend/public/hero-mask.svg`.
-3. `git add -A`, `git commit -m "Big hero panel and plain Google button"`,
-   `git push`.
-4. Vercel tự deploy. Xong mở trang chủ xem panel hero và trang đăng
-   nhập xem nút Google đã về nhãn thường chưa.
+Giải nén đè lên thư mục clone đang dùng, kiểm tra `git status`, rồi
+`git add -A`, commit và push như các batch trước.

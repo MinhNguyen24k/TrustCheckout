@@ -22,11 +22,13 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from fastapi.responses import PlainTextResponse, Response
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
 from app.core.deps import require_permission
-from app.models.reports import ReportType
+from app.models.identity import User
+from app.models.reports import Report, ReportType
 from app.schemas.pagination import page_params, paginate
 from app.schemas.reports import (
     GenerateReportRequest,
@@ -36,6 +38,32 @@ from app.schemas.reports import (
 from app.services import pdf_export, report_service, settings_service
 
 router = APIRouter(prefix="/organizations/{org_id}/reports", tags=["reports"])
+
+
+async def _responses(
+    db: AsyncSession, reports: list[Report], *, include_content: bool = True
+) -> list[ReportResponse]:
+    """Report responses with the generator's name/email resolved, so
+    the UI never has to show a raw user UUID (batch 26.17)."""
+    user_ids = {r.generated_by_id for r in reports if r.generated_by_id}
+    users: dict[uuid.UUID, User] = {}
+    if user_ids:
+        rows = (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all()
+        users = {user.id: user for user in rows}
+    out = []
+    for report in reports:
+        user = users.get(report.generated_by_id) if report.generated_by_id else None
+        out.append(
+            ReportResponse(
+                **report_service.report_response(
+                    report,
+                    include_content=include_content,
+                    generated_by_name=user.name if user else None,
+                    generated_by_email=user.email if user else None,
+                )
+            )
+        )
+    return out
 
 
 @router.post("", response_model=ReportResponse, status_code=201)
@@ -62,7 +90,7 @@ async def generate_report(
         session_timeout_minutes=body.session_timeout_minutes,
     )
     await db.commit()
-    return ReportResponse(**report_service.report_response(report))
+    return (await _responses(db, [report]))[0]
 
 
 @router.get("", response_model=ReportListResponse)
@@ -80,10 +108,7 @@ async def list_reports(
         db, org.id, page, page_size, report_type, website_id
     )
     return paginate(
-        [
-            ReportResponse(**report_service.report_response(r, include_content=False))
-            for r in reports
-        ],
+        await _responses(db, reports, include_content=False),
         total,
         page,
         page_size,
@@ -99,7 +124,7 @@ async def get_report(
 ):
     org, _ = org_and_member
     report = await report_service.get_report(db, org.id, report_id)
-    return ReportResponse(**report_service.report_response(report))
+    return (await _responses(db, [report]))[0]
 
 
 @router.get("/{report_id}/export")
@@ -133,7 +158,12 @@ async def export_report(
             and org_settings.default_language in settings_service.LANGUAGES
             else settings_service.DEFAULTS["default_language"]
         )
-        filename, pdf_bytes = pdf_export.build_pdf(report, language=language)
+        timezone = (
+            org_settings.timezone
+            if org_settings is not None and org_settings.timezone
+            else settings_service.DEFAULTS["timezone"]
+        )
+        filename, pdf_bytes = pdf_export.build_pdf(report, language=language, timezone=timezone)
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",

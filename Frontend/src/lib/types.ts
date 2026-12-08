@@ -376,6 +376,8 @@ export interface Report {
   content?: Record<string, unknown> | null
   generated_at?: string
   generated_by_id?: string | null
+  generated_by_name?: string | null
+  generated_by_email?: string | null
 }
 
 export interface Plan {

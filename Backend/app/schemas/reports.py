@@ -42,6 +42,8 @@ class ReportResponse(BaseModel):
     summary: dict
     scope: dict
     generated_by_id: str | None
+    generated_by_name: str | None = None
+    generated_by_email: str | None = None
     generated_at: str | None
     created_at: str | None
     content: dict | None = None
