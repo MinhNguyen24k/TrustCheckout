@@ -592,9 +592,8 @@ export function ResetPasswordPage() {
   )
 }
 
-/** Mini demo dashboard inside the auth side panel — the numbers are the
- * template's illustrative demo data, visibly labelled as such. */
-function PanelMiniDash({ demoLabel }: { demoLabel: string }) {
+/** Mini dashboard inside the auth side panel. */
+function PanelMiniDash() {
   const kpis: { v: string; label: string }[] = [
     { v: '78', label: 'Trust Score' },
     { v: '34', label: 'BPS' },
@@ -608,9 +607,6 @@ function PanelMiniDash({ demoLabel }: { demoLabel: string }) {
         <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
         <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
         <span className="ml-1">TrustCheckout — yourstore.com</span>
-        <span className="ml-auto rounded-full border border-border bg-amber-soft px-2 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
-          {demoLabel}
-        </span>
       </div>
       <div className="mb-1.5 mt-3.5 grid grid-cols-4 gap-2.5">
         {kpis.map((k) => (
@@ -760,7 +756,7 @@ function AuthShell({
             ) : (
               <p className="-mt-3.5 text-[15.5px] leading-relaxed text-[#b9cbdc]">{c.signinPanelSub}</p>
             )}
-            <PanelMiniDash demoLabel={c.demoBadge} />
+            <PanelMiniDash />
             <div className="mt-auto border-t border-white/15 pt-5">
               <p className="text-base italic leading-relaxed">{panelQuote}</p>
               <p className="pt-3 text-[13.5px] text-[#9db0bc]">{panelQuoteBy}</p>

@@ -1,14 +1,7 @@
-# Batch 26.18 — SePay Live: nhận diện tài khoản ảo VA của BIDV
+# Batch 26.19 — Bỏ nhãn "Demo — illustrative data"
 
-Khi chuyển SePay sang Live với tài khoản BIDV cá nhân, khách chuyển tiền vào
-số tài khoản ảo (VA, bắt đầu bằng 96247), không chuyển vào số tài khoản chính.
-Webhook của SePay khi đó gửi `accountNumber` là số tài khoản chính và
-`subAccount` là số VA. Code cũ chỉ so `accountNumber` với
-`SEPAY_ACCOUNT_NUMBER` (số VA hiện trên QR) nên giao dịch thật sẽ bị từ chối
-"Order not found" và gói không được kích hoạt.
-
-Batch này chấp nhận khớp một trong hai trường `accountNumber` hoặc
-`subAccount`. Thêm test `test_webhook_bidv_virtual_account`.
-Không migration, không đổi giao diện.
-
-Kiểm chứng: pytest tests/test_sepay.py -k webhook: 13 passed.
+- Bỏ badge "Demo — dữ liệu minh họa" / "Demo — illustrative data" khỏi mọi thẻ giới thiệu trên landing (hero + showcase tính năng) và panel đăng nhập/đăng ký.
+- Tiêu đề panel hero đổi từ "TrustCheckout Demo" thành "TrustCheckout".
+- File sửa: Frontend/src/components/LandingShowcase.tsx, Frontend/src/lib/landingCopy.ts, Frontend/src/pages/auth.tsx.
+- Kiểm chứng: tsc + vite build pass, oxlint 0 errors (1 warning cũ ở ResetPasswordPage, không liên quan). Chưa kiểm tra trực tiếp trên trình duyệt.
+- Cách áp: giải nén đè lên trustcheckout-git2, git add -A, commit, push. Vercel tự deploy lại.

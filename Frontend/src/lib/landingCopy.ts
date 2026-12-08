@@ -30,7 +30,6 @@ export interface LandingCopy {
   heroPoints: string[]
   proofB: string
   proofT: string
-  demoBadge: string
   demoTitle: string
   demoLive: string
   demoDays: string
@@ -137,8 +136,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     ],
     proofB: '15 mẫu dark pattern · 7 nhóm rủi ro',
     proofT: '— phân loại theo taxonomy cố định, điểm số chỉ tính từ finding đã xác nhận',
-    demoBadge: 'Demo — dữ liệu minh họa',
-    demoTitle: 'TrustCheckout Demo',
+    demoTitle: 'TrustCheckout',
     demoLive: 'Audit gần nhất: hoàn tất',
     demoDays: '7 ngày qua',
     sevHigh: 'Cao',
@@ -463,8 +461,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     ],
     proofB: '15 dark patterns · 7 risk groups',
     proofT: '— a fixed taxonomy; scores count confirmed findings only',
-    demoBadge: 'Demo — illustrative data',
-    demoTitle: 'TrustCheckout Demo',
+    demoTitle: 'TrustCheckout',
     demoLive: 'Latest audit: completed',
     demoDays: 'Last 7 days',
     sevHigh: 'High',

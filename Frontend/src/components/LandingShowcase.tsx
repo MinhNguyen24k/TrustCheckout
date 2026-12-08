@@ -40,9 +40,7 @@ type Copy = (typeof landingCopy)['vi']
  * (conversion 0.2), PM4Py fitness 0.7133 (2/10 conforming, slowest
  * Product Viewed -> Order Completed median 1200s, 8 variants),
  * TRS 69.4583 High (S 64.1667, V 82.5, U 54.3333, E 80.0),
- * 7 recommendations (6 open, top BPS 71.8375). Each card carries the
- * "Demo" badge — these are illustrative demo-scenario values, not live
- * data. NOTE: the brief's "20 pages / 0 findings" line described Alan's
+ * 7 recommendations (6 open, top BPS 71.8375). NOTE: the brief's "20 pages / 0 findings" line described Alan's
  * real Profreehost audit, not the demo scenario — the demo numbers
  * above (from DEMO.md) are the correct ones to show here.
  */
@@ -84,28 +82,11 @@ function usePrefersReducedMotion() {
   return reduced
 }
 
-function DemoBadge({ label }: { label: string }) {
-  return (
-    <span className="rounded-full border border-border bg-amber-soft px-2.5 py-0.5 text-[11px] font-bold text-amber-700 dark:text-amber-300">
-      {label}
-    </span>
-  )
-}
-
-function MiniCard({
-  title,
-  badge,
-  children,
-}: {
-  title: string
-  badge?: React.ReactNode
-  children: React.ReactNode
-}) {
+function MiniCard({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <div className="w-full rounded-[16px] border bg-card p-5 text-left text-foreground shadow-[0_14px_34px_rgba(8,20,38,0.12)]">
-      <div className="mb-3 flex items-center justify-between gap-2">
+      <div className="mb-3">
         <h5 className="text-base font-bold">{title}</h5>
-        {badge}
       </div>
       {children}
     </div>
@@ -124,7 +105,7 @@ function StatRow({ label, value, accent }: { label: string; value: string; accen
 function AuditVisual({ c }: { c: Copy }) {
   const s = c.demoStats
   return (
-    <MiniCard title={c.showcase[0].tab} badge={<DemoBadge label={c.demoBadge} />}>
+    <MiniCard title={c.showcase[0].tab}>
       <StatRow label={s.pages} value={String(DEMO.auditPages)} />
       <StatRow label={s.findings} value={String(DEMO.findingsTotal)} />
       <StatRow label={s.confirmed} value={String(DEMO.findingsConfirmed)} />
@@ -141,7 +122,7 @@ function DarkPatternVisual({ c }: { c: Copy }) {
     med: 'bg-amber-soft text-amber-700',
   } as const
   return (
-    <MiniCard title={c.showcase[1].tab} badge={<DemoBadge label={c.demoBadge} />}>
+    <MiniCard title={c.showcase[1].tab}>
       {c.demoCategories.map((label, i) => (
         <div
           key={label}
@@ -177,7 +158,7 @@ function DarkPatternVisual({ c }: { c: Copy }) {
 
 function FunnelVisual({ c }: { c: Copy }) {
   return (
-    <MiniCard title={c.showcase[2].tab} badge={<DemoBadge label={c.demoBadge} />}>
+    <MiniCard title={c.showcase[2].tab}>
       {DEMO.funnel.map((n, i) => (
         <div
           key={c.funnelSteps[i]}
@@ -200,7 +181,7 @@ function FunnelVisual({ c }: { c: Copy }) {
 function PmVisual({ c }: { c: Copy }) {
   const s = c.demoStats
   return (
-    <MiniCard title={c.showcase[3].tab} badge={<DemoBadge label={c.demoBadge} />}>
+    <MiniCard title={c.showcase[3].tab}>
       <div className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-bold">
         {DEMO.funnel.map((n, i) => (
           <span key={STEP_CODES[i]} className="flex items-center gap-1.5">
@@ -226,7 +207,7 @@ function PmVisual({ c }: { c: Copy }) {
 
 function RiskVisual({ c }: { c: Copy }) {
   return (
-    <MiniCard title={c.showcase[4].tab} badge={<DemoBadge label={c.demoBadge} />}>
+    <MiniCard title={c.showcase[4].tab}>
       <div className="mb-1 flex items-end gap-2">
         <b className="text-[30px] font-extrabold leading-none">{DEMO.trs}</b>
         <span className="mb-0.5 rounded-full bg-red-soft px-2 py-0.5 text-[11px] font-bold text-red-600">
@@ -256,7 +237,7 @@ function RiskVisual({ c }: { c: Copy }) {
 function RecsVisual({ c }: { c: Copy }) {
   const s = c.demoStats
   return (
-    <MiniCard title={c.showcase[5].tab} badge={<DemoBadge label={c.demoBadge} />}>
+    <MiniCard title={c.showcase[5].tab}>
       <StatRow label={s.recommendations} value={String(DEMO.recsTotal)} />
       <StatRow label={s.open} value={String(DEMO.recsOpen)} />
       <div className="mt-2 rounded-lg bg-teal-soft px-2.5 py-2 text-xs font-semibold text-teal-2">
@@ -329,7 +310,6 @@ export function HeroCarousel({ c, paused }: { c: Copy; paused: boolean }) {
         <span className="ml-2 text-lg font-extrabold">
           {c.demoTitle} — {DEMO.site}
         </span>
-        <DemoBadge label={c.demoBadge} />
         <span className="ml-auto flex items-center gap-2 text-[13px] font-semibold text-slate-600">
           <span className="h-2 w-2 rounded-full bg-green-500 shadow-[0_0_0_4px_rgba(34,197,94,0.18)]" />
           {c.demoLive} · {c.demoDays}
