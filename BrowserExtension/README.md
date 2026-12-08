@@ -23,15 +23,21 @@ form uses, and the same 10 rules run over it.
 
 ## Use
 
-1. Start the backend (`uvicorn app.main:app --reload --port 8000
+1. The defaults already point at the free demo — API
+   `https://trustcheckout-api.onrender.com`, app
+   `https://trust-checkout.vercel.app` — so no setup is needed
+   to scan against the deployed demo. For local development,
+   start the backend (`uvicorn app.main:app --reload --port 8000
    --loop app.core.event_loop:windows_proactor_loop_factory`) and
-   the frontend (`npm run dev`) as usual.
+   the frontend (`npm run dev`) as usual, then change the two
+   URLs below to `http://localhost:8000` / `http://localhost:5173`.
 2. Open the page you want to scan in a tab — e.g. an Etsy listing.
 3. Click the extension icon. The popup shows the current tab's URL.
-4. Check the **API base URL** (default `http://localhost:8000`) and
-   the **App URL** (default `http://localhost:5173`). Change them
-   if the backend/app run elsewhere; they are saved in the
-   extension's storage.
+4. Check the **API base URL** (default
+   `https://trustcheckout-api.onrender.com`) and the **App URL**
+   (default `https://trust-checkout.vercel.app`). Change them if
+   the backend/app run elsewhere (e.g. local dev); they are saved
+   in the extension's storage.
 5. If you are not logged in, the popup shows a login form. Log in
    once with your TrustCheckout email + password.
 6. Pick the organization and the website the scan belongs to.

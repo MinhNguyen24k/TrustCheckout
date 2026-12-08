@@ -16,8 +16,8 @@
 // host_permissions are CORS-exempt, so no chrome-extension://
 // origin has to be added to the backend's CORS list.
 
-const DEFAULT_API_BASE = 'http://localhost:8000';
-const DEFAULT_APP_BASE = 'http://localhost:5173';
+const DEFAULT_API_BASE = 'https://trustcheckout-api.onrender.com';
+const DEFAULT_APP_BASE = 'https://trust-checkout.vercel.app';
 const MAX_HTML_BYTES = 5 * 1024 * 1024;
 // Decoded PNG bytes; must match the backend cap
 // (MAX_BROWSER_SCAN_SCREENSHOT_BYTES). Oversize captures are

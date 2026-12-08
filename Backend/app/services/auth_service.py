@@ -212,11 +212,32 @@ async def reset_password(db: AsyncSession, token: str, new_password: str) -> Use
         raise HTTPException(status_code=400, detail="Invalid reset token")
     row.used_at = datetime.now(UTC)
     user.password_hash = hash_password(new_password)
+    if user.email_verified_at is None:
+        # Using the reset link proves inbox ownership — the same
+        # proof as clicking a verification link (batch #26.4). The
+        # address is verified from here on, so the user can sign
+        # in right away instead of needing a separate
+        # verification email first.
+        user.email_verified_at = datetime.now(UTC)
     # logout_all commits: the token use and the new password go
     # with it (same session). The commit below is a no-op guard.
     await logout_all(db, user)
     await db.commit()
     return user
+
+
+async def create_session(
+    db: AsyncSession,
+    settings: Settings,
+    user: User,
+    user_agent: str | None,
+    ip: str | None,
+) -> tuple[str, str]:
+    """Create a refresh session for an already-authenticated user
+    (e.g. right after a password reset, batch #26.4, so the user
+    is signed in immediately). Returns (access_jwt, refresh_token).
+    The caller commits."""
+    return await _create_session(db, settings, user, user_agent, ip)
 
 
 async def login(

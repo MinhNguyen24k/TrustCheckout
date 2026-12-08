@@ -20,7 +20,7 @@ from sqlalchemy.orm import Session
 
 import app.services.auth_service as auth_service
 from app.models.identity import PasswordReset
-from tests.conftest import enable_email, login, register_verified, unique_email
+from tests.conftest import enable_email, login, register, register_verified, unique_email
 from tests.test_email import FakeSMTP, _all_messages, _patch_smtp
 
 
@@ -154,10 +154,42 @@ def test_reset_password_rejects_short_password(client, monkeypatch):
     assert response.status_code == 422
 
 
+def test_reset_password_verifies_unverified_account(client, monkeypatch):
+    # Batch #26.4: using the reset link proves inbox ownership,
+    # the same proof as a verification link — so an unverified
+    # account becomes verified by resetting, and can sign in
+    # right away without a separate verification email.
+    email = unique_email("resetverify")
+    register(client, email)
+    locked_out = client.post(
+        "/api/v1/auth/login", json={"email": email, "password": "CorrectHorse123"}
+    )
+    assert locked_out.status_code == 403
+    _forgot(client, monkeypatch, email)
+    token = _reset_token_from_message()
+    response = client.post(
+        "/api/v1/auth/reset-password",
+        json={"token": token, "password": "NewCorrectHorse456"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["user"]["email_verified"] is True
+    # Signed in immediately (batch #26.4): /me works with the
+    # cookies the reset response just set, no second login needed.
+    assert client.get("/api/v1/auth/me").status_code == 200
+    assert login(client, email, "NewCorrectHorse456")["user"]["email"] == email
+
+
 def test_reset_password_revokes_existing_sessions(client, monkeypatch):
     email = unique_email("resetrevoke")
     register_verified(client, email)
-    login(client, email)
+    login_response = client.post(
+        "/api/v1/auth/login", json={"email": email, "password": "CorrectHorse123"}
+    )
+    assert login_response.status_code == 200
+    old_refresh = re.search(
+        r"tc_refresh=([^;]+)",
+        " ".join(login_response.headers.get_list("set-cookie")),
+    ).group(1)
     assert client.get("/api/v1/auth/me").status_code == 200
     _forgot(client, monkeypatch, email)
     token = _reset_token_from_message()
@@ -166,10 +198,13 @@ def test_reset_password_revokes_existing_sessions(client, monkeypatch):
         json={"token": token, "password": "NewCorrectHorse456"},
     )
     assert response.status_code == 200
-    # The pre-reset refresh token is revoked, so the session
-    # cannot be renewed: refresh answers 401. (The stateless
-    # access JWT still works until its 15-minute expiry — same
-    # as logout-all — so /me is not the assertion here.)
-    assert client.post("/api/v1/auth/refresh").status_code == 401
+    # The pre-reset refresh token is revoked: presenting it
+    # explicitly must answer 401. (The cookie jar now holds the
+    # NEW session the reset itself created, batch #26.4 — clear
+    # it first, or the jar's new token would be sent instead
+    # of the old one.)
+    client.cookies.clear()
+    revoked = client.post("/api/v1/auth/refresh", cookies={"tc_refresh": old_refresh})
+    assert revoked.status_code == 401
     # And the new password logs in again.
     assert login(client, email, "NewCorrectHorse456")["user"]["email"] == email

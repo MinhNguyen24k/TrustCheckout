@@ -189,14 +189,30 @@ async def forgot_password(
 @router.post("/reset-password", response_model=AuthResponse)
 async def reset_password(
     payload: ResetPasswordRequest,
+    request: Request,
+    response: Response,
+    settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
     """Consume a reset token and set a new password. The token is
     single-use and expires after 1 hour; resetting also revokes
     every refresh session, so the session cannot be renewed.
-    Returns the user; the frontend then sends the user to the
-    login page (no auto-login, same as email verification)."""
+    Batch #26.4: using the link proves inbox ownership, so the
+    address is verified as a side effect (see
+    ``auth_service.reset_password``), and the user is signed in
+    immediately — a fresh session is created and its cookies set,
+    so the frontend goes straight to the dashboard instead of
+    asking for another login."""
     user = await auth_service.reset_password(db, payload.token, payload.password)
+    access, refresh = await auth_service.create_session(
+        db,
+        settings,
+        user,
+        user_agent=request.headers.get("user-agent"),
+        ip=request.client.host if request.client else None,
+    )
+    await db.commit()
+    _set_auth_cookies(response, settings, access, refresh)
     return AuthResponse(user=_to_user_response(user))
 
 

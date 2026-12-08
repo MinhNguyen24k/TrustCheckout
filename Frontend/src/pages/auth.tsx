@@ -419,6 +419,7 @@ export function ResetPasswordPage() {
   const { t, lang } = useLang()
   const c = landingCopy[lang]
   const navigate = useNavigate()
+  const { refresh } = useAuth()
   const [params] = useSearchParams()
   const [password, setPassword] = useState('')
   const [confirm, setConfirm] = useState('')
@@ -436,8 +437,18 @@ export function ResetPasswordPage() {
     }
     setBusy(true)
     try {
+      // Batch #26.4: a successful reset also verifies the email
+      // and signs the user in (the endpoint sets the auth
+      // cookies), so go straight to the dashboard. If the
+      // session refresh fails for any reason, fall back to the
+      // success screen with a manual sign-in button.
       await authApi.resetPassword(token, password)
-      setDone(true)
+      try {
+        await refresh()
+        navigate('/app')
+      } catch {
+        setDone(true)
+      }
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err))
     } finally {

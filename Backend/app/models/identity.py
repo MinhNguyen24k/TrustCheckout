@@ -325,7 +325,9 @@ class PasswordReset(Base):
     the password also revokes every refresh session (see
     ``auth_service.reset_password``), so the session cannot be
     renewed — the stateless access JWT still works until its
-    15-minute expiry, same as logout-all.
+    15-minute expiry, same as logout-all. Batch #26.4: using the
+    link also verifies the email address, since it proves the
+    same inbox ownership as a verification link.
     """
 
     __tablename__ = "password_resets"
