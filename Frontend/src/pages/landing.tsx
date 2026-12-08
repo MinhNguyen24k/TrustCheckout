@@ -10,6 +10,7 @@ import {
   Scale,
   Shield,
   ShieldCheck,
+  Sparkles,
   Sun,
   Zap,
 } from 'lucide-react'
@@ -107,85 +108,107 @@ function Pricing({ c, lang }: { c: (typeof landingCopy)['vi']; lang: 'vi' | 'en'
         </div>
       ) : (
         <div className="mx-auto grid max-w-5xl items-stretch gap-4 lg:grid-cols-4">
-          {plans.map((plan: Plan) => (
-            <div
-              key={plan.code}
-              className={
-                plan.code === 'growth'
-                  ? 'flex flex-col rounded-2xl border-2 border-foreground bg-card p-6'
-                  : 'flex flex-col rounded-2xl border bg-card p-6'
-              }
-            >
-              <h4 className="flex items-center justify-between text-[17px] font-bold">
-                {plan.name}
-                {plan.code === 'growth' ? (
-                  <span className="rounded-full border px-2.5 py-0.5 text-[11px] font-bold text-muted-foreground">
-                    {c.bestValue}
+          {plans.map((plan: Plan) => {
+            // Growth is the featured plan (batch 26.10): gradient
+            // border, tinted body, floating gradient badge, gradient
+            // CTA and a soft teal glow, slightly enlarged — it reads
+            // as the pick at a glance instead of just a heavier border.
+            const featured = plan.code === 'growth'
+            const inner = (
+              <>
+                <h4 className="text-[17px] font-bold">{plan.name}</h4>
+                {/* Price + unit stay inside the card (batch #23, Task 7):
+                    flex row, price never wraps mid-number, unit never
+                    shrinks, price scales down on narrow cards, and the
+                    unit wraps underneath instead of overflowing. */}
+                <div className="mt-2.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5">
+                  <span
+                    className={`min-w-0 whitespace-nowrap text-[clamp(20px,1.9vw,28px)] font-extrabold leading-none tracking-tight ${
+                      featured ? 'text-teal-2' : ''
+                    }`}
+                  >
+                    {period === 'yearly'
+                      ? fmtVnd(plan.price_yearly_vnd)
+                      : fmtVnd(plan.price_monthly_vnd)}
+                  </span>
+                  <small className="shrink-0 whitespace-nowrap text-sm font-semibold text-muted-foreground">
+                    {period === 'yearly' ? c.perYear : c.perMonth}
+                  </small>
+                </div>
+                {/* Yearly price is the full 12-month total; show its
+                    monthly equivalent so the big number reads clearly. */}
+                {period === 'yearly' && plan.price_yearly_vnd > 0 ? (
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    ≈ {fmtVnd(Math.round(plan.price_yearly_vnd / 12))}
+                    {c.perMonth}
+                  </p>
+                ) : null}
+                {plan.is_sample ? (
+                  <span className="mt-2 inline-flex w-fit rounded-md bg-secondary px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
+                    {c.sample}
                   </span>
                 ) : null}
-              </h4>
-              {/* Price + unit stay inside the card (batch #23, Task 7):
-                  flex row, price never wraps mid-number, unit never
-                  shrinks, price scales down on narrow cards, and the
-                  unit wraps underneath instead of overflowing. */}
-              <div className="mt-2.5 flex min-w-0 flex-wrap items-baseline gap-x-1.5">
-                <span className="min-w-0 whitespace-nowrap text-[clamp(20px,1.9vw,28px)] font-extrabold leading-none tracking-tight">
-                  {period === 'yearly'
-                    ? fmtVnd(plan.price_yearly_vnd)
-                    : fmtVnd(plan.price_monthly_vnd)}
-                </span>
-                <small className="shrink-0 whitespace-nowrap text-sm font-semibold text-muted-foreground">
-                  {period === 'yearly' ? c.perYear : c.perMonth}
-                </small>
-              </div>
-              {/* Yearly price is the full 12-month total; show its
-                  monthly equivalent so the big number reads clearly. */}
-              {period === 'yearly' && plan.price_yearly_vnd > 0 ? (
-                <p className="mt-1 text-xs text-muted-foreground">
-                  ≈ {fmtVnd(Math.round(plan.price_yearly_vnd / 12))}
-                  {c.perMonth}
+                <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
+                  {planDescription(plan.code, lang, plan.description)}
                 </p>
-              ) : null}
-              {plan.is_sample ? (
-                <span className="mt-2 inline-flex w-fit rounded-md bg-secondary px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
-                  {c.sample}
-                </span>
-              ) : null}
-              <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
-                {planDescription(plan.code, lang, plan.description)}
-              </p>
-              <ul className="mt-5 grid flex-1 gap-2.5 text-sm">
-                <li className="flex gap-2">
-                  <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
-                  {plan.max_websites}{' '}
-                  {plan.max_websites === 1 ? c.websiteOne : c.websitesUnit}
-                </li>
-                <li className="flex gap-2">
-                  <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
-                  {plan.max_audits_per_month === null
-                    ? `${c.unlimited} ${c.auditsPerMonth}`
-                    : `${plan.max_audits_per_month} ${
-                        plan.max_audits_per_month === 1 ? c.auditPerMonth : c.auditsPerMonth
-                      }`}
-                </li>
-                {plan.features
-                  .filter((f) => !isCountFeature(f))
-                  .map((f) => (
-                    <li key={f} className="flex gap-2 text-muted-foreground">
-                      <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
-                      {f}
-                    </li>
-                  ))}
-              </ul>
-              <Link
-                to={ctaTo}
-                className="mt-5 inline-flex w-full items-center justify-center gap-2 rounded-[10px] bg-navy px-4 py-2.5 text-sm font-bold text-white hover:bg-navy-2"
+                <ul className="mt-5 grid flex-1 gap-2.5 text-sm">
+                  <li className="flex gap-2">
+                    <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
+                    {plan.max_websites}{' '}
+                    {plan.max_websites === 1 ? c.websiteOne : c.websitesUnit}
+                  </li>
+                  <li className="flex gap-2">
+                    <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
+                    {plan.max_audits_per_month === null
+                      ? `${c.unlimited} ${c.auditsPerMonth}`
+                      : `${plan.max_audits_per_month} ${
+                          plan.max_audits_per_month === 1 ? c.auditPerMonth : c.auditsPerMonth
+                        }`}
+                  </li>
+                  {plan.features
+                    .filter((f) => !isCountFeature(f))
+                    .map((f) => (
+                      <li key={f} className="flex gap-2 text-muted-foreground">
+                        <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
+                        {f}
+                      </li>
+                    ))}
+                </ul>
+                <Link
+                  to={ctaTo}
+                  className={
+                    featured
+                      ? 'mt-5 inline-flex w-full items-center justify-center gap-2 rounded-[10px] bg-gradient-to-r from-teal to-blue-600 px-4 py-2.5 text-sm font-bold text-white shadow-lg shadow-teal/25 hover:opacity-90'
+                      : 'mt-5 inline-flex w-full items-center justify-center gap-2 rounded-[10px] bg-navy px-4 py-2.5 text-sm font-bold text-white hover:bg-navy-2'
+                  }
+                >
+                  {user ? c.priceCtaApp : c.priceCta} <ArrowRight className="h-4 w-4" />
+                </Link>
+                <p className="mt-3 text-center text-xs text-muted-foreground">{c.trialNote}</p>
+              </>
+            )
+            if (!featured) {
+              return (
+                <div key={plan.code} className="flex flex-col rounded-2xl border bg-card p-6">
+                  {inner}
+                </div>
+              )
+            }
+            return (
+              <div
+                key={plan.code}
+                className="relative rounded-2xl bg-gradient-to-b from-teal via-blue-600 to-teal p-[2px] shadow-[0_24px_60px_-16px_rgba(14,124,102,0.45)] lg:-translate-y-2 lg:scale-[1.02]"
               >
-                {user ? c.priceCtaApp : c.priceCta} <ArrowRight className="h-4 w-4" />
-              </Link>
-              <p className="mt-3 text-center text-xs text-muted-foreground">{c.trialNote}</p>
-            </div>
-          ))}
+                <span className="absolute -top-3.5 left-1/2 z-10 inline-flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-r from-teal to-blue-600 px-3.5 py-1.5 text-xs font-bold text-white shadow-lg">
+                  <Sparkles className="h-3.5 w-3.5" />
+                  {c.bestValue}
+                </span>
+                <div className="flex h-full flex-col rounded-[14px] bg-gradient-to-b from-teal-soft/70 to-card p-6">
+                  {inner}
+                </div>
+              </div>
+            )
+          })}
         </div>
       )}
     </div>
@@ -300,7 +323,10 @@ export function LandingPage() {
           </nav>
 
           {/* Split hero (batch #16): text left, sliding strip right on
-              desktop; stacked (text first) on mobile. */}
+              desktop; stacked (text first) on mobile. Batch 26.9: the
+              strip is no longer a boxed card — it bleeds to the
+              viewport edge and dissolves into the hero (tc-hero-visual),
+              OpenReplay style. */}
           <div className="grid items-center gap-12 pb-16 pt-12 lg:grid-cols-[1.02fr_1fr] lg:gap-14 lg:pt-16">
             <div className="relative z-[2] text-left">
               <h1 className="max-w-[600px] text-[clamp(38px,4.8vw,62px)] font-extrabold leading-[1.05] tracking-[-0.03em]">
@@ -356,8 +382,10 @@ export function LandingPage() {
             </div>
             </div>
             <div className="relative z-[2] min-w-0">
-              <div aria-hidden="true" className="tc-hero-demo-glow" />
-              <HeroCarousel c={c} paused={heroPaused} />
+              <div className="tc-hero-visual lg:-ml-8">
+                <div aria-hidden="true" className="tc-hero-demo-glow" />
+                <HeroCarousel c={c} paused={heroPaused} />
+              </div>
             </div>
           </div>
         </div>

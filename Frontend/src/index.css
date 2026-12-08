@@ -147,23 +147,58 @@
 }
 
 /* Soft blurred border/glow around the hero demo panel (batch #23,
- * Task 7, OpenReplay-style): a blurred teal/blue gradient halo that
- * sits behind the panel (landing.tsx renders it as a sibling before
- * HeroCarousel, which is relative z-[2] above it). pointer-events
- * none so it never intercepts clicks. */
+ * Task 7, OpenReplay-style; batch 26.9: bigger and softer, because
+ * the demo visual is no longer a boxed card — the halo now sits
+ * behind the floating strip). landing.tsx renders it as a sibling
+ * before HeroCarousel, which is relative z-[2] above it.
+ * pointer-events none so it never intercepts clicks. */
 .tc-hero-demo-glow {
   position: absolute;
-  inset: -16px -20px;
-  border-radius: 32px;
+  inset: -48px -64px;
+  border-radius: 48px;
   background: linear-gradient(
     135deg,
     rgba(95, 211, 179, 0.45),
     rgba(56, 130, 246, 0.22) 55%,
     rgba(14, 124, 102, 0.35)
   );
-  filter: blur(28px);
-  opacity: 0.7;
+  filter: blur(48px);
+  opacity: 0.55;
   pointer-events: none;
+}
+
+/* Hero demo visual (batch 26.9, OpenReplay-style): the demo strip is
+ * no longer a boxed card. On desktop it is wider than its column and
+ * bleeds past the container to the viewport edge (the hero header
+ * clips it), and its left edge dissolves into the navy hero with a
+ * gradient mask — floating product panels, not a stiff box.
+ *
+ * The light token set is forced here, so the demo cards stay bright
+ * white panels on the dark hero even when the app theme is dark:
+ * variables set on this wrapper win over the inherited .dark values
+ * for its subtree. */
+.tc-hero-visual {
+  position: relative;
+  --card: #ffffff;
+  --card-foreground: #0c1a24;
+  --foreground: #0c1a24;
+  --muted-foreground: #5b6b76;
+  --border: #dde4e1;
+  --secondary: #eef1ef;
+  --teal-soft: #e3f2ed;
+  --teal-2: #0a5f4e;
+  --amber-soft: #fdf3e0;
+  --red-soft: #fdecea;
+  --color-amber-300: #92400e;
+}
+
+@media (min-width: 1024px) {
+  .tc-hero-visual {
+    width: 54vw;
+    max-width: none;
+    mask-image: linear-gradient(90deg, transparent 0%, black 14%);
+    -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 14%);
+  }
 }
 
 /* Feature showcase cross-fade (batch #23, Task 7): panels are

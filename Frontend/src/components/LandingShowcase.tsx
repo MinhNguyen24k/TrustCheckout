@@ -301,10 +301,17 @@ export function HeroProgress({ paused }: { paused: boolean }) {
 /** Hero product strip: a continuously sliding strip of demo dashboard
  * cards behind a curved teal arc (the quarter-circle wipe adapted from
  * OpenReplay's hero mask). One card passes every ~5s; the strip loops
- * seamlessly. The strip fills its hero column (batch #16 split layout)
- * and is fully rounded — it no longer sits flush at the hero's bottom
- * edge. The viewport clips the track (overflow-hidden) and fades both
- * edges (tc-hero-strip), so no card ever renders outside this box. */
+ * seamlessly. The strip fills its hero column (batch #16 split layout).
+ *
+ * Batch 26.9: the strip is no longer inside a boxed browser card —
+ * it bleeds past the container to the viewport edge and dissolves
+ * into the hero on its left (index.css: tc-hero-visual), OpenReplay
+ * style. The chrome bar floats directly on the navy hero (white
+ * text), and the mini cards are bright white panels even in dark
+ * app theme (the light token set is forced by tc-hero-visual). The
+ * strip viewport still clips the track (overflow-hidden) and fades
+ * both edges (tc-hero-strip), so no card ever renders outside the
+ * visual. */
 export function HeroCarousel({ c, paused }: { c: Copy; paused: boolean }) {
   const reduced = usePrefersReducedMotion()
   const slides = HERO_VISUALS.map((Visual, i) => (
@@ -313,9 +320,9 @@ export function HeroCarousel({ c, paused }: { c: Copy; paused: boolean }) {
     </div>
   ))
   return (
-    <div className="relative z-[2] w-full overflow-hidden rounded-2xl bg-card text-left text-foreground shadow-2xl">
+    <div className="relative z-[2] w-full text-left">
       <div aria-hidden="true" className="tc-hero-arc" />
-      <div className="relative flex flex-wrap items-center gap-2 border-b px-5 py-3.5">
+      <div className="relative flex flex-wrap items-center gap-2 px-1 py-3.5 text-white">
         <span className="h-2.5 w-2.5 rounded-full bg-red-400" />
         <span className="h-2.5 w-2.5 rounded-full bg-amber-400" />
         <span className="h-2.5 w-2.5 rounded-full bg-emerald-400" />
@@ -323,7 +330,7 @@ export function HeroCarousel({ c, paused }: { c: Copy; paused: boolean }) {
           {c.demoTitle} — {DEMO.site}
         </span>
         <DemoBadge label={c.demoBadge} />
-        <span className="ml-auto flex items-center gap-2 text-[13px] font-semibold text-muted-foreground">
+        <span className="ml-auto flex items-center gap-2 text-[13px] font-semibold text-[#c9dae8]">
           <span className="h-2 w-2 rounded-full bg-green-500 shadow-[0_0_0_4px_rgba(34,197,94,0.18)]" />
           {c.demoLive} · {c.demoDays}
         </span>

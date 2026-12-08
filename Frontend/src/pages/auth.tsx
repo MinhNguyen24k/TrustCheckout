@@ -1,5 +1,5 @@
 import { Eye, EyeOff, Moon, Sun } from 'lucide-react'
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { ApiError, authApi } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
@@ -22,7 +22,19 @@ declare global {
             client_id: string
             callback: (res: { credential: string }) => void
           }) => void
-          prompt: () => void
+          renderButton: (
+            element: HTMLElement,
+            options: {
+              type?: 'standard' | 'icon'
+              theme?: 'outline' | 'filled_blue' | 'filled_black'
+              size?: 'large' | 'medium' | 'small'
+              text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin'
+              shape?: 'rectangular' | 'pill' | 'circle' | 'square'
+              logo_alignment?: 'left' | 'center'
+              width?: number
+              locale?: string
+            },
+          ) => void
         }
       }
     }
@@ -32,11 +44,103 @@ declare global {
 const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID as string | undefined
 
 export function GoogleButton() {
-  const { t } = useLang()
+  const { t, lang } = useLang()
+  const { theme } = useTheme()
   const { refresh } = useAuth()
   const navigate = useNavigate()
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [buttonWidth, setButtonWidth] = useState(320)
+  const buttonRef = useRef<HTMLDivElement>(null)
+
+  // Exchange the Google credential for a session. Kept in a ref so
+  // the render effect below does not re-run when the auth context
+  // re-renders.
+  const callbackRef = useRef<(credential: string) => void>(() => {})
+  useEffect(() => {
+    callbackRef.current = (credential: string) => {
+      authApi
+        .loginGoogle(credential)
+        .then(() => refresh())
+        .then(() => navigate('/app'))
+        .catch((err: unknown) => {
+          setError(err instanceof ApiError ? err.message : String(err))
+        })
+    }
+  })
+
+  // Measure the button container when it mounts: Google's official
+  // button takes an explicit pixel width (120-400), so clamp the
+  // container width into that range.
+  const measureRef = useCallback((el: HTMLDivElement | null) => {
+    buttonRef.current = el
+    if (!el) return
+    const w = Math.min(400, Math.max(120, Math.floor(el.clientWidth)))
+    setButtonWidth((prev) => (prev === w ? prev : w))
+  }, [])
+
+  // Keep tracking the container width after mount.
+  useEffect(() => {
+    const el = buttonRef.current
+    if (!el) return
+    const observer = new ResizeObserver(() => {
+      const w = Math.min(400, Math.max(120, Math.floor(el.clientWidth)))
+      setButtonWidth((prev) => (prev === w ? prev : w))
+    })
+    observer.observe(el)
+    return () => observer.disconnect()
+  }, [])
+
+  // Load the Google Identity Services script once and render Google's
+  // official button into the container. Re-renders when the width,
+  // theme or language changes: dark mode gets the black variant,
+  // light mode the white outline variant, and the label follows the
+  // app language.
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID) return
+    let cancelled = false
+    const render = () => {
+      const el = buttonRef.current
+      if (cancelled || !el || !window.google?.accounts?.id) return
+      window.google.accounts.id.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: (res) => void callbackRef.current(res.credential),
+      })
+      el.innerHTML = ''
+      window.google.accounts.id.renderButton(el, {
+        type: 'standard',
+        theme: theme === 'dark' ? 'filled_black' : 'outline',
+        size: 'large',
+        text: 'signin_with',
+        shape: 'rectangular',
+        logo_alignment: 'left',
+        width: buttonWidth,
+        locale: lang,
+      })
+    }
+    if (window.google?.accounts?.id) {
+      render()
+      return
+    }
+    const existing = document.querySelector(
+      'script[src="https://accounts.google.com/gsi/client"]',
+    )
+    if (existing) {
+      existing.addEventListener('load', render)
+      return () => existing.removeEventListener('load', render)
+    }
+    const script = document.createElement('script')
+    script.src = 'https://accounts.google.com/gsi/client'
+    script.async = true
+    script.defer = true
+    script.onload = render
+    script.onerror = () => {
+      if (!cancelled) setError('Could not load Google Sign-In.')
+    }
+    document.head.appendChild(script)
+    return () => {
+      cancelled = true
+    }
+  }, [buttonWidth, theme, lang])
 
   if (!GOOGLE_CLIENT_ID) {
     return (
@@ -46,41 +150,9 @@ export function GoogleButton() {
     )
   }
 
-  const start = () => {
-    setError('')
-    setLoading(true)
-    const script = document.createElement('script')
-    script.src = 'https://accounts.google.com/gsi/client'
-    script.async = true
-    script.onload = () => {
-      window.google?.accounts.id.initialize({
-        client_id: GOOGLE_CLIENT_ID,
-        callback: (res) => {
-          authApi
-            .loginGoogle(res.credential)
-            .then(() => refresh())
-            .then(() => navigate('/app'))
-            .catch((err: unknown) => {
-              setError(err instanceof ApiError ? err.message : String(err))
-              setLoading(false)
-            })
-        },
-      })
-      window.google?.accounts.id.prompt()
-      setLoading(false)
-    }
-    script.onerror = () => {
-      setError('Could not load Google Sign-In.')
-      setLoading(false)
-    }
-    document.head.appendChild(script)
-  }
-
   return (
     <div className="space-y-2">
-      <Button variant="outline" className="w-full" onClick={start} disabled={loading}>
-        G {t.googleSignIn}
-      </Button>
+      <div ref={measureRef} className="flex min-h-10 w-full justify-center" />
       {error ? <Alert>{error}</Alert> : null}
     </div>
   )
