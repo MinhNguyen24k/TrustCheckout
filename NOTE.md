@@ -1,51 +1,79 @@
-# Batch 26.6 — Extension tự đổi URL localhost đã lưu sang bản deploy
+# Batch 26.7 — Sửa lỗi 500 khi đăng nhập bằng Google (thiếu thư viện `requests`)
 
-## Vì sao cần batch này
+## Triệu chứng
 
-Batch 26.5 mới chỉ đổi giá trị mặc định trong code (`popup.js`), nhưng còn
-thiếu hai chỗ nên máy Alan vẫn thấy localhost:
+Sau khi bật đăng nhập Google (Client ID đã có trên Vercel và Render),
+bấm nút "Đăng nhập bằng Google" thì trang login báo đỏ
+"Internal server error" thay vì đăng nhập được.
 
-1. `popup.html` vẫn ghi cứng `value="http://localhost:8000"` và
-   `value="http://localhost:5173"` trong hai ô nhập. Cả máy cài mới cũng
-   thấy localhost, vì `loadSettings()` chỉ ghi đè khi đã có giá trị lưu.
-2. Máy đã cài từ trước thì extension lưu sẵn hai địa chỉ localhost trong
-   `chrome.storage.local`, giá trị đã lưu luôn thắng giá trị mặc định mới.
+## Nguyên nhân
 
-Batch này sửa cả hai chỗ, để sau khi Reload extension là popup tự hiện
-đúng hai địa chỉ deploy, không cần sửa tay.
+Backend xác minh ID token của Google bằng `google-auth`, nhưng hàm đó
+dùng `google.auth.transport.requests` — và thư viện `requests` không
+hề có trong `pyproject.toml`. `google-auth` không khai báo `requests`
+là dependency bắt buộc, còn phần còn lại của backend chỉ dùng `httpx`
+nên từ trước tới giờ không có gì kéo `requests` về. Kết quả: ngay lần
+đầu gọi `verify_google_id_token`, lệnh import `requests` đã nổ
+`ImportError`, mà code chỉ bắt `ValueError` nên lỗi này thành 500
+trần trụi.
+
+Vì sao test không bắt được: các test Google login đều mock hẳn
+`verify_google_id_token` nên hàm thật không bao giờ chạy trong test.
+
+Đã xác minh bằng cách gọi thử `POST /api/v1/auth/google` với token
+giả lên bản deploy: trả về 500 (trong khi token giả mà code chạy đúng
+thì phải trả 401). Chạy lại hàm thật ở local cũng ra đúng
+`ImportError` đó. Sau khi sửa, token giả trả về 401 như thiết kế.
 
 ## Thay đổi
 
-### `BrowserExtension/popup.html`
+### `Backend/pyproject.toml`
 
-- Ô API base URL: `http://localhost:8000` →
-  `https://trustcheckout-api.onrender.com`
-- Ô App URL: `http://localhost:5173` →
-  `https://trust-checkout.vercel.app`
+- Thêm `"requests>=2.32"` vào dependencies, kèm ghi chú giải thích
+  vì sao cần. Render build bằng `pip install -e .` nên lần deploy
+  tới sẽ tự cài thêm thư viện này. Không có lockfile hay
+  requirements.txt để cập nhật thêm.
 
-### `BrowserExtension/popup.js` — `loadSettings()` tự migrate một lần
+### `Backend/app/services/auth_service.py` — `login_with_google()`
 
-Khi mở popup, nếu giá trị đã lưu đúng bằng mặc định localhost cũ
-(`http://localhost:8000` / `http://localhost:5173`, so sánh sau khi bỏ
-dấu `/` cuối) thì tự đổi sang mặc định deploy mới và lưu lại ngay.
+- Ngoài `ValueError`, giờ còn bắt `google.auth.exceptions`:
+  - `TransportError` (không lấy được chứng chỉ của Google do lỗi
+    mạng) → **503** "Google verification is temporarily
+    unavailable; please try again." — lỗi tạm thời, không phải lỗi
+    của người dùng, nên không trả 401 và không để thành 500.
+  - `GoogleAuthError` (sai issuer...) → **401** như token sai.
 
-Giá trị nào người dùng tự gõ (khác hai mặc định localhost cũ) thì được
-giữ nguyên — một máy đang chạy local dev có chủ đích sẽ không bị ghi đè.
-Sau khi migrate, muốn quay lại localhost thì sửa lại hai ô như bình thường.
+### `Backend/tests/test_auth.py` — 3 test mới
+
+- `test_google_transport_importable`: import thật
+  `google.auth.transport.requests` phải thành công, không cần mạng.
+  Test này fail trước bản sửa (ImportError) và pass sau bản sửa —
+  đúng lỗi đã gặp trên production.
+- `test_google_login_transport_error_is_503`: mock verify ném
+  `TransportError` → endpoint trả 503.
+- `test_google_login_wrong_issuer_is_401`: mock verify ném
+  `GoogleAuthError` → endpoint trả 401.
 
 ## Cách nhận
 
 1. Giải nén đè lên `trustcheckout-git2`, commit, push như mọi batch.
-2. Đợi deploy (batch này chỉ đổi extension nên không cần đợi Render).
-3. Mở `chrome://extensions`, bấm **Reload** ở extension TrustCheckout
-   Browser Scan.
-4. Mở popup: hai ô phải hiện sẵn
-   `https://trustcheckout-api.onrender.com` và
-   `https://trust-checkout.vercel.app`, rồi đăng nhập
-   bằng `enteinmark@gmail.com`.
+2. Render tự deploy lại (build cài thêm `requests`), đợi Live.
+3. Không cần động gì thêm trên Vercel hay Google Cloud — Client ID
+   và test users đã xong từ trước.
+4. Vào https://trust-checkout.vercel.app/login, bấm "Đăng nhập bằng
+   Google", chọn tài khoản `enteinmark@gmail.com` (đã có trong danh
+   sách người dùng thử nghiệm). Lần đầu đăng nhập bằng Google với
+   email đã có tài khoản thì tài khoản cũ được liên kết luôn, không
+   tạo tài khoản mới.
 
 ## Kiểm chứng
 
-- `node --check popup.js` OK.
-- Không có test tự động cho extension; kiểm chứng bằng tay theo bước 4 ở
-  trên. `popup.html` thay đổi hai thuộc tính `value`, không đổi cấu trúc.
+- `tests/test_auth.py`: 17 passed (gồm 3 test mới).
+- Hàm `verify_google_id_token` thật với token giả: trước sửa ra
+  `ImportError` (→ 500), sau sửa ra `ValueError` (→ 401).
+- Full backend suite: **678 passed** in 8m39s (chạy với `.env` tạm
+  dời đi để tránh 4 lỗi đã biết do `.env` thật gây ra; `.env` đã
+  được trả lại chỗ cũ sau khi chạy).
+- Ruff check + format: pass.
+- Chưa kiểm chứng live: cần Alan push + bấm đăng nhập Google thật
+  trên bản deploy.

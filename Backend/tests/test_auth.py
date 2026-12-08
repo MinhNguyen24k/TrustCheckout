@@ -195,3 +195,52 @@ def test_google_login_invalid_token_is_unauthorized(client, monkeypatch):
     client.app.dependency_overrides[get_settings] = lambda: settings
     response = client.post("/api/v1/auth/google", json={"id_token": "bad-token-invalid"})
     assert response.status_code == 401
+
+
+def _google_configured(client):
+    """Override get_settings so Google looks configured for the test."""
+    from app.core.config import get_settings
+
+    settings = get_settings()
+    settings.google_client_id = "test-client-id.apps.googleusercontent.com"
+    client.app.dependency_overrides[get_settings] = lambda: settings
+
+
+def test_google_transport_importable():
+    # Batch 26.7 regression: google-auth's ``requests`` transport
+    # imports the ``requests`` package, which google-auth does not
+    # declare as a hard dependency and nothing else in the backend
+    # pulled in (the backend uses httpx). Without it every Google
+    # login died with ImportError -> bare 500. No network needed.
+    from google.auth.transport import requests as google_requests
+
+    assert google_requests is not None
+
+
+def test_google_login_transport_error_is_503(client, monkeypatch):
+    # A cert-fetch / network failure talking to Google is transient:
+    # 503 with a retryable message, never a bare 500.
+    from google.auth import exceptions as google_auth_exceptions
+
+    def _raise(token, settings):
+        raise google_auth_exceptions.TransportError("Could not fetch certificates")
+
+    monkeypatch.setattr(auth_service, "verify_google_id_token", _raise)
+    _google_configured(client)
+    response = client.post("/api/v1/auth/google", json={"id_token": "any-google-token"})
+    assert response.status_code == 503
+    assert "temporarily unavailable" in response.json()["error"]["message"]
+
+
+def test_google_login_wrong_issuer_is_401(client, monkeypatch):
+    # verify_oauth2_token raises GoogleAuthError (not ValueError) for
+    # a wrong issuer; it must surface as 401, not a bare 500.
+    from google.auth import exceptions as google_auth_exceptions
+
+    def _raise(token, settings):
+        raise google_auth_exceptions.GoogleAuthError("Wrong issuer.")
+
+    monkeypatch.setattr(auth_service, "verify_google_id_token", _raise)
+    _google_configured(client)
+    response = client.post("/api/v1/auth/google", json={"id_token": "any-google-token"})
+    assert response.status_code == 401

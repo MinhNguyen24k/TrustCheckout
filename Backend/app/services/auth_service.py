@@ -17,6 +17,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
+from google.auth import exceptions as google_auth_exceptions
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -332,7 +333,15 @@ async def login_with_google(
 ) -> tuple[User, str, str]:
     try:
         claims = verify_google_id_token(id_token, settings)
-    except ValueError as exc:
+    except google_auth_exceptions.TransportError as exc:
+        # Cert fetch / network failure talking to Google: transient,
+        # not the user's fault — 503, not 401 and never a bare 500.
+        raise HTTPException(
+            status_code=503,
+            detail="Google verification is temporarily unavailable; please try again.",
+        ) from exc
+    except (ValueError, google_auth_exceptions.GoogleAuthError) as exc:
+        # Bad/expired token, wrong audience or wrong issuer.
         raise HTTPException(status_code=401, detail=str(exc)) from exc
     google_sub = str(claims["sub"])
     email = normalize_email(str(claims["email"]))
