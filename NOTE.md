@@ -1,45 +1,51 @@
-# Batch #26.5 — Extension mặc định trỏ về bản deploy
+# Batch 26.6 — Extension tự đổi URL localhost đã lưu sang bản deploy
 
-## Yêu cầu (Alan, 2026-12-08 06:39)
+## Vì sao cần batch này
 
-Khi tải extension về, hai ô URL mặc định đang là localhost
-(`http://localhost:8000` / `http://localhost:5173`). Alan muốn
-mặc định trỏ về bản deploy mới.
+Batch 26.5 mới chỉ đổi giá trị mặc định trong code (`popup.js`), nhưng còn
+thiếu hai chỗ nên máy Alan vẫn thấy localhost:
 
-## Thay đổi trong batch này
+1. `popup.html` vẫn ghi cứng `value="http://localhost:8000"` và
+   `value="http://localhost:5173"` trong hai ô nhập. Cả máy cài mới cũng
+   thấy localhost, vì `loadSettings()` chỉ ghi đè khi đã có giá trị lưu.
+2. Máy đã cài từ trước thì extension lưu sẵn hai địa chỉ localhost trong
+   `chrome.storage.local`, giá trị đã lưu luôn thắng giá trị mặc định mới.
 
-- `BrowserExtension/popup.js` — mặc định mới:
-  - API base URL: `https://trustcheckout-api.onrender.com`
-  - App URL: `https://trust-checkout.vercel.app`
-- `BrowserExtension/README.md` — hướng dẫn dùng cập nhật theo:
-  mặc định là bản demo deploy, localhost chỉ còn là trường hợp
-  chạy dev local.
+Batch này sửa cả hai chỗ, để sau khi Reload extension là popup tự hiện
+đúng hai địa chỉ deploy, không cần sửa tay.
 
-## Lưu ý quan trọng
+## Thay đổi
 
-- Thay đổi này chỉ áp dụng cho **lượt cài mới** (hoặc sau khi xóa
-  storage của extension). Trên máy Alan, hai ô này đã được lưu
-  vào storage của extension từ lần dùng trước, nên sau khi reload
-  extension ở `chrome://extensions` nó **vẫn hiện localhost**.
-  Chỉ cần sửa hai ô một lần này (như đã hướng dẫn) là từ sau nó
-  nhớ giá trị mới. Muốn thấy mặc định mới ngay thì gỡ extension
-  ra rồi Load unpacked lại.
-- Sau khi cập nhật file extension, nhớ reload extension ở
-  `chrome://extensions` (nút mũi tên tròn trên thẻ TrustCheckout)
-  — Chrome không tự nhận file thay đổi.
+### `BrowserExtension/popup.html`
 
-## Kiểm chứng (chạy local, 2026-12-08)
+- Ô API base URL: `http://localhost:8000` →
+  `https://trustcheckout-api.onrender.com`
+- Ô App URL: `http://localhost:5173` →
+  `https://trust-checkout.vercel.app`
 
-- `node --check popup.js`: syntax OK.
-- Không có test tự động cho extension (code JS thuần, không có
-  test runner) — cần Alan kiểm tra bằng tay sau khi reload.
+### `BrowserExtension/popup.js` — `loadSettings()` tự migrate một lần
 
-## Alan cần làm
+Khi mở popup, nếu giá trị đã lưu đúng bằng mặc định localhost cũ
+(`http://localhost:8000` / `http://localhost:5173`, so sánh sau khi bỏ
+dấu `/` cuối) thì tự đổi sang mặc định deploy mới và lưu lại ngay.
 
-1. **Giải nén batch #26.5 này đè lên `trustcheckout-git2` cùng
-   với batch #26.4** (nếu chưa push 26.4), commit + push một lần.
-   Zip này không chứa `.env`.
-2. Reload extension ở `chrome://extensions`.
-3. Sửa hai ô URL một lần cuối này thành URL deploy (nếu nó vẫn
-   hiện localhost do giá trị cũ đã lưu), rồi đăng nhập bằng
-   `enteinmark@gmail.com`.
+Giá trị nào người dùng tự gõ (khác hai mặc định localhost cũ) thì được
+giữ nguyên — một máy đang chạy local dev có chủ đích sẽ không bị ghi đè.
+Sau khi migrate, muốn quay lại localhost thì sửa lại hai ô như bình thường.
+
+## Cách nhận
+
+1. Giải nén đè lên `trustcheckout-git2`, commit, push như mọi batch.
+2. Đợi deploy (batch này chỉ đổi extension nên không cần đợi Render).
+3. Mở `chrome://extensions`, bấm **Reload** ở extension TrustCheckout
+   Browser Scan.
+4. Mở popup: hai ô phải hiện sẵn
+   `https://trustcheckout-api.onrender.com` và
+   `https://trust-checkout.vercel.app`, rồi đăng nhập
+   bằng `enteinmark@gmail.com`.
+
+## Kiểm chứng
+
+- `node --check popup.js` OK.
+- Không có test tự động cho extension; kiểm chứng bằng tay theo bước 4 ở
+  trên. `popup.html` thay đổi hai thuộc tính `value`, không đổi cấu trúc.

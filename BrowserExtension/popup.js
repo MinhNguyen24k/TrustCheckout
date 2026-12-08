@@ -18,6 +18,11 @@
 
 const DEFAULT_API_BASE = 'https://trustcheckout-api.onrender.com';
 const DEFAULT_APP_BASE = 'https://trust-checkout.vercel.app';
+// Batch 26.6: the localhost defaults used before 26.5. loadSettings()
+// migrates a stored value that is exactly one of these to the deployed
+// defaults above; any other stored value is the user's own choice.
+const OLD_DEFAULT_API_BASE = 'http://localhost:8000';
+const OLD_DEFAULT_APP_BASE = 'http://localhost:5173';
 const MAX_HTML_BYTES = 5 * 1024 * 1024;
 // Decoded PNG bytes; must match the backend cap
 // (MAX_BROWSER_SCAN_SCREENSHOT_BYTES). Oversize captures are
@@ -96,9 +101,24 @@ function normalizeBase(value) {
 }
 
 async function loadSettings() {
+  // Batch 26.6: one-time migration. Installs that saved the old localhost
+  // defaults (26.5 changed the code defaults, but stored values win) get
+  // moved to the deployed demo URLs automatically. A value the user typed
+  // themselves — anything other than the old localhost defaults — is left
+  // alone, so a deliberate local-dev setup is never overwritten.
   const stored = await chrome.storage.local.get(['apiBase', 'appBase']);
+  let migrated = false;
+  if (stored.apiBase && normalizeBase(stored.apiBase) === OLD_DEFAULT_API_BASE) {
+    stored.apiBase = DEFAULT_API_BASE;
+    migrated = true;
+  }
+  if (stored.appBase && normalizeBase(stored.appBase) === OLD_DEFAULT_APP_BASE) {
+    stored.appBase = DEFAULT_APP_BASE;
+    migrated = true;
+  }
   if (stored.apiBase) apiBaseInput.value = stored.apiBase;
   if (stored.appBase) appBaseInput.value = stored.appBase;
+  if (migrated) await saveSettings();
 }
 
 async function saveSettings() {
