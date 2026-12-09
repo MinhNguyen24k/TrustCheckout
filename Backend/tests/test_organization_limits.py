@@ -63,8 +63,9 @@ def _seed_plans(tmp_path) -> None:
                     name=spec["name"],
                     price_monthly_vnd=spec["price_monthly_vnd"],
                     price_yearly_vnd=spec["price_yearly_vnd"],
-                    max_websites=spec["max_websites"],
-                    max_audits_per_month=spec["max_audits_per_month"],
+                    # Legacy columns (batch 26.28), no longer in PLANS.
+                    max_websites=1,
+                    max_audits_per_month=None,
                     max_organizations=spec["max_organizations"],
                     description=spec["description"],
                     features=spec["features"],

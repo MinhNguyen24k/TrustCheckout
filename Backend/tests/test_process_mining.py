@@ -404,12 +404,14 @@ def test_repeat_summary_aggregates_extra_occurrences(client):
             "traces_with_repeat": 2,
             "extra_occurrences": 2,
             "total_occurrences": 4,
+            "classification": "rework",
         },
         {
             "activity": "Product Viewed",
             "traces_with_repeat": 1,
             "extra_occurrences": 1,
             "total_occurrences": 2,
+            "classification": "by_design",
         },
     ]
 

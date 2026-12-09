@@ -42,6 +42,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     archivedNote: 'Website đã lưu trữ.',
     suspendedNote: 'Website đã tạm ngưng.',
     createdOk: 'Đã đăng ký website.',
+    oneWebsiteLimit:
+      'Mỗi tổ chức chỉ đăng ký được tối đa 1 website, áp dụng cho mọi gói. Hãy lưu trữ website hiện tại hoặc tạo tổ chức khác để đăng ký website mới.',
   },
   en: {
     title: 'Website Management',
@@ -67,6 +69,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     archivedNote: 'Website archived.',
     suspendedNote: 'Website suspended.',
     createdOk: 'Website registered.',
+    oneWebsiteLimit:
+      'Each organization can register at most 1 website, regardless of plan. Archive the current website or create another organization to register a new website.',
   },
 }
 
@@ -136,7 +140,14 @@ export function WebsitesPage() {
       void qc.invalidateQueries({ queryKey: ['websites', org!.id] })
       void qc.invalidateQueries({ queryKey: ['websites-items', org!.id] })
     },
-    onError: (e) => setCreateError(e instanceof Error ? e.message : t.error),
+    onError: (e) => {
+      // Batch 26.28: show the one-website rule in the app language
+      // instead of the backend's English detail.
+      const message = e instanceof Error ? e.message : t.error
+      setCreateError(
+        message.includes('at most 1 website') ? s.oneWebsiteLimit : message,
+      )
+    },
   })
 
   const statusMut = useMutation({
@@ -171,6 +182,8 @@ export function WebsitesPage() {
   }
 
   const websites = data?.items ?? []
+  // Batch 26.28: one website per organization for every plan.
+  const hasActiveWebsite = websites.some((w) => w.status !== 'archived')
 
   function validate(): boolean {
     const errs: { name?: string; url?: string } = {}
@@ -249,6 +262,7 @@ export function WebsitesPage() {
               />
             </div>
           </div>
+          {hasActiveWebsite ? <Alert>{s.oneWebsiteLimit}</Alert> : null}
           {createError ? <Alert>{createError}</Alert> : null}
           <Button onClick={handleCreate} disabled={createMut.isPending}>
             {createMut.isPending ? t.loading : s.createBtn}

@@ -88,6 +88,7 @@ async def generate_report(
         start=body.start,
         end=body.end,
         session_timeout_minutes=body.session_timeout_minutes,
+        audience=body.audience,
     )
     await db.commit()
     return (await _responses(db, [report]))[0]
@@ -134,13 +135,21 @@ async def export_report(
     org_and_member: Annotated[tuple, Depends(require_permission("report.read"))],
     db: Annotated[AsyncSession, Depends(get_db)],
     format: Annotated[str, Query()] = "json",
+    audience: Annotated[str | None, Query()] = None,
 ):
     org, _ = org_and_member
     report = await report_service.get_report(db, org.id, report_id)
     if format == "json":
         return report_service.report_response(report)
     if format == "csv":
-        filename, text = report_service.build_csv(report)
+        org_settings = await settings_service.get_settings_row(db, org.id)
+        language = (
+            org_settings.default_language
+            if org_settings is not None
+            and org_settings.default_language in settings_service.LANGUAGES
+            else settings_service.DEFAULTS["default_language"]
+        )
+        filename, text = report_service.build_csv(report, audience=audience, language=language)
         return PlainTextResponse(
             text,
             media_type="text/csv",
@@ -163,7 +172,9 @@ async def export_report(
             if org_settings is not None and org_settings.timezone
             else settings_service.DEFAULTS["timezone"]
         )
-        filename, pdf_bytes = pdf_export.build_pdf(report, language=language, timezone=timezone)
+        filename, pdf_bytes = pdf_export.build_pdf(
+            report, language=language, timezone=timezone, audience=audience
+        )
         return Response(
             content=pdf_bytes,
             media_type="application/pdf",

@@ -37,6 +37,8 @@ from reportlab.platypus import (
 )
 
 from app.models.reports import Report, ReportType
+from app.services import report_assessment
+from app.services.recommendation_service import FINDING_TITLE_VI
 
 # Detail tables are capped so a report with thousands of rows stays a
 # readable document; the full table is always in the JSON/CSV export.
@@ -119,7 +121,7 @@ def _esc(value: object) -> str:
 _LABELS: dict[str, dict[str, str]] = {
     "vi": {
         "snapshot_note": (
-            "Snapshot đã lưu từ dữ liệu thật của TrustCheckout; "
+            "Bản lưu từ dữ liệu thật của TrustCheckout; "
             "số liệu không thay đổi khi dữ liệu sau đó thay đổi."
         ),
         "organization": "Tổ chức",
@@ -146,7 +148,7 @@ _LABELS: dict[str, dict[str, str]] = {
         "audit": "Kiểm toán website",
         "findings": "Phát hiện dark pattern",
         "journey": "Hành trình khách hàng",
-        "mining": "Process mining",
+        "mining": "Khai phá quy trình",
         "risk": "Đánh giá rủi ro",
         "recommendations": "Khuyến nghị",
         "risk_trend": "Xu hướng rủi ro",
@@ -212,9 +214,19 @@ _LABELS: dict[str, dict[str, str]] = {
         "open": "Đang mở",
         "first_score": "Điểm đầu tiên",
         "needs_website": "Phần này cần báo cáo cho một website cụ thể.",
-        "data_source": (
-            "Nguồn dữ liệu: snapshot TrustCheckout đã lưu — cùng dữ liệu với bản xuất JSON/CSV."
-        ),
+        "data_source": "Nguồn dữ liệu: bản lưu TrustCheckout — cùng dữ liệu với bản xuất JSON/CSV.",
+        "management": "Báo cáo quản lý",
+        "staff": "Báo cáo nhân viên",
+        "verdict": "Kết luận",
+        "problems": "Vấn đề cần giải quyết",
+        "steps": "Cách giải quyết từng bước",
+        "good": "Tốt",
+        "watch": "Cần chú ý",
+        "bad": "Chưa tốt",
+        "no_data_verdict": "Chưa đủ dữ liệu",
+        "sequence": "Chuỗi hoạt động",
+        "traces": "Số chuỗi",
+        "percentage": "Tỷ lệ",
     },
     "en": {
         "snapshot_note": (
@@ -311,9 +323,20 @@ _LABELS: dict[str, dict[str, str]] = {
         "open": "Open",
         "first_score": "First score",
         "needs_website": "This section needs a report for a specific website.",
-        "data_source": (
-            "Data source: stored TrustCheckout snapshot — the same data as the JSON/CSV exports."
-        ),
+        "data_source": "Data source: stored TrustCheckout snapshot — the same data as the"
+        "JSON/CSV exports.",
+        "management": "Management report",
+        "staff": "Staff report",
+        "verdict": "Verdict",
+        "problems": "Problems to solve",
+        "steps": "Step-by-step fixes",
+        "good": "Good",
+        "watch": "Watch",
+        "bad": "Needs work",
+        "no_data_verdict": "Not enough data",
+        "sequence": "Activity sequence",
+        "traces": "Traces",
+        "percentage": "Percentage",
     },
 }
 
@@ -351,6 +374,12 @@ _ENUM_LABELS: dict[str, dict[str, dict[str, str]]] = {
             "partial": "Một phần",
         },
         "priority": {"low": "Thấp", "medium": "Trung bình", "high": "Cao", "critical": "Rất cao"},
+        "mode": {
+            "browser": "Trình duyệt",
+            "http": "HTTP",
+            "playwright": "Trình duyệt tự động",
+            "manual": "Thủ công",
+        },
         "source": {
             "finding": "Phát hiện",
             "journey": "Hành trình",
@@ -426,9 +455,21 @@ class _Builder:
     """Assembles the platypus story for one report."""
 
     def __init__(
-        self, report: Report, language: str = "en", timezone: str = "Asia/Ho_Chi_Minh"
+        self,
+        report: Report,
+        language: str = "en",
+        timezone: str = "Asia/Ho_Chi_Minh",
+        audience: str | None = None,
     ) -> None:
         self.report = report
+        self.audience = (
+            audience
+            if audience in ("management", "staff")
+            else report_assessment.report_audience(report)
+        )
+        self.assessments = report_assessment.section_assessments(
+            report.content if isinstance(report.content, dict) else {}
+        )
         # Batch #18: the executive summary renders in the org's
         # default language when it is Vietnamese AND the DejaVu font
         # is available; otherwise English (Helvetica has no
@@ -625,7 +666,7 @@ class _Builder:
                 if isinstance(website, dict) and website.get("name")
                 else self.t("org_wide")
             )
-            return f"{self.t('unified')} — {scope}"
+            return f"{self.t(self.audience)} — {scope}"
         return self.report.title or "TrustCheckout Report"
 
     def header(self, story: list) -> None:
@@ -677,7 +718,7 @@ class _Builder:
                     self.p(
                         "Báo cáo tổng hợp dữ liệu kiểm toán, phát hiện dark pattern, "
                         "hành trình khách hàng, process mining, rủi ro và khuyến nghị "
-                        "trong cùng một snapshot. Phần kết luận chỉ dùng số liệu trong "
+                        "trong cùng một bản lưu. Phần kết luận chỉ dùng số liệu trong "
                         "snapshot; khi Gemini viết, mọi con số và mã quy tắc đều được "
                         "kiểm tra với bằng chứng, không đạt thì dùng bản diễn giải tự động."
                     )
@@ -843,6 +884,32 @@ class _Builder:
             rows.append((label, rendered))
         story.append(self.kv_table(rows))
 
+    def assessment_block(self, story: list, name: str) -> None:
+        verdict = self.assessments.get(name)
+        if not verdict:
+            return
+        text = verdict.get(self.lang) or {}
+        label = self.t(
+            "no_data_verdict"
+            if verdict.get("verdict") == "no_data"
+            else str(verdict.get("verdict"))
+        )
+        sev = (
+            self.enum("severity", verdict.get("severity"))
+            if verdict.get("severity") not in (None, "none")
+            else "—"
+        )
+        story.append(
+            self.p(
+                f"{self.t('verdict')}: {label} — {self.t('severity')}: {sev}. "
+                f"{text.get('conclusion', '')}"
+            )
+        )
+        if text.get("problems"):
+            story.append(self.p(f"{self.t('problems')}: " + "; ".join(text["problems"])))
+        for i, step in enumerate(text.get("steps") or [], 1):
+            story.append(self.p(f"{self.t('steps')} {i}: {step}"))
+
     def audit_section(self, story: list) -> None:
         audit = self.sections.get("audit") or {}
         story.append(Paragraph(escape(self.t("audit")), self.h2))
@@ -877,7 +944,7 @@ class _Builder:
                         self.short_url(j.get("start_url")),
                         j.get("pages_collected"),
                         j.get("pages_failed"),
-                        j.get("execution_mode"),
+                        self.enum("mode", j.get("execution_mode")),
                         self.fmt_date(j.get("created_at")),
                     ]
                     for j in shown
@@ -1050,6 +1117,25 @@ class _Builder:
         if len(edges) > MAX_ROWS:
             story.append(self.cap_note(len(edges)))
 
+    def mining_variants(self, story: list) -> None:
+        mining = self.sections.get("process_mining") or {}
+        variants = mining.get("variants", []) if isinstance(mining, dict) else []
+        if variants:
+            story.append(
+                self.data_table(
+                    [self.t("sequence"), self.t("traces"), self.t("percentage")],
+                    [
+                        [
+                            " → ".join(self.activity(a) for a in v.get("activities", [])),
+                            v.get("trace_count"),
+                            self.fmt_pct(v.get("percentage")),
+                        ]
+                        for v in variants[:MAX_ROWS]
+                    ],
+                    col_widths=[110 * mm, 30 * mm, 30 * mm],
+                )
+            )
+
     def risk_section(self, story: list) -> None:
         risk = self.sections.get("risk") or {}
         story.append(Paragraph(escape(self.t("risk")), self.h2))
@@ -1134,7 +1220,9 @@ class _Builder:
                 [self.t("title"), self.t("source"), self.t("status"), self.t("priority"), "BPS"],
                 [
                     [
-                        r.get("title"),
+                        FINDING_TITLE_VI.get(str(r.get("title")), r.get("title"))
+                        if self.lang == "vi"
+                        else r.get("title"),
                         self.enum("source", r.get("source_type")),
                         self.enum("status", r.get("status")),
                         self.enum("priority", r.get("priority")),
@@ -1389,13 +1477,31 @@ class _Builder:
             self.narrative_section(story)
             self.summary_section(story)
             self.progress_section(story)
-            story.append(Paragraph(escape(self.t("evidence")), self.h1))
-            self.audit_section(story)
-            self.findings_section(story)
-            self.journey_section(story)
-            self.mining_section(story)
-            self.risk_section(story)
-            self.recommendations_section(story)
+            if self.audience == "management":
+                for name in (
+                    "audit",
+                    "findings",
+                    "journey",
+                    "process_mining",
+                    "risk",
+                    "recommendations",
+                ):
+                    self.assessment_block(story, name)
+            else:
+                story.append(Paragraph(escape(self.t("evidence")), self.h1))
+                self.audit_section(story)
+                self.assessment_block(story, "audit")
+                self.findings_section(story)
+                self.assessment_block(story, "findings")
+                self.journey_section(story)
+                self.assessment_block(story, "journey")
+                self.mining_section(story)
+                self.mining_variants(story)
+                self.assessment_block(story, "process_mining")
+                self.risk_section(story)
+                self.assessment_block(story, "risk")
+                self.recommendations_section(story)
+                self.assessment_block(story, "recommendations")
         else:  # improvement_progress
             self.summary_section(story)
             self.findings_section(story)
@@ -1408,15 +1514,18 @@ class _Builder:
 
 
 def build_pdf(
-    report: Report, language: str = "en", timezone: str = "Asia/Ho_Chi_Minh"
+    report: Report,
+    language: str = "en",
+    timezone: str = "Asia/Ho_Chi_Minh",
+    audience: str | None = None,
 ) -> tuple[str, bytes]:
     """Return (filename, PDF bytes) for a stored report. ``language``
     is the org's default language ("vi" or "en"); the whole PDF uses
     it when the DejaVu font is available, else English. Dates render
     in the org's timezone."""
-    builder = _Builder(report, language=language, timezone=timezone)
+    builder = _Builder(report, language=language, timezone=timezone, audience=audience)
     short_id = str(report.id)[:8]
-    filename = f"report_{report.report_type.value}_{short_id}.pdf"
+    filename = f"report_{report.report_type.value}_{builder.audience}_{short_id}.pdf"
     buffer = io.BytesIO()
     title = builder.display_title()
 

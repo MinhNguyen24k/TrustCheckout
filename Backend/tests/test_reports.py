@@ -88,6 +88,7 @@ def test_management_summary_end_to_end_exact_values(client, monkeypatch):
         # report is website-wide).
         "detection_run_id": None,
         "session_timeout_minutes": 30,
+        "audience": "staff",
     }
     assert body["content"]["organization"]["id"] == org["id"]
     assert body["content"]["website"]["domain"] == "shop.example.com"
@@ -1181,3 +1182,40 @@ def test_unified_empty_org_wide(client):
     progress = body["content"]["sections"]["progress"]
     assert progress["note"] == "no_previous"
     assert progress["previous_report_id"] is None
+
+
+def test_two_report_audiences_and_section_verdicts(client, monkeypatch):
+    """Batch 26.32: management vs staff audience is stored, every
+    section carries a bilingual verdict with problems and steps, and
+    CSV/PDF exports honour the requested audience."""
+    org, website, _, _, _ = _full_fixture(client, monkeypatch)
+    response = _generate(
+        client, org["id"], report_type="unified", website_id=website["id"], audience="management"
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    assert body["audience"] == "management"
+    assert body["content"]["audience"] == "management"
+    assessments = body["content"]["section_assessments"]
+    assert set(assessments) == {
+        "audit",
+        "findings",
+        "journey",
+        "process_mining",
+        "risk",
+        "recommendations",
+    }
+    for verdict in assessments.values():
+        assert verdict["verdict"] in ("good", "watch", "bad", "no_data")
+        assert verdict["vi"]["conclusion"] and verdict["en"]["conclusion"]
+        assert verdict["vi"]["steps"] and verdict["en"]["steps"]
+    url = _reports_url(org["id"]) + f"/{body['id']}/export"
+    mgmt = client.get(url, params={"format": "csv", "audience": "management"})
+    staff = client.get(url, params={"format": "csv", "audience": "staff"})
+    assert "assessment_risk" in mgmt.text
+    assert "finding_detail" not in mgmt.text
+    assert "finding_detail" in staff.text
+    for aud in ("management", "staff"):
+        pdf = client.get(url, params={"format": "pdf", "audience": aud})
+        assert pdf.status_code == 200, pdf.text
+        assert pdf.content[:5] == b"%PDF-"

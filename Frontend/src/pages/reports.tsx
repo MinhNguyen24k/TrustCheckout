@@ -41,7 +41,14 @@ import {
 const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
   vi: {
     title: 'Báo cáo',
-    desc: 'Báo cáo là snapshot đã lưu từ dữ liệu thật — nội dung không thay đổi khi dữ liệu sau đó thay đổi.',
+    desc: 'Báo cáo là bản lưu từ dữ liệu thật — nội dung không thay đổi khi dữ liệu sau đó thay đổi.',
+    audience: 'Loại báo cáo',
+    management: 'Báo cáo quản lý',
+    staff: 'Báo cáo nhân viên',
+    verdict: 'Kết luận',
+    problems: 'Vấn đề cần giải quyết',
+    steps: 'Cách giải quyết từng bước',
+    statusGenerated: 'Đã tạo',
     reportType: 'Loại báo cáo',
     website: 'Website',
     orgWide: 'Toàn tổ chức (không chọn website)',
@@ -50,6 +57,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     list: 'Báo cáo đã tạo',
     noReports: 'Chưa có báo cáo nào. Chọn website (hoặc toàn tổ chức) và tạo báo cáo tổng hợp đầu tiên.',
     detail: 'Nội dung báo cáo đã lưu',
+    status: 'Trạng thái',
     exportJson: 'Xuất JSON',
     exportCsv: 'Xuất CSV',
     exportPdf: 'Xuất PDF',
@@ -64,7 +72,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     orgWideDetail: 'Toàn tổ chức',
     needsWebsiteNote:
       'Không có dữ liệu — báo cáo toàn tổ chức; phần này cần chọn website.',
-    rawJson: 'JSON gốc (snapshot)',
+    rawJson: 'JSON gốc (bản lưu)',
     showingFirst:
       'Hiển thị {n} dòng đầu trong tổng số {total} — xem đủ trong bản xuất JSON/CSV.',
     yes: 'Có',
@@ -72,7 +80,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     secAudit: 'Kiểm toán website',
     secFindings: 'Phát hiện Dark Pattern',
     secJourney: 'Hành trình khách hàng',
-    secMining: 'Process Mining',
+    secMining: 'Khai phá quy trình',
     secRisk: 'Đánh giá rủi ro',
     secRecs: 'Khuyến nghị',
     secRiskTrend: 'Xu hướng rủi ro',
@@ -105,14 +113,14 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     totalFindings: 'Tổng phát hiện',
     totalSessions: 'Tổng phiên',
     totalEvents: 'Tổng sự kiện',
-    totalCases: 'Tổng case',
+    totalCases: 'Tổng trường hợp',
     completedSessions: 'Phiên hoàn thành',
     topAbandonment: 'Bước rớt nhiều nhất',
-    totalTraces: 'Tổng trace',
+    totalTraces: 'Tổng chuỗi hành trình',
     totalTransitions: 'Tổng chuyển đổi',
     fitness: 'Độ phù hợp',
-    conforming: 'Case phù hợp',
-    nonConforming: 'Case không phù hợp',
+    conforming: 'Trường hợp đúng luồng chuẩn',
+    nonConforming: 'Trường hợp lệch luồng chuẩn',
     slowest: 'Chuyển đổi chậm nhất',
     topImprovements: '5 điểm cải thiện hàng đầu',
     impLongestWait: 'Chờ lâu nhất',
@@ -120,7 +128,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     impMostSkipped: 'Bỏ qua nhiều nhất',
     impTopDeviation: 'Lệch phổ biến nhất',
     impTopVariant: 'Biến thể không phù hợp phổ biến nhất',
-    impCases: 'case',
+    impCases: 'trường hợp',
     impTimes: 'lần',
     latestScore: 'Điểm mới nhất',
     latestBand: 'Mức mới nhất',
@@ -149,7 +157,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     colTo: 'Đến',
     colCount: 'Số lần',
     colSequence: 'Chuỗi hoạt động',
-    colTraces: 'Số trace',
+    colTraces: 'Số chuỗi',
     colPercentage: 'Tỷ lệ',
     colTitle: 'Tiêu đề',
     colSource: 'Nguồn',
@@ -167,6 +175,13 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
   en: {
     title: 'Reports',
     desc: 'Reports are stored snapshots from real data — the content never changes when later data changes.',
+    audience: 'Report type',
+    management: 'Management report',
+    staff: 'Staff report',
+    verdict: 'Verdict',
+    problems: 'Problems to solve',
+    steps: 'Step-by-step fixes',
+    statusGenerated: 'Generated',
     reportType: 'Report type',
     website: 'Website',
     orgWide: 'Org-wide (no website)',
@@ -175,6 +190,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     list: 'Generated reports',
     noReports: 'No reports yet. Pick a website (or org-wide) and generate the first unified report.',
     detail: 'Stored report content',
+    status: 'Status',
     exportJson: 'Export JSON',
     exportCsv: 'Export CSV',
     exportPdf: 'Export PDF',
@@ -330,7 +346,7 @@ function humanKey(k: string): string {
 }
 
 function fmtNum(v: number): string {
-  return Number.isInteger(v) ? String(v) : String(parseFloat(v.toFixed(4)))
+  return Number.isInteger(v) ? String(v) : String(parseFloat(v.toFixed(1)))
 }
 
 function fmtVal(v: unknown, yes: string, no: string): string {
@@ -428,6 +444,73 @@ function evidenceLabel(v: unknown, lang: Lang): string {
   return activityLabel(text, lang)
 }
 
+const ENUM_LABELS: Record<Lang, Record<string, string>> = {
+  vi: {
+    generated: 'Đã tạo', computed: 'Đã tính', draft: 'Bản nháp', pending_review: 'Chờ duyệt',
+    approved: 'Đã duyệt', rejected: 'Đã từ chối', in_progress: 'Đang thực hiện', completed: 'Đã hoàn thành',
+    cancelled: 'Đã hủy', queued: 'Đang chờ', running: 'Đang chạy', failed: 'Thất bại', partial: 'Một phần',
+    succeeded: 'Thành công', finding: 'Phát hiện dark pattern', journey: 'Hành trình khách hàng',
+    bottleneck: 'Điểm nghẽn quy trình', risk: 'Rủi ro', low: 'Thấp', medium: 'Trung bình', high: 'Cao',
+    critical: 'Rất cao', unscored: 'Chưa chấm điểm', browser: 'Trình duyệt', http: 'HTTP',
+    playwright: 'Trình duyệt tự động', manual: 'Thủ công', missing_step: 'Thiếu bước',
+    extra_step: 'Thừa bước', wrong_order: 'Sai thứ tự', repeated_step: 'Lặp bước',
+    good: 'Tốt', watch: 'Cần chú ý', bad: 'Chưa tốt', no_data: 'Chưa đủ dữ liệu', none: 'Không',
+    management: 'Báo cáo quản lý', staff: 'Báo cáo nhân viên',
+    audit: 'Kiểm toán website', dark_pattern_findings: 'Phát hiện dark pattern',
+    customer_journey: 'Hành trình khách hàng', process_mining: 'Khai phá quy trình',
+    risk_assessment: 'Đánh giá rủi ro', management_summary: 'Tóm tắt quản lý',
+    improvement_progress: 'Tiến triển cải thiện', unified: 'Báo cáo tổng hợp',
+    'Scarcity message: only a few items left': 'Thông điệp khan hiếm: chỉ còn vài sản phẩm',
+  },
+  en: {
+    generated: 'Generated', computed: 'Computed', draft: 'Draft', pending_review: 'Pending review',
+    approved: 'Approved', rejected: 'Rejected', in_progress: 'In progress', completed: 'Completed',
+    cancelled: 'Cancelled', queued: 'Queued', running: 'Running', failed: 'Failed', partial: 'Partial',
+    succeeded: 'Succeeded', finding: 'Dark-pattern finding', journey: 'Customer journey',
+    bottleneck: 'Process bottleneck', risk: 'Risk', low: 'Low', medium: 'Medium', high: 'High',
+    critical: 'Very high', unscored: 'Unscored', browser: 'Browser', http: 'HTTP',
+    playwright: 'Automated browser', manual: 'Manual', missing_step: 'Missing step',
+    extra_step: 'Extra step', wrong_order: 'Wrong order', repeated_step: 'Repeated step',
+    good: 'Good', watch: 'Watch', bad: 'Needs work', no_data: 'Not enough data', none: 'None',
+    management: 'Management report', staff: 'Staff report',
+    audit: 'Website audit', dark_pattern_findings: 'Dark-pattern findings',
+    customer_journey: 'Customer journey', process_mining: 'Process mining',
+    risk_assessment: 'Risk assessment', management_summary: 'Management summary',
+    improvement_progress: 'Improvement progress', unified: 'Unified report',
+  },
+}
+
+function enumLabel(v: unknown, lang: Lang): string {
+  const text = str(v)
+  if (!text) return '—'
+  return ENUM_LABELS[lang][text] ?? text
+}
+
+function countsLabel(v: unknown, lang: Lang): string {
+  const entries = Object.entries(asRecord(v)).filter(([, n]) => typeof n === 'number')
+  return entries.length ? entries.map(([k, n]) => `${enumLabel(k, lang)}: ${n}`).join(' · ') : '—'
+}
+
+function AssessmentBlock({ assessment, s, lang }: { assessment: unknown; s: Record<string, string>; lang: Lang }) {
+  const a = asRecord(assessment)
+  const text = asRecord(a[lang])
+  if (!str(text.conclusion)) return null
+  const problems = asArr(text.problems).map(String)
+  const steps = asArr(text.steps).map(String)
+  return (
+    <div className="rounded-md border bg-muted/40 p-3 text-sm">
+      <p><span className="font-semibold">{s.verdict}: {enumLabel(a.verdict, lang)}</span>
+        {str(a.severity) && a.severity !== 'none' ? ` — ${s.colSeverity}: ${enumLabel(a.severity, lang)}` : ''}. {str(text.conclusion)}</p>
+      {problems.length > 0 ? <p className="mt-1"><span className="font-medium">{s.problems}:</span> {problems.join('; ')}</p> : null}
+      {steps.length > 0 ? (
+        <ol className="mt-1 list-decimal space-y-1 pl-5">
+          {steps.map((step, i) => <li key={i}>{step}</li>)}
+        </ol>
+      ) : null}
+    </div>
+  )
+}
+
 function summaryValue(key: string, value: unknown, lang: Lang, yes: string, no: string): string {
   if (key === 'trs_score') return fmtScore(value)
   if (key === 'trs_band') {
@@ -510,6 +593,7 @@ type NullableSectionProps = SectionProps & {
 }
 
 function AuditSection({ section: audit, s, noData }: RecordSectionProps) {
+  const { lang } = useLang()
   const jobs = asArr(audit.jobs)
   if (jobs.length === 0) {
     return <p className="text-sm text-muted-foreground">{noData}</p>
@@ -544,12 +628,12 @@ function AuditSection({ section: audit, s, noData }: RecordSectionProps) {
               const job = asRecord(j)
               return (
                 <TableRow key={str(job.id) ?? String(job.start_url)}>
-                  <TableCell>{fmtVal(job.status, s.yes, s.no)}</TableCell>
+                  <TableCell>{enumLabel(job.status, lang)}</TableCell>
                   <TableCell className="break-all">{fmtVal(job.start_url, s.yes, s.no)}</TableCell>
                   <TableCell>{fmtVal(job.pages_collected, s.yes, s.no)}</TableCell>
                   <TableCell>{fmtVal(job.pages_failed, s.yes, s.no)}</TableCell>
-                  <TableCell>{fmtVal(job.execution_mode, s.yes, s.no)}</TableCell>
-                  <TableCell>{fmtVal(str(job.created_at)?.slice(0, 19) ?? null, s.yes, s.no)}</TableCell>
+                  <TableCell>{enumLabel(job.execution_mode, lang)}</TableCell>
+                  <TableCell>{fmtVal(str(job.created_at)?.slice(0, 16).replace('T', ' ') ?? null, s.yes, s.no)}</TableCell>
                 </TableRow>
               )
             })}
@@ -626,6 +710,7 @@ function FindingsSection({ section: findings, s, noData }: RecordSectionProps) {
 }
 
 function JourneySection({ section: journey, s, noData }: NullableSectionProps) {
+  const { lang } = useLang()
   if (!journey) {
     return <p className="text-sm text-muted-foreground">{s.needsWebsiteNote}</p>
   }
@@ -640,7 +725,7 @@ function JourneySection({ section: journey, s, noData }: NullableSectionProps) {
           [s.totalEvents, totals.total_events],
           [s.totalCases, totals.total_cases],
           [s.completedSessions, totals.completed_sessions],
-          [s.topAbandonment, abandonment.top_abandonment_step],
+          [s.topAbandonment, activityLabel(abandonment.top_abandonment_step, lang)],
         ]}
         yes={s.yes}
         no={s.no}
@@ -666,7 +751,7 @@ function JourneySection({ section: journey, s, noData }: NullableSectionProps) {
                 return (
                   <TableRow key={`${step.activity}-${i}`}>
                     <TableCell>{fmtVal(step.step ?? i + 1, s.yes, s.no)}</TableCell>
-                    <TableCell className="font-medium">{fmtVal(step.activity, s.yes, s.no)}</TableCell>
+                    <TableCell className="font-medium">{activityLabel(step.activity, lang)}</TableCell>
                     <TableCell>{fmtVal(step.sessions_reached, s.yes, s.no)}</TableCell>
                     <TableCell>{fmtPct(step.conversion_from_previous)}</TableCell>
                     <TableCell>{fmtPct(step.overall_conversion)}</TableCell>
@@ -683,6 +768,7 @@ function JourneySection({ section: journey, s, noData }: NullableSectionProps) {
 }
 
 function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
+  const { lang } = useLang()
   if (!mining) {
     return <p className="text-sm text-muted-foreground">{s.needsWebsiteNote}</p>
   }
@@ -692,7 +778,7 @@ function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
   const slowest = asRecord(bottlenecks.slowest_transition)
   const slowestText =
     Object.keys(slowest).length > 0
-      ? `${fmtVal(slowest.from_activity, s.yes, s.no)} → ${fmtVal(slowest.to_activity, s.yes, s.no)} (${fmtVal(slowest.median_seconds, s.yes, s.no)} s)`
+      ? `${activityLabel(slowest.from_activity, lang)} → ${activityLabel(slowest.to_activity, lang)} (${fmtVal(slowest.median_seconds, s.yes, s.no)} s)`
       : '—'
   const edges = asArr(asRecord(mining.dfg).edges)
   const variants = asArr(mining.variants)
@@ -713,7 +799,7 @@ function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
   if (slowestTr) {
     improvements.push({
       label: s.impLongestWait,
-      evidence: `${fmtVal(slowestTr.from_activity, s.yes, s.no)} → ${fmtVal(slowestTr.to_activity, s.yes, s.no)} — ${fmtVal(slowestTr.median_seconds, s.yes, s.no)} s (${fmtVal(slowestTr.count, s.yes, s.no)} ${s.impTimes})`,
+      evidence: `${activityLabel(slowestTr.from_activity, lang)} → ${activityLabel(slowestTr.to_activity, lang)} — ${fmtVal(slowestTr.median_seconds, s.yes, s.no)} s (${fmtVal(slowestTr.count, s.yes, s.no)} ${s.impTimes})`,
     })
   }
   const mostRepeated = asArr(conformance.repeat_summary)
@@ -723,7 +809,7 @@ function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
   if (mostRepeated) {
     improvements.push({
       label: s.impMostRepeats,
-      evidence: `${fmtVal(mostRepeated.activity, s.yes, s.no)} — ${fmtVal(mostRepeated.extra_occurrences, s.yes, s.no)} ${s.impTimes} (${fmtVal(mostRepeated.traces_with_repeat, s.yes, s.no)} ${s.impCases})`,
+      evidence: `${activityLabel(mostRepeated.activity, lang)} — ${fmtVal(mostRepeated.extra_occurrences, s.yes, s.no)} ${s.impTimes} (${fmtVal(mostRepeated.traces_with_repeat, s.yes, s.no)} ${s.impCases})`,
     })
   }
   const mostSkipped = asArr(conformance.skipped_steps)
@@ -734,7 +820,7 @@ function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
     const share = numOf(mostSkipped.share)
     improvements.push({
       label: s.impMostSkipped,
-      evidence: `${fmtVal(mostSkipped.activity, s.yes, s.no)} — ${fmtVal(mostSkipped.cases, s.yes, s.no)} ${s.impCases} (${(share * 100).toFixed(1)}%)`,
+      evidence: `${activityLabel(mostSkipped.activity, lang)} — ${fmtVal(mostSkipped.cases, s.yes, s.no)} ${s.impCases} (${(share * 100).toFixed(1)}%)`,
     })
   }
   const devCounts = new Map<string, number>()
@@ -750,7 +836,7 @@ function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
   if (topDev) {
     improvements.push({
       label: s.impTopDeviation,
-      evidence: `${topDev[0]} — ${topDev[1]} ${s.impTimes}`,
+      evidence: `${enumLabel(topDev[0], lang)} — ${topDev[1]} ${s.impTimes}`,
     })
   }
   const refSteps = asArr(asRecord(conformance.reference_model).steps).map((x) => String(x))
@@ -764,7 +850,7 @@ function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
   if (topVariant) {
     improvements.push({
       label: s.impTopVariant,
-      evidence: `${asArr(topVariant.activities).map((a) => fmtVal(a, s.yes, s.no)).join(' → ')} — ${fmtVal(topVariant.trace_count, s.yes, s.no)} ${s.impCases}`,
+      evidence: `${asArr(topVariant.activities).map((a) => activityLabel(a, lang)).join(' → ')} — ${fmtVal(topVariant.trace_count, s.yes, s.no)} ${s.impCases}`,
     })
   }
 
@@ -775,7 +861,7 @@ function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
           [s.totalTraces, totals.total_traces],
           [s.totalEvents, totals.total_events],
           [s.totalTransitions, totals.total_transitions],
-          [s.fitness, conformance.overall_fitness],
+          [s.fitness, fmtPct(conformance.overall_fitness)],
           [s.conforming, conformance.conforming_cases],
           [s.nonConforming, conformance.non_conforming_cases],
           [s.slowest, slowestText],
@@ -814,8 +900,8 @@ function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
                     const edge = asRecord(e)
                     return (
                       <TableRow key={i}>
-                        <TableCell>{fmtVal(edge.from_activity, s.yes, s.no)}</TableCell>
-                        <TableCell>{fmtVal(edge.to_activity, s.yes, s.no)}</TableCell>
+                        <TableCell>{activityLabel(edge.from_activity, lang)}</TableCell>
+                        <TableCell>{activityLabel(edge.to_activity, lang)}</TableCell>
                         <TableCell>{fmtVal(edge.count, s.yes, s.no)}</TableCell>
                       </TableRow>
                     )
@@ -839,7 +925,7 @@ function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
                   {variants.slice(0, MAX_ROWS).map((v, i) => {
                     const variant = asRecord(v)
                     const activities = asArr(variant.activities)
-                      .map((a) => fmtVal(a, s.yes, s.no))
+                      .map((a) => activityLabel(a, lang))
                       .join(' → ')
                     return (
                       <TableRow key={i}>
@@ -873,8 +959,8 @@ function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
                     const tr = asRecord(t)
                     return (
                       <TableRow key={i}>
-                        <TableCell>{fmtVal(tr.from_activity, s.yes, s.no)}</TableCell>
-                        <TableCell>{fmtVal(tr.to_activity, s.yes, s.no)}</TableCell>
+                        <TableCell>{activityLabel(tr.from_activity, lang)}</TableCell>
+                        <TableCell>{activityLabel(tr.to_activity, lang)}</TableCell>
                         <TableCell>{fmtVal(tr.count, s.yes, s.no)}</TableCell>
                         <TableCell>{fmtVal(tr.median_seconds, s.yes, s.no)}</TableCell>
                         <TableCell>{fmtVal(tr.mean_seconds, s.yes, s.no)}</TableCell>
@@ -895,6 +981,7 @@ function MiningSection({ section: mining, s, noData }: NullableSectionProps) {
 }
 
 function RiskSection({ section: risk, s, noData }: RecordSectionProps) {
+  const { lang } = useLang()
   const latest = asRecord(risk.latest)
   const assessments = asArr(risk.assessments)
   if (Object.keys(latest).length === 0 && assessments.length === 0) {
@@ -906,13 +993,13 @@ function RiskSection({ section: risk, s, noData }: RecordSectionProps) {
       {Object.keys(latest).length > 0 ? (
         <KvTable
           rows={[
-            [s.latestScore, latest.score],
-            [s.latestBand, latest.band],
+            [s.latestScore, fmtScore(latest.score)],
+            [s.latestBand, enumLabel(latest.band, lang)],
             [s.colFormula, latest.formula_version],
-            ['S — Severity', components.severity],
-            ['V — Visibility', components.visibility],
-            ['U — User control', components.user_control],
-            ['E — Evidence confidence', components.evidence_confidence],
+            [lang === 'vi' ? 'S — Mức nghiêm trọng' : 'S — Severity', fmtScore(components.severity)],
+            [lang === 'vi' ? 'V — Mức hiển thị' : 'V — Visibility', fmtScore(components.visibility)],
+            [lang === 'vi' ? 'U — Quyền kiểm soát của người dùng' : 'U — User control', fmtScore(components.user_control)],
+            [lang === 'vi' ? 'E — Độ tin cậy bằng chứng' : 'E — Evidence confidence', fmtScore(components.evidence_confidence)],
             [s.colComputedAt, str(latest.computed_at)?.slice(0, 19) ?? null],
           ]}
           yes={s.yes}
@@ -936,9 +1023,9 @@ function RiskSection({ section: risk, s, noData }: RecordSectionProps) {
                 const row = asRecord(a)
                 return (
                   <TableRow key={str(row.id) ?? String(row.computed_at)}>
-                    <TableCell>{fmtVal(row.score, s.yes, s.no)}</TableCell>
-                    <TableCell>{fmtVal(row.band, s.yes, s.no)}</TableCell>
-                    <TableCell>{fmtVal(row.status, s.yes, s.no)}</TableCell>
+                    <TableCell>{fmtScore(row.score)}</TableCell>
+                    <TableCell>{enumLabel(row.band, lang)}</TableCell>
+                    <TableCell>{enumLabel(row.status, lang)}</TableCell>
                     <TableCell>{fmtVal(row.formula_version, s.yes, s.no)}</TableCell>
                     <TableCell>{fmtVal(str(row.computed_at)?.slice(0, 19) ?? null, s.yes, s.no)}</TableCell>
                   </TableRow>
@@ -954,6 +1041,7 @@ function RiskSection({ section: risk, s, noData }: RecordSectionProps) {
 }
 
 function RecommendationsSection({ section: recs, s, noData }: RecordSectionProps) {
+  const { lang } = useLang()
   const items = asArr(recs.items)
   if (items.length === 0) {
     return <p className="text-sm text-muted-foreground">{noData}</p>
@@ -965,8 +1053,8 @@ function RecommendationsSection({ section: recs, s, noData }: RecordSectionProps
         rows={[
           [s.totalRecs, recs.total],
           [s.openRecs, recs.open],
-          [s.colStatus, recs.by_status],
-          [s.colPriority, recs.by_priority],
+          [s.colStatus, countsLabel(recs.by_status, lang)],
+          [s.colPriority, countsLabel(recs.by_priority, lang)],
         ]}
         yes={s.yes}
         no={s.no}
@@ -987,10 +1075,10 @@ function RecommendationsSection({ section: recs, s, noData }: RecordSectionProps
               const row = asRecord(r)
               return (
                 <TableRow key={str(row.id) ?? String(row.title)}>
-                  <TableCell className="font-medium">{fmtVal(row.title, s.yes, s.no)}</TableCell>
-                  <TableCell>{fmtVal(row.source_type, s.yes, s.no)}</TableCell>
-                  <TableCell>{fmtVal(row.status, s.yes, s.no)}</TableCell>
-                  <TableCell>{fmtVal(row.priority, s.yes, s.no)}</TableCell>
+                  <TableCell className="font-medium">{enumLabel(row.title, lang)}</TableCell>
+                  <TableCell>{enumLabel(row.source_type, lang)}</TableCell>
+                  <TableCell>{enumLabel(row.status, lang)}</TableCell>
+                  <TableCell>{enumLabel(row.priority, lang)}</TableCell>
                   <TableCell>{fmtScore(row.bps_score)}</TableCell>
                 </TableRow>
               )
@@ -1004,6 +1092,7 @@ function RecommendationsSection({ section: recs, s, noData }: RecordSectionProps
 }
 
 function RiskTrendSection({ section: trend, s, noData }: RecordSectionProps) {
+  const { lang } = useLang()
   const rows = asArr(trend.assessments)
   if (rows.length === 0) {
     return <p className="text-sm text-muted-foreground">{noData}</p>
@@ -1013,9 +1102,9 @@ function RiskTrendSection({ section: trend, s, noData }: RecordSectionProps) {
     <div className="space-y-3">
       <KvTable
         rows={[
-          [s.firstScore, trend.first_score],
-          [s.latestScore, trend.latest_score],
-          [s.trendDelta, trend.delta],
+          [s.firstScore, fmtScore(trend.first_score)],
+          [s.latestScore, fmtScore(trend.latest_score)],
+          [s.trendDelta, fmtScore(trend.delta)],
         ]}
         yes={s.yes}
         no={s.no}
@@ -1034,8 +1123,8 @@ function RiskTrendSection({ section: trend, s, noData }: RecordSectionProps) {
               const row = asRecord(a)
               return (
                 <TableRow key={str(row.assessment_id) ?? i}>
-                  <TableCell>{fmtVal(row.score, s.yes, s.no)}</TableCell>
-                  <TableCell>{fmtVal(row.band, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtScore(row.score)}</TableCell>
+                  <TableCell>{enumLabel(row.band, lang)}</TableCell>
                   <TableCell>{fmtVal(str(row.computed_at)?.slice(0, 19) ?? null, s.yes, s.no)}</TableCell>
                 </TableRow>
               )
@@ -1056,10 +1145,12 @@ function NarrativeSection({
   section: narrative,
   s,
   lang,
+  management = false,
 }: {
   section: Record<string, unknown>
   s: DetailStrings
   lang: Lang
+  management?: boolean
 }) {
   const aiGenerated = asRecord(narrative.ai_generated)
   const isAi = aiGenerated[lang] === true
@@ -1137,7 +1228,7 @@ function NarrativeSection({
                   <TableHead>{s.colSeverity}</TableHead>
                   <TableHead>{s.colWhere}</TableHead>
                   <TableHead>{s.colIssue}</TableHead>
-                  <TableHead>{s.colEvidence}</TableHead>
+                  {management ? null : <TableHead>{s.colEvidence}</TableHead>}
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -1152,7 +1243,7 @@ function NarrativeSection({
                       </TableCell>
                       <TableCell>{fmtVal(row.where, s.yes, s.no)}</TableCell>
                       <TableCell>{fmtVal(row.text, s.yes, s.no)}</TableCell>
-                      <TableCell>{fmtVal(row.evidence, s.yes, s.no)}</TableCell>
+                      {management ? null : <TableCell>{evidenceLabel(row.evidence, lang)}</TableCell>}
                     </TableRow>
                   )
                 })}
@@ -1162,6 +1253,7 @@ function NarrativeSection({
           </div>
         )}
       </div>
+      {management ? null : (
       <div>
         <h4 className="mb-2 text-sm font-semibold">{s.secCauses}</h4>
         {causes.length === 0 ? (
@@ -1183,6 +1275,7 @@ function NarrativeSection({
         )}
         <CapNote s={s} total={causes.length} />
       </div>
+      )}
     </div>
   )
 }
@@ -1269,6 +1362,10 @@ function ReportDetail({
       ? `${detail.generated_by_name} (${detail.generated_by_email})`
       : detail.generated_by_name
     : (detail.generated_by_email ?? detail.generated_by_id)
+  const storedAudience = str(content.audience) ?? detail.audience ?? 'staff'
+  const [audience, setAudience] = useState<string>(storedAudience)
+  const management = type === 'unified' && audience === 'management'
+  const assessments = asRecord(content.section_assessments)
   const websiteText =
     Object.keys(website).length > 0
       ? `${fmtVal(website.name, s.yes, s.no)} — ${fmtVal(website.url, s.yes, s.no)}`
@@ -1288,7 +1385,7 @@ function ReportDetail({
         </Button>
         <Button asChild size="sm" variant="outline">
           <a
-            href={reportApi.exportUrl(orgId, detail.id, 'csv')}
+            href={reportApi.exportUrl(orgId, detail.id, 'csv', audience)}
             target="_blank"
             rel="noreferrer"
           >
@@ -1297,22 +1394,28 @@ function ReportDetail({
         </Button>
         <Button asChild size="sm" variant="outline">
           <a
-            href={reportApi.exportUrl(orgId, detail.id, 'pdf')}
+            href={reportApi.exportUrl(orgId, detail.id, 'pdf', audience)}
             target="_blank"
             rel="noreferrer"
           >
             {s.exportPdf}
           </a>
         </Button>
+        {type === 'unified' ? (
+          <>
+            <Button size="sm" variant={management ? 'default' : 'outline'} onClick={() => setAudience('management')}>{s.management}</Button>
+            <Button size="sm" variant={!management ? 'default' : 'outline'} onClick={() => setAudience('staff')}>{s.staff}</Button>
+          </>
+        ) : null}
       </div>
 
       <KvTable
         rows={[
-          [s.reportType, type === 'unified' ? s.unifiedLabel : (content.label ?? type)],
+          [s.reportType, type === 'unified' ? enumLabel(audience, lang) : enumLabel(type, lang)],
           [s.orgLabel, org.name],
           [s.website, websiteText],
-          [s.periodStart, str(period.start)?.slice(0, 19) ?? null],
-          [s.periodEnd, str(period.end)?.slice(0, 19) ?? null],
+          [s.periodStart, str(period.start)?.slice(0, 16).replace('T', ' ') ?? null],
+          [s.periodEnd, str(period.end)?.slice(0, 16).replace('T', ' ') ?? null],
           [s.generatedAt, fmtDate(detail.generated_at, timeZone)],
           [s.generatedBy, generatedBy],
         ]}
@@ -1337,6 +1440,7 @@ function ReportDetail({
             section={asRecord(sections.narrative)}
             s={s}
             lang={lang}
+            management={management}
           />
         </DetailSection>
       ) : null}
@@ -1366,61 +1470,74 @@ function ReportDetail({
         </DetailSection>
       ) : null}
 
-      {type === 'audit' || type === 'management_summary' || type === 'unified' ? (
+      {management ? (
+        <div className="space-y-3">
+          {(['audit','findings','journey','process_mining','risk','recommendations'] as const).map((name) => (
+            <AssessmentBlock key={name} assessment={assessments[name]} s={s} lang={lang} />
+          ))}
+        </div>
+      ) : null}
+      {!management && (type === 'audit' || type === 'management_summary' || type === 'unified') ? (
         <DetailSection title={s.secAudit}>
           <AuditSection
             section={asRecord(sections.audit)}
             s={s}
             noData={noData}
           />
+          <AssessmentBlock assessment={assessments.audit} s={s} lang={lang} />
         </DetailSection>
       ) : null}
-      {type === 'dark_pattern_findings' ||
+      {!management && (type === 'dark_pattern_findings' ||
       type === 'management_summary' ||
       type === 'improvement_progress' ||
-      type === 'unified' ? (
+      type === 'unified') ? (
         <DetailSection title={s.secFindings}>
           <FindingsSection
             section={asRecord(sections.findings)}
             s={s}
             noData={noData}
           />
+          <AssessmentBlock assessment={assessments.findings} s={s} lang={lang} />
         </DetailSection>
       ) : null}
-      {type === 'customer_journey' || type === 'management_summary' || type === 'unified' ? (
+      {!management && (type === 'customer_journey' || type === 'management_summary' || type === 'unified') ? (
         <DetailSection title={s.secJourney}>
           <JourneySection
             section={sections.journey ? asRecord(sections.journey) : null}
             s={s}
             noData={noData}
           />
+          <AssessmentBlock assessment={assessments.journey} s={s} lang={lang} />
         </DetailSection>
       ) : null}
-      {type === 'process_mining' || type === 'management_summary' || type === 'unified' ? (
+      {!management && (type === 'process_mining' || type === 'management_summary' || type === 'unified') ? (
         <DetailSection title={s.secMining}>
           <MiningSection
             section={sections.process_mining ? asRecord(sections.process_mining) : null}
             s={s}
             noData={noData}
           />
+          <AssessmentBlock assessment={assessments.process_mining} s={s} lang={lang} />
         </DetailSection>
       ) : null}
-      {type === 'risk_assessment' || type === 'management_summary' || type === 'unified' ? (
+      {!management && (type === 'risk_assessment' || type === 'management_summary' || type === 'unified') ? (
         <DetailSection title={s.secRisk}>
           <RiskSection
             section={asRecord(sections.risk)}
             s={s}
             noData={noData}
           />
+          <AssessmentBlock assessment={assessments.risk} s={s} lang={lang} />
         </DetailSection>
       ) : null}
-      {type === 'management_summary' || type === 'improvement_progress' || type === 'unified' ? (
+      {!management && (type === 'management_summary' || type === 'improvement_progress' || type === 'unified') ? (
         <DetailSection title={s.secRecs}>
           <RecommendationsSection
             section={asRecord(sections.recommendations)}
             s={s}
             noData={noData}
           />
+          <AssessmentBlock assessment={assessments.recommendations} s={s} lang={lang} />
         </DetailSection>
       ) : null}
       {type === 'improvement_progress' ? (
@@ -1438,7 +1555,7 @@ function ReportDetail({
           <div className="space-y-2 text-sm text-muted-foreground">
             <p>
               {lang === 'vi'
-                ? 'Báo cáo tổng hợp dữ liệu kiểm toán, phát hiện dark pattern, hành trình khách hàng, process mining, rủi ro và khuyến nghị trong cùng một snapshot. Phần kết luận chỉ dùng số liệu trong snapshot; khi Gemini viết, mọi con số và mã quy tắc đều được kiểm tra với bằng chứng, không đạt thì dùng bản diễn giải tự động.'
+                ? 'Báo cáo tổng hợp dữ liệu kiểm toán, phát hiện dark pattern, hành trình khách hàng, khai phá quy trình, rủi ro và khuyến nghị trong cùng một bản lưu. Phần kết luận chỉ dùng số liệu trong bản lưu; khi Gemini viết, mọi con số và mã quy tắc đều được kiểm tra với bằng chứng, không đạt thì dùng bản diễn giải tự động.'
                 : 'This report aggregates audit, dark-pattern findings, customer journey, process mining, risk and recommendations in one stored snapshot. The conclusion uses only snapshot data; when Gemini writes it, every number and rule ID is checked against the evidence, otherwise the automatic interpretation is used.'}
             </p>
             <ul className="list-disc space-y-1 pl-5">
@@ -1472,6 +1589,7 @@ function ReportDetail({
         )}
       </DetailSection>
 
+      {management ? null : (
       <details className="rounded-md border p-3">
         <summary className="cursor-pointer text-sm font-medium">{s.rawJson}</summary>
         <div className="mt-3 space-y-3">
@@ -1488,6 +1606,7 @@ function ReportDetail({
           </pre>
         </div>
       </details>
+      )}
     </div>
   )
 }
@@ -1499,6 +1618,7 @@ export function ReportsPage() {
   const timeZone = useOrgTimezone()
   const queryClient = useQueryClient()
   const [websiteId, setWebsiteId] = useState<string>('org-wide')
+  const [audience, setAudience] = useState<string>('management')
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
   const { data: websites } = useWebsites()
@@ -1523,6 +1643,7 @@ export function ReportsPage() {
       return reportApi.create(org!.id, {
         report_type: 'unified',
         website_id: website,
+        audience,
       })
     },
     onSuccess: (report) => {
@@ -1565,6 +1686,16 @@ export function ReportsPage() {
                     {w.name} — {w.url}
                   </SelectItem>
                 ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="w-64 max-w-full space-y-1">
+            <label className="text-sm font-medium">{s.audience}</label>
+            <Select value={audience} onValueChange={setAudience}>
+              <SelectTrigger><SelectValue /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="management">{s.management}</SelectItem>
+                <SelectItem value="staff">{s.staff}</SelectItem>
               </SelectContent>
             </Select>
           </div>
@@ -1616,15 +1747,15 @@ export function ReportsPage() {
                     >
                       <TableCell>
                         <div className="font-medium">
-                          {r.report_type === 'unified' ? s.unifiedLabel : (r.label ?? r.report_type)}
+                          {r.report_type === 'unified' ? enumLabel(r.audience ?? 'staff', lang) : enumLabel(r.report_type, lang)}
                         </div>
                         <div className="text-xs text-muted-foreground">
-                          {(r.title ?? r.report_type).replace('Unified Report', s.unifiedLabel)}
+                          {(r.title ?? '').replace('Unified Report', s.unifiedLabel).replace('Management Summary', enumLabel('management_summary', lang))}
                         </div>
                       </TableCell>
                       <TableCell>{fmtDate(r.generated_at, timeZone)}</TableCell>
                       <TableCell>
-                        <Badge variant={statusVariant(r.status)}>{r.status}</Badge>
+                        <Badge variant={statusVariant(r.status)}>{enumLabel(r.status, lang)}</Badge>
                       </TableCell>
                       <TableCell>
                         <Button

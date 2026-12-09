@@ -97,8 +97,8 @@ async def create_browser_scan(
     block automated browsers (Etsy, Shopee) are scannable this way
     — the request comes from the user's real browser session.
 
-    No AuditJob is created and the monthly audit quota is not
-    consumed. The monthly BROWSER-SCAN quota does apply (batch #23,
+    No AuditJob is created (audits have no monthly quota anyway).
+    The monthly BROWSER-SCAN quota does apply (batch #23,
     task 3): one scan = one page, counted per organization in the
     current UTC calendar month against the plan's
     ``max_browser_scans_per_month`` — over the limit the request is

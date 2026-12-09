@@ -16,8 +16,8 @@ and ``docs/sepay/DECISIONS.md``):
   (1 month) and "yearly" (12 months). The yearly price is 10
   monthly payments — 2 months free — stored per plan as
   ``price_yearly_vnd`` (see ``YEARLY_MONTHS_CHARGED`` below) and
-  never computed at runtime. Website/audit limits are MONTHLY
-  quotas: a yearly plan has the same monthly limits as the same
+  never computed at runtime. The browser-scan limit is a MONTHLY
+  quota: a yearly plan has the same monthly limit as the same
   plan bought monthly.
 - Paid status comes ONLY from a verified SePay webhook. The
   transfer-instructions page never activates anything. The webhook
@@ -25,17 +25,26 @@ and ``docs/sepay/DECISIONS.md``):
   and idempotent: a duplicate webhook for an already-paid order
   changes nothing.
 - A new organization has no subscription row and is therefore on
-  the Free plan (1 website, 1 audit/month) until it buys one.
-- Plan limits are enforced where the backend already has a natural
-  check: website creation (count of non-archived websites), audit
-  creation (audits created in the current UTC calendar month) and
-  browser-scan creation (``DetectionRun`` rows with
-  ``source="browser"`` created in the current UTC calendar month;
-  one browser scan = one page). Organization creation is capped
-  per USER (batch #22): the number of orgs a user owns may not exceed the best ``max_organizations``
-  across the plans of those orgs (Free 1, Starter 3, Growth 10,
-  Enterprise 50) — otherwise the per-org website/audit limits could
-  be dodged by creating endless orgs. Platform admins bypass it.
+  the Free plan until it buys one.
+- Batch 26.28 (Alan's decision): every organization may register
+  at most ONE website, regardless of plan
+  (``MAX_WEBSITES_PER_ORGANIZATION``; archived websites do not
+  count, so archiving frees the slot). Organizations that already
+  have several websites keep them — only adding another is
+  blocked. Audits have NO monthly limit anymore: the old
+  ``max_audits_per_month`` quota is not enforced anywhere. The
+  ``plans.max_websites`` / ``plans.max_audits_per_month`` columns
+  stay in the database (no migration) but are legacy values that
+  nothing reads for enforcement or display.
+- The remaining plan limits are enforced where the backend
+  already has a natural check: browser-scan creation
+  (``DetectionRun`` rows with ``source="browser"`` created in the
+  current UTC calendar month; one browser scan = one page).
+  Organization creation is capped per USER (batch #22): the
+  number of orgs a user owns may not exceed the best
+  ``max_organizations`` across the plans of those orgs (Free 1,
+  Starter 3, Growth 10, Enterprise 50). Platform admins bypass
+  the organization cap (not the one-website rule).
 """
 
 from __future__ import annotations
@@ -51,7 +60,6 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings
-from app.models.audit import AuditJob
 from app.models.billing import (
     BillingPeriod,
     PaymentOrder,
@@ -74,6 +82,11 @@ from app.services import activity_log_service, email_service, payment_providers,
 YEARLY_MONTHS_CHARGED = 10
 MONTHS_PER_YEAR = 12
 
+# Batch 26.28: one website per organization, for every plan. This
+# constant — not the legacy ``plans.max_websites`` column — is the
+# enforced limit (see ``check_website_limit``).
+MAX_WEBSITES_PER_ORGANIZATION = 1
+
 # The four sample plans. Prices and limits are SAMPLE values (the
 # prototype's), labelled as such everywhere they are shown — not
 # surveyed market prices. This dict is the single source of truth:
@@ -82,18 +95,17 @@ MONTHS_PER_YEAR = 12
 #
 # Honesty rule for ``features`` (batch #21, 2026-12-06): the lists
 # are DISPLAY-ONLY — nothing in the code gates a feature by plan.
-# The only enforced entitlements are ``max_websites``,
-# ``max_audits_per_month`` and ``max_browser_scans_per_month`` (see
-# ``check_website_limit`` / ``check_audit_limit`` /
-# ``check_browser_scan_limit``), so a Free org can use CSV import, journey,
+# The only enforced entitlements are the one-website-per-org rule
+# and ``max_browser_scans_per_month`` (see ``check_website_limit``
+# / ``check_browser_scan_limit``), so a Free org can use CSV import, journey,
 # process mining, risk, recommendations and reports today. Every plan
 # therefore lists the SAME analysis features; the plans differ only
 # in their limits and price. A bullet must never imply a gate that
 # is not enforced ("Basic ...", "Advanced ...", "Everything in ...").
 # Descriptions must not state numbers that can drift — the limits
-# live in ``max_websites`` / ``max_audits_per_month`` and are
-# admin-editable, so a description saying "one website" would go
-# stale the moment an admin changes the limit.
+# live in ``max_organizations`` / ``max_browser_scans_per_month``
+# and are admin-editable, so a number here would go stale the
+# moment an admin changes a limit.
 ANALYSIS_FEATURES: list[str] = [
     "Dark-pattern detection",
     "CSV import",
@@ -110,24 +122,21 @@ PLANS: dict[str, dict] = {
         "name": "Free",
         "price_monthly_vnd": 0,
         "price_yearly_vnd": 0,
-        "max_websites": 1,
-        "max_audits_per_month": 1,
         "max_browser_scans_per_month": 5,
         "max_organizations": 1,
         "description": "Try TrustCheckout for free.",
-        # No website/audit count entries here: the pricing cards
-        # already render those limits from max_websites /
-        # max_audits_per_month, and listing them again would show
-        # each limit twice. (Older databases still carry the old
-        # lists; the frontend filters count-like entries out.)
+        # No limit count entries here: the pricing cards already
+        # render the organization / browser-scan limits from
+        # max_organizations / max_browser_scans_per_month, and
+        # listing them again would show each limit twice. (Older
+        # databases still carry the old lists; the frontend
+        # filters count-like entries out.)
         "features": list(ANALYSIS_FEATURES),
     },
     "starter": {
         "name": "Starter",
         "price_monthly_vnd": 299_000,
         "price_yearly_vnd": 299_000 * YEARLY_MONTHS_CHARGED,
-        "max_websites": 3,
-        "max_audits_per_month": 4,
         "max_browser_scans_per_month": 20,
         "max_organizations": 3,
         "description": "For a small shop getting started with trust analytics.",
@@ -137,8 +146,6 @@ PLANS: dict[str, dict] = {
         "name": "Growth",
         "price_monthly_vnd": 799_000,
         "price_yearly_vnd": 799_000 * YEARLY_MONTHS_CHARGED,
-        "max_websites": 10,
-        "max_audits_per_month": None,
         "max_browser_scans_per_month": 100,
         "max_organizations": 10,
         "description": "For a growing store that audits and analyses continuously.",
@@ -148,8 +155,6 @@ PLANS: dict[str, dict] = {
         "name": "Enterprise",
         "price_monthly_vnd": 2_990_000,
         "price_yearly_vnd": 2_990_000 * YEARLY_MONTHS_CHARGED,
-        "max_websites": 50,
-        "max_audits_per_month": None,
         "max_browser_scans_per_month": None,
         "max_organizations": 50,
         "description": "For larger businesses with custom needs (sample terms).",
@@ -193,13 +198,16 @@ async def ensure_plans_seeded(db: AsyncSession) -> dict[str, Plan]:
                 name=spec["name"],
                 price_monthly_vnd=spec["price_monthly_vnd"],
                 price_yearly_vnd=spec["price_yearly_vnd"],
-                max_websites=spec["max_websites"],
-                max_audits_per_month=spec["max_audits_per_month"],
+                # Legacy columns (batch 26.28): kept in the DB, no
+                # longer read for enforcement or display.
+                max_websites=MAX_WEBSITES_PER_ORGANIZATION,
+                max_audits_per_month=None,
                 max_browser_scans_per_month=spec["max_browser_scans_per_month"],
                 max_organizations=spec["max_organizations"],
                 description=spec["description"],
                 features=spec["features"],
                 is_sample=True,
+                is_featured=(code == "growth"),
             )
             db.add(plan)
             existing[code] = plan
@@ -281,18 +289,6 @@ async def _count_websites(db: AsyncSession, organization_id: uuid.UUID) -> int:
     return int(result.scalar_one())
 
 
-async def _count_audits_this_month(db: AsyncSession, organization_id: uuid.UUID) -> int:
-    now = datetime.now(UTC)
-    month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    result = await db.execute(
-        select(func.count())
-        .select_from(AuditJob)
-        .where(
-            AuditJob.organization_id == organization_id,
-            AuditJob.created_at >= month_start,
-        )
-    )
-    return int(result.scalar_one())
 
 
 async def _count_browser_scans_this_month(db: AsyncSession, organization_id: uuid.UUID) -> int:
@@ -300,8 +296,7 @@ async def _count_browser_scans_this_month(db: AsyncSession, organization_id: uui
 
     One browser scan = one page: each ``DetectionRun`` with
     ``source="browser"`` counts as 1, per organization. Audit runs
-    (``source="audit"``) never count here, and browser scans never
-    count toward the audit quota.
+    (``source="audit"``) never count here.
     """
     now = datetime.now(UTC)
     month_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
@@ -327,9 +322,9 @@ async def get_entitlements(
         "plan": plan,
         "subscription": subscription,
         "websites_used": await _count_websites(db, organization_id),
-        "websites_limit": plan.max_websites,
-        "audits_used_this_month": await _count_audits_this_month(db, organization_id),
-        "audits_limit": plan.max_audits_per_month,
+        # One website per organization for every plan (26.28) —
+        # never the legacy plan column.
+        "websites_limit": MAX_WEBSITES_PER_ORGANIZATION,
         "browser_scans_used_this_month": await _count_browser_scans_this_month(db, organization_id),
         "browser_scans_limit": plan.max_browser_scans_per_month,
     }
@@ -407,8 +402,9 @@ async def check_organization_limit(db: AsyncSession, user: User) -> None:
     deleted or blocked by this — only creating a NEW org is gated,
     so a user who already owns more orgs than their limit (e.g. an
     older test account) keeps using them and just cannot create
-    more. The detail is English, like the website/audit limit
-    errors it sits next to; the frontend surfaces it verbatim.
+    more. The detail is English, like the website/browser-scan
+    limit errors it sits next to; the frontend surfaces it
+    verbatim.
     """
     if user.is_platform_admin:
         return
@@ -426,32 +422,22 @@ async def check_organization_limit(db: AsyncSession, user: User) -> None:
 
 
 async def check_website_limit(db: AsyncSession, organization_id: uuid.UUID) -> None:
-    """Raise 403 when the org already uses its whole website quota."""
-    entitlements = await get_entitlements(db, organization_id)
-    if entitlements["websites_used"] >= entitlements["websites_limit"]:
-        plan = entitlements["plan"]
+    """Raise 403 when the org already has its one website.
+
+    Batch 26.28: the cap is one non-archived website per
+    organization for EVERY plan — the legacy
+    ``plans.max_websites`` value is ignored. Organizations that
+    already have several websites keep them; only creating
+    another one is blocked. Archiving a website frees the slot.
+    """
+    used = await _count_websites(db, organization_id)
+    if used >= MAX_WEBSITES_PER_ORGANIZATION:
         raise HTTPException(
             status_code=403,
             detail=(
-                f"Website limit reached for the {plan.name} plan "
-                f"({entitlements['websites_used']}/{entitlements['websites_limit']}). "
-                "Upgrade the plan to register more websites."
-            ),
-        )
-
-
-async def check_audit_limit(db: AsyncSession, organization_id: uuid.UUID) -> None:
-    """Raise 403 when the org already used its monthly audit quota."""
-    entitlements = await get_entitlements(db, organization_id)
-    limit = entitlements["audits_limit"]
-    if limit is not None and entitlements["audits_used_this_month"] >= limit:
-        plan = entitlements["plan"]
-        raise HTTPException(
-            status_code=403,
-            detail=(
-                f"Monthly audit limit reached for the {plan.name} plan "
-                f"({entitlements['audits_used_this_month']}/{limit}). "
-                "Upgrade the plan to run more audits."
+                "Each organization can register at most 1 website, "
+                "regardless of plan. Archive the current website or "
+                "create another organization to register a new website."
             ),
         )
 
@@ -460,8 +446,8 @@ async def check_browser_scan_limit(db: AsyncSession, organization_id: uuid.UUID)
     """Raise 403 when the org already used its monthly browser-scan quota.
 
     One browser scan = one page. ``None`` limit (Enterprise) means
-    unlimited. The detail is English, like the website/audit limit
-    errors it sits next to; the frontend surfaces it verbatim.
+    unlimited. The detail is English, like the website limit
+    error it sits next to; the frontend surfaces it verbatim.
     """
     entitlements = await get_entitlements(db, organization_id)
     limit = entitlements["browser_scans_limit"]
@@ -484,13 +470,12 @@ def plan_response(plan: Plan) -> dict:
         "price_monthly_vnd": plan.price_monthly_vnd,
         "price_yearly_vnd": plan.price_yearly_vnd,
         "currency": "VND",
-        "max_websites": plan.max_websites,
-        "max_audits_per_month": plan.max_audits_per_month,
         "max_browser_scans_per_month": plan.max_browser_scans_per_month,
         "max_organizations": plan.max_organizations,
         "description": plan.description,
         "features": list(plan.features or []),
         "is_sample": plan.is_sample,
+        "is_featured": plan.is_featured,
     }
 
 

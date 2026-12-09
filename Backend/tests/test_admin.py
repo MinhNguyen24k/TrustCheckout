@@ -193,8 +193,11 @@ def test_admin_organizations_list_and_detail(client, tmp_path):
     assert detail["member_list"][0]["role"] == "owner"
     assert len(detail["website_list"]) == 1
     assert detail["entitlements"]["websites_used"] == 1
-    assert detail["entitlements"]["websites_limit"] == 3
-    assert detail["entitlements"]["audits_limit"] == 4
+    # Batch 26.28: 1 website per org even on Starter; usage shows
+    # browser scans instead of the removed audit quota.
+    assert detail["entitlements"]["websites_limit"] == 1
+    assert detail["entitlements"]["browser_scans_limit"] == 20
+    assert "audits_limit" not in detail["entitlements"]
 
     response = client.get(f"/api/v1/admin/organizations/{uuid.uuid4()}")
     assert response.status_code == 404, response.text
@@ -251,7 +254,7 @@ def test_admin_plans_list_and_update(client, tmp_path):
     assert response.status_code == 422, response.text
     response = client.patch(
         f"/api/v1/admin/plans/{starter['id']}",
-        json={"max_websites": -5},
+        json={"max_browser_scans_per_month": -5},
     )
     assert response.status_code == 422, response.text
     response = client.patch(
@@ -263,11 +266,14 @@ def test_admin_plans_list_and_update(client, tmp_path):
     # Valid update: only the plan row changes.
     response = client.patch(
         f"/api/v1/admin/plans/{starter['id']}",
-        json={"price_monthly_vnd": 349_000, "max_websites": 5},
+        json={"price_monthly_vnd": 349_000, "max_organizations": 5},
     )
     assert response.status_code == 200, response.text
     assert response.json()["price_monthly_vnd"] == 349_000
-    assert response.json()["max_websites"] == 5
+    assert response.json()["max_organizations"] == 5
+    # Batch 26.28: website/audit limits are not plan fields anymore.
+    assert "max_websites" not in response.json()
+    assert "max_audits_per_month" not in response.json()
 
     # The existing subscription is untouched (same status + period).
     login(client, owner_email)

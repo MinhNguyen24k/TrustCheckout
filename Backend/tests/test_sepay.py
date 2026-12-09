@@ -279,7 +279,8 @@ def test_webhook_full_flow_activates_subscription(client, monkeypatch):
     assert subscription["status"] == "active"
     entitlements = client.get(ENTITLEMENTS.format(org_id=org["id"])).json()
     assert entitlements["plan"]["code"] == "growth"
-    assert entitlements["websites_limit"] == 10
+    # Batch 26.28: 1 website per organization even on Growth.
+    assert entitlements["websites_limit"] == 1
 
 
 def test_webhook_duplicate_is_noop(client, monkeypatch):

@@ -54,6 +54,7 @@ from app.schemas.process_mining import (
     ComparisonEndpointResponse,
     ConformanceEndpointResponse,
     DfgEndpointResponse,
+    InsightsEndpointResponse,
     VariantsEndpointResponse,
 )
 from app.services import data_service, process_mining_service, settings_service
@@ -243,6 +244,28 @@ async def get_case_times(
 
 
 @router.get(
+    "/websites/{website_id}/process-mining/insights",
+    response_model=InsightsEndpointResponse,
+)
+async def get_insights(
+    org_id: uuid.UUID,
+    website_id: uuid.UUID,
+    org_and_member: Annotated[tuple, Depends(require_permission("process_mining.read"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    dataset_id: Annotated[uuid.UUID | None, Query()] = None,
+    start: Annotated[datetime | None, Query()] = None,
+    end: Annotated[datetime | None, Query()] = None,
+    session_timeout_minutes: TimeoutQuery = None,
+):
+    return _section(
+        await _website_body(
+            org_id, website_id, org_and_member, db, dataset_id, start, end, session_timeout_minutes
+        ),
+        "insights",
+    )
+
+
+@router.get(
     "/websites/{website_id}/process-mining/compare",
     response_model=ComparisonEndpointResponse,
 )
@@ -368,4 +391,25 @@ async def get_dataset_conformance(
             org_id, dataset_id, org_and_member, db, start, end, session_timeout_minutes
         ),
         "conformance",
+    )
+
+
+@router.get(
+    "/datasets/{dataset_id}/process-mining/insights",
+    response_model=InsightsEndpointResponse,
+)
+async def get_dataset_insights(
+    org_id: uuid.UUID,
+    dataset_id: uuid.UUID,
+    org_and_member: Annotated[tuple, Depends(require_permission("process_mining.read"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    start: Annotated[datetime | None, Query()] = None,
+    end: Annotated[datetime | None, Query()] = None,
+    session_timeout_minutes: TimeoutQuery = None,
+):
+    return _section(
+        await _dataset_body(
+            org_id, dataset_id, org_and_member, db, start, end, session_timeout_minutes
+        ),
+        "insights",
     )

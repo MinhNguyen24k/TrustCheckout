@@ -83,9 +83,9 @@ def test_entitlements_show_browser_scan_usage_without_touching_audit_quota(clien
     entitlements = _entitlements(client, org["id"])
     assert entitlements["browser_scans_used_this_month"] == 2
     assert entitlements["browser_scans_limit"] == 5
-    # Browser scans never consume the audit quota.
-    assert entitlements["audits_used_this_month"] == 0
-    assert entitlements["audits_limit"] == 1
+    # Batch 26.28: there is no audit quota in entitlements.
+    assert "audits_used_this_month" not in entitlements
+    assert "audits_limit" not in entitlements
 
 
 def test_starter_plan_allows_twenty_browser_scans(client):

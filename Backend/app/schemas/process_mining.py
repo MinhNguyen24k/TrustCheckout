@@ -52,11 +52,16 @@ class BottleneckTransitionResponse(BaseModel):
     mean_seconds: float
     min_seconds: float
     max_seconds: float
+    total_seconds: float = 0
+    share_of_total_wait: float | None = None
 
 
 class BottlenecksResponse(BaseModel):
     transitions: list[BottleneckTransitionResponse]
     slowest_transition: BottleneckTransitionResponse | None
+    by_total_wait: list[BottleneckTransitionResponse] = []
+    biggest_total_transition: BottleneckTransitionResponse | None = None
+    total_wait_seconds: float = 0
     total_transitions: int
 
 
@@ -84,6 +89,7 @@ class RepeatSummaryResponse(BaseModel):
     traces_with_repeat: int
     extra_occurrences: int
     total_occurrences: int
+    classification: str = "rework"
 
 
 class ConformanceCaseResponse(BaseModel):
@@ -111,6 +117,63 @@ class ConformanceResponse(BaseModel):
     non_conforming: list[ConformanceCaseResponse]
     skipped_steps: list[SkippedStepResponse]
     repeat_summary: list[RepeatSummaryResponse]
+    repeat_classification: dict = {}
+
+
+class ResourceResponse(BaseModel):
+    resource: str
+    roles: list[str]
+    events: int
+    cases: int
+    workload_share: float
+    top_activity: str
+    overloaded: bool
+
+
+class HandoverResponse(BaseModel):
+    from_resource: str
+    to_resource: str
+    count: int
+    cases: int
+
+
+class ResourcesResponse(BaseModel):
+    has_resource_data: bool
+    resources: list[ResourceResponse]
+    handovers: list[HandoverResponse]
+
+
+class AnomalyResponse(BaseModel):
+    case_id: str
+    trace_key: str
+    duration_seconds: float
+    event_count: int
+    deviation_count: int
+    reasons: list[str]
+
+
+class DarkPatternLinkResponse(BaseModel):
+    finding_id: str
+    title: str
+    category: str
+    severity: str
+    page_url: str
+    matched_step: str | None
+    overlap: str | None
+
+
+class RecommendationResponse(BaseModel):
+    code: str
+    priority: str
+    params: dict
+
+
+class InsightsResponse(BaseModel):
+    verdict: str
+    recommendations: list[RecommendationResponse]
+    resources: ResourcesResponse
+    anomalies: list[AnomalyResponse]
+    dark_pattern_links: list[DarkPatternLinkResponse]
 
 
 class CaseTimeBinResponse(BaseModel):
@@ -172,6 +235,10 @@ class CaseTimesEndpointResponse(ProcessMiningBaseResponse):
     case_times: CaseTimesResponse
 
 
+class InsightsEndpointResponse(ProcessMiningBaseResponse):
+    insights: InsightsResponse
+
+
 class ComparisonMetricResponse(BaseModel):
     """One headline-metric diff between the two compared datasets.
     ``delta`` is always b − a. ``better`` is "a", "b", "tie" or None
@@ -208,6 +275,7 @@ class ComparisonSideResponse(BaseModel):
     bottlenecks: BottlenecksResponse
     conformance: ConformanceResponse
     case_times: CaseTimesResponse
+    insights: InsightsResponse
 
 
 class ComparisonEndpointResponse(BaseModel):

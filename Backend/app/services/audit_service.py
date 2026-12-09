@@ -41,7 +41,7 @@ from app.schemas.audits import (
     AuditPageResponse,
     AuditReportResponse,
 )
-from app.services import activity_log_service, billing_service
+from app.services import activity_log_service
 from app.services.website_service import normalize_url
 
 CANCELLABLE_STATUSES = {AuditJobStatus.QUEUED, AuditJobStatus.RUNNING}
@@ -110,10 +110,9 @@ async def create_audit(
             status_code=409,
             detail="Website is archived and cannot be audited",
         )
-    # Request validation first: an invalid start_url must be a 422
-    # even when the org is also at its audit quota (a 403 would hide
-    # the real error). The quota check runs after validation, before
-    # the job row is created.
+    # Request validation first: an invalid start_url must be a 422.
+    # Audits have no monthly limit (batch 26.28) — there is no
+    # quota check before the job row is created.
     if start_url is not None:
         try:
             normalized, domain = normalize_url(start_url)
@@ -126,8 +125,6 @@ async def create_audit(
             )
     else:
         normalized = website.url
-    # Phase B: the current plan's monthly audit quota (Free: 1/month).
-    await billing_service.check_audit_limit(db, organization_id)
     job = AuditJob(
         organization_id=organization_id,
         website_id=website.id,

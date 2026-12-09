@@ -24,9 +24,7 @@ async def create_organization(
     commit: bool = True,
 ) -> tuple[Organization, OrganizationMember]:
     # Batch #22: org creation is capped per user (Free 1, Starter 3,
-    # Growth 10, Enterprise 50) — website/audit limits are per org,
-    # so without this a Free user could create endless orgs and keep
-    # getting more websites and audits. Platform admins bypass it.
+    # Growth 10, Enterprise 50). Platform admins bypass it.
     #
     # ``commit=False`` (used by the admin "create org + assign plan
     # in one call" flow): the org/member rows are only flushed, so

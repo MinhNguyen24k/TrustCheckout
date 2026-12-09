@@ -21,11 +21,14 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import Settings, get_settings
 from app.core.database import get_db
 from app.core.deps import require_permission
+from app.models.identity import User
+from app.models.risk import RiskAssessment
 from app.schemas.pagination import page_params, paginate
 from app.schemas.risk import (
     ComputeRiskRequest,
@@ -38,6 +41,31 @@ logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/organizations/{org_id}", tags=["risk"])
 
+
+
+async def _responses(
+    db: AsyncSession, assessments: list[RiskAssessment]
+) -> list[RiskAssessmentResponse]:
+    """Responses with the computer's name/email resolved (batch 26.30),
+    so the UI never shows a raw user UUID."""
+    user_ids = {a.computed_by_id for a in assessments if a.computed_by_id}
+    users: dict[uuid.UUID, User] = {}
+    if user_ids:
+        rows = (await db.execute(select(User).where(User.id.in_(user_ids)))).scalars().all()
+        users = {user.id: user for user in rows}
+    out = []
+    for assessment in assessments:
+        user = users.get(assessment.computed_by_id) if assessment.computed_by_id else None
+        out.append(
+            RiskAssessmentResponse(
+                **risk_service.assessment_response(
+                    assessment,
+                    computed_by_name=user.name if user else None,
+                    computed_by_email=user.email if user else None,
+                )
+            )
+        )
+    return out
 
 @router.post(
     "/websites/{website_id}/risk/compute",
@@ -79,7 +107,7 @@ async def compute_risk(
         await email_service.notify_risk_computed(db, settings, assessment, website)
     except Exception:
         logger.exception("Risk-computed notification failed for assessment %s", assessment.id)
-    return RiskAssessmentResponse(**risk_service.assessment_response(assessment))
+    return (await _responses(db, [assessment]))[0]
 
 
 @router.get("/websites/{website_id}/risk", response_model=RiskAssessmentListResponse)
@@ -96,12 +124,7 @@ async def list_risk(
     assessments, total = await risk_service.list_assessments(
         db, org.id, website_id, page, page_size
     )
-    return paginate(
-        [RiskAssessmentResponse(**risk_service.assessment_response(a)) for a in assessments],
-        total,
-        page,
-        page_size,
-    )
+    return paginate(await _responses(db, assessments), total, page, page_size)
 
 
 @router.get(
@@ -119,7 +142,7 @@ async def latest_risk(
     assessments, _ = await risk_service.list_assessments(db, org.id, website_id, 1, 1)
     if not assessments:
         raise HTTPException(status_code=404, detail="No risk assessment computed yet")
-    return RiskAssessmentResponse(**risk_service.assessment_response(assessments[0]))
+    return (await _responses(db, assessments))[0]
 
 
 @router.get(
@@ -136,4 +159,4 @@ async def get_risk(
     org, _ = org_and_member
     await website_service.get_website(db, org.id, website_id)
     assessment = await risk_service.get_assessment(db, org.id, website_id, assessment_id)
-    return RiskAssessmentResponse(**risk_service.assessment_response(assessment))
+    return (await _responses(db, [assessment]))[0]

@@ -5,8 +5,6 @@ from __future__ import annotations
 
 from tests.conftest import (
     authed_org,
-    buy_plan,
-    enable_sepay,
     login,
     login_as,
     register_verified,
@@ -20,6 +18,36 @@ def _create(client, org_id, url="https://shop.example.com", name="Shop"):
         f"/api/v1/organizations/{org_id}/websites",
         json={"name": name, "url": url, "category": "fashion"},
     )
+
+def _seed_legacy_website(tmp_path, org_id, url):
+    """Insert a website row directly, simulating a legacy org that
+    already had several websites before batch 26.28 (one website
+    per organization). Such orgs keep their data; the API just
+    refuses to add more."""
+    import uuid
+    from urllib.parse import urlparse
+
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+
+    from app.models.website import Website, WebsiteStatus
+
+    website = Website(
+        organization_id=uuid.UUID(org_id),
+        name="Legacy Shop",
+        url=url,
+        domain=urlparse(url).hostname,
+        category="fashion",
+        description=None,
+        status=WebsiteStatus.PENDING_VERIFICATION,
+    )
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    with Session(engine) as session:
+        session.add(website)
+        session.commit()
+        website_id = str(website.id)
+    engine.dispose()
+    return website_id
 
 
 def test_create_website_requires_auth(client):
@@ -68,13 +96,13 @@ def test_duplicate_domain_same_org_conflicts_other_org_ok(client):
     assert _create(client, org2["id"]).status_code == 201
 
 
-def test_list_websites_pagination_and_status_filter(client, monkeypatch):
+def test_list_websites_pagination_and_status_filter(client, tmp_path):
     _, org, _ = authed_org(client)
-    # Phase B: the Free plan allows 1 website; this test needs 3.
-    enable_sepay(monkeypatch)
-    buy_plan(client, org["id"], "growth")
-    for i in range(3):
-        assert _create(client, org["id"], url=f"https://shop{i}.example.com").status_code == 201
+    # Batch 26.28: the API allows 1 website per org; this test
+    # needs 3 rows, so the extras are seeded as legacy data.
+    assert _create(client, org["id"], url="https://shop0.example.com").status_code == 201
+    _seed_legacy_website(tmp_path, org["id"], "https://shop1.example.com")
+    _seed_legacy_website(tmp_path, org["id"], "https://shop2.example.com")
     response = client.get(f"/api/v1/organizations/{org['id']}/websites?page=1&page_size=2")
     assert response.status_code == 200
     body = response.json()
@@ -117,15 +145,13 @@ def test_update_website_and_domain_change_resets_verification(client):
     assert response.json()["status"] == "pending_verification"
 
 
-def test_update_url_to_duplicate_domain_conflicts(client, monkeypatch):
+def test_update_url_to_duplicate_domain_conflicts(client, tmp_path):
     _, org, _ = authed_org(client)
-    # Phase B: the Free plan allows 1 website; this test needs 2.
-    enable_sepay(monkeypatch)
-    buy_plan(client, org["id"], "growth")
+    # Batch 26.28: the second website is legacy seeded data.
     _create(client, org["id"], url="https://a.example.com")
-    website2 = _create(client, org["id"], url="https://b.example.com").json()["website"]
+    website2_id = _seed_legacy_website(tmp_path, org["id"], "https://b.example.com")
     response = client.patch(
-        f"/api/v1/organizations/{org['id']}/websites/{website2['id']}",
+        f"/api/v1/organizations/{org['id']}/websites/{website2_id}",
         json={"url": "https://a.example.com"},
     )
     assert response.status_code == 409

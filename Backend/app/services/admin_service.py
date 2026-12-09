@@ -625,8 +625,8 @@ async def get_organization_detail(db: AsyncSession, org_id: uuid.UUID) -> dict |
         "subscription": billing_service.subscription_response(subscription, plan),
         "websites_used": entitlements["websites_used"],
         "websites_limit": entitlements["websites_limit"],
-        "audits_used_this_month": entitlements["audits_used_this_month"],
-        "audits_limit": entitlements["audits_limit"],
+        "browser_scans_used_this_month": entitlements["browser_scans_used_this_month"],
+        "browser_scans_limit": entitlements["browser_scans_limit"],
     }
     return detail
 
@@ -809,19 +809,20 @@ async def list_payment_orders(
 # Plan fields whose value may be NULL (unlimited). An explicitly-sent
 # null in a PATCH sets them to unlimited; for every other field a
 # null is ignored (a price or a name cannot be null). Before batch
-# #23 the PATCH ignored nulls entirely, so a blank "max audits"
-# field in the admin form silently kept the old limit even though
-# the label said "blank = unlimited" — that is fixed here.
+# #23 the PATCH ignored nulls entirely, so a blank limit field in
+# the admin form silently kept the old limit even though the label
+# said "blank = unlimited" — that is fixed here.
+# Batch 26.28: max_websites / max_audits_per_month are gone from
+# the plan form and API (one website per org for every plan, no
+# monthly audit limit); the DB columns stay as legacy values.
 _NULLABLE_PLAN_FIELDS: frozenset[str] = frozenset(
-    {"max_audits_per_month", "max_organizations", "max_browser_scans_per_month"}
+    {"max_organizations", "max_browser_scans_per_month"}
 )
 
 _PLAN_FIELDS: tuple[str, ...] = (
     "name",
     "price_monthly_vnd",
     "price_yearly_vnd",
-    "max_websites",
-    "max_audits_per_month",
     "max_browser_scans_per_month",
     "max_organizations",
     "description",
@@ -844,8 +845,10 @@ async def create_plan(db: AsyncSession, actor_id: uuid.UUID, data: dict) -> Plan
         name=data["name"],
         price_monthly_vnd=data["price_monthly_vnd"],
         price_yearly_vnd=data["price_yearly_vnd"],
-        max_websites=data["max_websites"],
-        max_audits_per_month=data.get("max_audits_per_month"),
+        # Legacy columns (batch 26.28): kept in the DB, never read
+        # for enforcement or display.
+        max_websites=billing_service.MAX_WEBSITES_PER_ORGANIZATION,
+        max_audits_per_month=None,
         max_browser_scans_per_month=data.get("max_browser_scans_per_month"),
         max_organizations=data.get("max_organizations"),
         description=data["description"],
@@ -876,12 +879,28 @@ async def update_plan(
     """Update a plan's price/limits. Only the plan row changes —
     no subscription row is touched (existing subscriptions keep
     their status and period). An explicitly-sent null sets a
-    nullable limit (audits, organizations, browser scans) to
+    nullable limit (organizations, browser scans) to
     unlimited; nulls for other fields are ignored."""
+    # Seeded plans may exist only as uncommitted flushes from a
+    # list call; seed first so their ids resolve (batch 26.29).
+    await billing_service.ensure_plans_seeded(db)
     plan = await db.get(Plan, plan_id)
     if plan is None:
         return None
     changes: dict = {}
+    if patch.get("is_featured"):
+        # Exactly one featured plan (batch 26.29): clear the rest.
+        others = await db.execute(
+            select(Plan).where(Plan.is_featured.is_(True), Plan.id != plan.id)
+        )
+        for other in others.scalars().all():
+            other.is_featured = False
+        if not plan.is_featured:
+            changes["is_featured"] = {"from": False, "to": True}
+        plan.is_featured = True
+    elif patch.get("is_featured") is False and plan.is_featured:
+        changes["is_featured"] = {"from": True, "to": False}
+        plan.is_featured = False
     for field in _PLAN_FIELDS:
         if field not in patch:
             continue

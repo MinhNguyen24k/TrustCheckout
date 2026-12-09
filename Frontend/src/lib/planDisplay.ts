@@ -2,13 +2,14 @@
  * Display helpers for plan cards (landing + billing).
  *
  * Two display problems they fix:
- * - The seeded plan `features` used to restate the website/audit
- *   limits the card already renders from `max_websites` /
- *   `max_audits_per_month` ("1 website", "4 audits/month",
- *   "Unlimited audits (fair use)"). Older databases still carry
- *   those rows, so the count-like entries are filtered out here
- *   instead of relying on the stored data. The backend seed no
- *   longer writes them (see PLANS in billing_service.py).
+ * - The seeded plan `features` used to restate limits the card
+ *   already renders ("1 website", "4 audits/month", "Unlimited
+ *   audits (fair use)"). Since batch 26.28 the card renders only
+ *   max organizations + browser scans/month (one website per
+ *   organization for every plan, audits unlimited), so those old
+ *   count-like entries would be wrong, not just duplicated.
+ *   Older databases still carry them, so they are filtered out
+ *   here instead of relying on the stored data.
  * - Stored plan descriptions are English. The Vietnamese
  *   translations live here, keyed by plan code, so existing
  *   databases show Vietnamese without a data migration. Unknown

@@ -45,13 +45,13 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     noSubscription: 'Chưa có gói trả phí — đang dùng gói Free mặc định.',
     entitlements: 'Hạn mức sử dụng',
     websitesUsed: 'Website đã dùng / giới hạn',
-    auditsUsed: 'Audit trong tháng / giới hạn',
+    browserScansUsed: 'Lượt quét trình duyệt trong tháng / giới hạn',
     organizationsUsed: 'Tổ chức đã tạo / giới hạn',
     unlimited: 'Không giới hạn',
-    websiteOne: 'website',
-    websitesUnit: 'website',
-    auditPerMonth: 'lượt quét / tháng',
-    auditsPerMonth: 'lượt quét / tháng',
+    orgOne: 'tổ chức',
+    orgsUnit: 'tổ chức',
+    browserScanPerMonth: 'lượt quét trình duyệt / tháng',
+    browserScansPerMonth: 'lượt quét trình duyệt / tháng',
     perMonth: '/tháng',
     perYear: '/năm',
     monthly: 'Tháng',
@@ -94,13 +94,13 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     noSubscription: 'No paid plan yet — using the default Free plan.',
     entitlements: 'Usage limits',
     websitesUsed: 'Websites used / limit',
-    auditsUsed: 'Audits this month / limit',
+    browserScansUsed: 'Browser scans this month / limit',
     organizationsUsed: 'Organizations created / limit',
     unlimited: 'Unlimited',
-    websiteOne: 'website',
-    websitesUnit: 'websites',
-    auditPerMonth: 'audit / month',
-    auditsPerMonth: 'audits / month',
+    orgOne: 'organization',
+    orgsUnit: 'organizations',
+    browserScanPerMonth: 'browser scan / month',
+    browserScansPerMonth: 'browser scans / month',
     perMonth: '/month',
     perYear: '/year',
     monthly: 'Monthly',
@@ -359,12 +359,12 @@ export function BillingPage() {
                   </dd>
                 </div>
                 <div className="flex justify-between gap-4">
-                  <dt className="text-muted-foreground">{s.auditsUsed}</dt>
+                  <dt className="text-muted-foreground">{s.browserScansUsed}</dt>
                   <dd className="font-medium">
-                    {entitlements.audits_used_this_month} /{' '}
-                    {entitlements.audits_limit === null
+                    {entitlements.browser_scans_used_this_month} /{' '}
+                    {entitlements.browser_scans_limit === null
                       ? s.unlimited
-                      : entitlements.audits_limit}
+                      : entitlements.browser_scans_limit}
                   </dd>
                 </div>
                 <div className="flex justify-between gap-4">
@@ -462,15 +462,22 @@ export function BillingPage() {
                     </p>
                   ) : null}
                   <ul className="space-y-1 text-sm">
+                    {/* Batch 26.28: plan limits are only organizations
+                        + browser scans/month. */}
                     <li>
-                      {plan.max_websites}{' '}
-                      {plan.max_websites === 1 ? s.websiteOne : s.websitesUnit}
+                      {plan.max_organizations === null
+                        ? `${s.unlimited} ${s.orgsUnit}`
+                        : `${plan.max_organizations} ${
+                            plan.max_organizations === 1 ? s.orgOne : s.orgsUnit
+                          }`}
                     </li>
                     <li>
-                      {plan.max_audits_per_month === null
-                        ? `${s.unlimited} ${s.auditsPerMonth}`
-                        : `${plan.max_audits_per_month} ${
-                            plan.max_audits_per_month === 1 ? s.auditPerMonth : s.auditsPerMonth
+                      {plan.max_browser_scans_per_month === null
+                        ? `${s.unlimited} ${s.browserScansPerMonth}`
+                        : `${plan.max_browser_scans_per_month} ${
+                            plan.max_browser_scans_per_month === 1
+                              ? s.browserScanPerMonth
+                              : s.browserScansPerMonth
                           }`}
                     </li>
                     {plan.features

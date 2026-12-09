@@ -617,7 +617,11 @@ async def compute_risk_assessment(
     return assessment
 
 
-def assessment_response(assessment: RiskAssessment) -> dict:
+def assessment_response(
+    assessment: RiskAssessment,
+    computed_by_name: str | None = None,
+    computed_by_email: str | None = None,
+) -> dict:
     inputs = assessment.inputs if isinstance(assessment.inputs, dict) else {}
     findings_inputs = inputs.get("findings") if isinstance(inputs.get("findings"), dict) else {}
     return {
@@ -639,6 +643,8 @@ def assessment_response(assessment: RiskAssessment) -> dict:
         "imt": findings_inputs.get("imt"),
         "scope": assessment.scope,
         "computed_by_id": (str(assessment.computed_by_id) if assessment.computed_by_id else None),
+        "computed_by_name": computed_by_name,
+        "computed_by_email": computed_by_email,
         "computed_at": assessment.computed_at.isoformat() if assessment.computed_at else None,
         "created_at": assessment.created_at.isoformat() if assessment.created_at else None,
     }

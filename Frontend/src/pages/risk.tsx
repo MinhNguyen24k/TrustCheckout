@@ -32,7 +32,7 @@ import {
 const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
   vi: {
     title: 'Đánh giá rủi ro',
-    desc: 'Điểm Transparency Risk Score (TRS) từ dữ liệu thật: phát hiện dark pattern, hành trình khách hàng và process mining.',
+    desc: 'Điểm rủi ro minh bạch (TRS) từ dữ liệu thật: phát hiện mẫu gây hiểu lầm, hành trình khách hàng và khai phá quy trình.',
     formula: 'TRS = 0.30·S + 0.25·V + 0.25·U + 0.20·E',
     formulaNote:
       'TRS là thang điểm riêng của TrustCheckout, tính từ dữ liệu thật trên website của bạn — mức nghiêm trọng (S), mức hiển thị (V), quyền kiểm soát của người dùng (U) và độ tin cậy bằng chứng (E). Phiên bản TRS-1.1 được ghi lại cùng mỗi lần tính điểm nên điểm luôn tái tạo được; thành phần nào chưa có dữ liệu thì trọng số được chia lại cho các thành phần còn lại.',
@@ -42,12 +42,12 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     noAssessment:
       'Chưa có đánh giá rủi ro nào cho website này. Nhấn “Tính điểm rủi ro” để tạo đánh giá đầu tiên.',
     insufficient:
-      'insufficient_data — chưa có dữ liệu đầu vào nên không thể tính điểm. Điểm null không có nghĩa là website an toàn.',
+      'Chưa đủ dữ liệu — chưa có dữ liệu đầu vào nên không thể tính điểm. Chưa có điểm không có nghĩa là website an toàn.',
     score: 'Điểm TRS',
     band: 'Mức rủi ro',
     components: 'Các thành phần',
     weightsUsed: 'Trọng số đã dùng (chuẩn hoá)',
-    inputs: 'Dữ liệu đầu vào (snapshot)',
+    inputs: 'Dữ liệu đầu vào đã lưu',
     history: 'Lịch sử đánh giá',
     computedAt: 'Tính lúc',
     computedBy: 'Tính bởi',
@@ -64,7 +64,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     plainMissingAll: 'chưa có dữ liệu đầu vào nào',
     plainMissingAudit: 'chưa có lượt quét nào hoàn thành',
     plainMissingJourney: 'chưa có dữ liệu hành trình khách hàng',
-    plainMissingMining: 'chưa có dữ liệu process mining',
+    plainMissingMining: 'chưa có dữ liệu khai phá quy trình',
     plainSNone:
       'Không tìm thấy mẫu gây hiểu lầm nào trong {pages} trang đã quét (Mức nghiêm trọng, S).',
     plainSFound:
@@ -74,7 +74,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     plainVFound:
       'Các mẫu này xuất hiện trên {pages} trong {total} trang đã quét, thuộc {cats} nhóm khác nhau (Mức hiển thị, V).',
     plainUJourney: 'chỉ {pct}% lượt truy cập đi hết tới bước đặt hàng',
-    plainUMining: '{non} trong {total} case đi lệch khỏi quy trình chuẩn',
+    plainUMining: '{non} trong {total} trường hợp đi lệch khỏi quy trình chuẩn',
     plainENone:
       'Không đánh giá được độ tin cậy của bằng chứng vì chưa có mẫu nào để đối chiếu (Độ tin cậy bằng chứng, E).',
     plainEFound:
@@ -101,11 +101,11 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     bandCritical: 'rất cao',
     durMinute: 'phút',
     durSecond: 'giây',
-    secFindings: 'Phát hiện dark pattern',
+    secFindings: 'Phát hiện mẫu gây hiểu lầm',
     secJourney: 'Hành trình khách hàng',
-    secMining: 'Process mining',
+    secMining: 'Khai phá quy trình',
     secFormula: 'Công thức',
-    rawJson: 'JSON gốc (snapshot)',
+    rawJson: 'Dữ liệu gốc dạng JSON đã lưu',
     totalFindings: 'Tổng số phát hiện',
     countedFindings: 'Phát hiện được tính',
     confirmed: 'Đã xác nhận',
@@ -119,19 +119,47 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     bySeverity: 'Theo mức nghiêm trọng',
     byCategory: 'Theo nhóm',
     totalEvents: 'Tổng số sự kiện',
-    totalCases: 'Tổng số case',
+    totalCases: 'Tổng số trường hợp',
     totalSessions: 'Tổng số phiên',
     completedSessions: 'Phiên hoàn thành',
     overallConversion: 'Tỉ lệ chuyển đổi tổng thể',
     topAbandonment: 'Bước bỏ đi nhiều nhất',
-    totalTraces: 'Tổng số trace',
+    totalTraces: 'Tổng số chuỗi hành trình',
     overallFitness: 'Độ phù hợp tổng thể',
-    conformingCases: 'Case phù hợp',
-    nonConformingCases: 'Case không phù hợp',
+    conformingCases: 'Trường hợp phù hợp',
+    nonConformingCases: 'Trường hợp không phù hợp',
     slowestTransition: 'Chuyển đổi chậm nhất',
     sevHigh: 'mức cao',
     sevMedium: 'mức trung bình',
     sevLow: 'mức thấp',
+    colComponent: 'Thành phần',
+    colValue: 'Giá trị',
+    colBaseWeight: 'Trọng số gốc',
+    colMeaning: 'Ý nghĩa và đánh giá',
+    statusComputed: 'Đã tính',
+    statusInsufficient: 'Chưa đủ dữ liệu',
+    formulaFull:
+      'TRS = 0,30×S + 0,25×V + 0,25×U + 0,20×E (trọng số được chia lại cho các thành phần có dữ liệu; phần nhóm của V chia số nhóm khác nhau cho 7 nhóm)',
+    explainTitle: 'Ý nghĩa các chỉ số',
+    explainTrs:
+      'TRS {value}/100 — mức {level}. Điểm tổng hợp rủi ro mất niềm tin: càng cao càng nhiều tín hiệu gây hiểu lầm và ma sát trong hành trình mua hàng.',
+    explainS:
+      'S {value}/100 — mức {level}. Mức nghiêm trọng của các mẫu gây hiểu lầm tìm thấy; càng cao, mẫu càng nặng.',
+    explainV:
+      'V {value}/100 — mức {level}. Mức độ lan rộng của mẫu gây hiểu lầm trên các trang và nhóm; càng cao, mẫu càng xuất hiện nhiều nơi.',
+    explainU:
+      'U {value}/100 — mức {level}. Mức khách bị cản trở hoặc đi lệch quy trình mua hàng; càng cao, quyền kiểm soát của khách càng bị giảm.',
+    explainE:
+      'E {value}/100 — độ tin cậy {level}. Mức chắc chắn của bằng chứng phát hiện; càng cao, kết quả càng đáng tin (đây là độ tin cậy, không phải rủi ro).',
+    explainConversion:
+      'Tỷ lệ chuyển đổi {value} — mức {level}. Tỷ lệ phiên đi hết tới bước đặt hàng; càng cao càng tốt, thấp nghĩa là nhiều khách bỏ đi giữa chừng.',
+    explainFitness:
+      'Độ phù hợp quy trình {value} — mức {level}. Tỷ lệ hành trình đi đúng quy trình chuẩn (1 là hoàn toàn đúng); càng cao càng tốt.',
+    levelLow: 'thấp',
+    levelMedium: 'trung bình',
+    levelHigh: 'cao',
+    levelVeryHigh: 'rất cao',
+    noValue: 'chưa có dữ liệu',
   },
   en: {
     title: 'Risk Assessment',
@@ -145,7 +173,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     noAssessment:
       'No risk assessment has been computed for this website yet. Click “Compute risk score” to create the first one.',
     insufficient:
-      'insufficient_data — no usable input yet, so no score could be computed. A null score does not mean the website is safe.',
+      'Insufficient data — no usable input yet, so no score could be computed. Having no score does not mean the website is safe.',
     score: 'TRS score',
     band: 'Risk band',
     components: 'Components',
@@ -167,7 +195,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     plainMissingAll: 'no input data at all',
     plainMissingAudit: 'no completed audit/detection run yet',
     plainMissingJourney: 'no customer journey data yet',
-    plainMissingMining: 'no process mining data yet',
+    plainMissingMining: 'no process-mining data yet',
     plainSNone:
       'No misleading pattern was found in {pages} scanned pages (Severity, S).',
     plainSFound:
@@ -206,7 +234,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     durSecond: 's',
     secFindings: 'Dark-pattern findings',
     secJourney: 'Customer journey',
-    secMining: 'Process mining',
+    secMining: 'Khai phá quy trình',
     secFormula: 'Formula',
     rawJson: 'Raw JSON (snapshot)',
     totalFindings: 'Total findings',
@@ -235,6 +263,34 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     sevHigh: 'high',
     sevMedium: 'medium',
     sevLow: 'low',
+    colComponent: 'Component',
+    colValue: 'Value',
+    colBaseWeight: 'Base weight',
+    colMeaning: 'Meaning and assessment',
+    statusComputed: 'Computed',
+    statusInsufficient: 'Insufficient data',
+    formulaFull:
+      'TRS = 0.30×S + 0.25×V + 0.25×U + 0.20×E (weights are shared among components that have data; the category term of V divides distinct groups by 7)',
+    explainTitle: 'What the numbers mean',
+    explainTrs:
+      'TRS {value}/100 — {level} level. Overall trust-risk score: the higher it is, the more misleading signals and friction in the buying journey.',
+    explainS:
+      'S {value}/100 — {level} level. How severe the misleading patterns found are; higher means more serious patterns.',
+    explainV:
+      'V {value}/100 — {level} level. How widespread the patterns are across pages and groups; higher means they appear in more places.',
+    explainU:
+      'U {value}/100 — {level} level. How much customers are hindered or deviate from the buying process; higher means less customer control.',
+    explainE:
+      'E {value}/100 — {level} confidence. How certain the detection evidence is; higher means more trustworthy results (this is confidence, not risk).',
+    explainConversion:
+      'Conversion rate {value} — {level} level. Share of sessions reaching the order step; higher is better, low means many customers drop off.',
+    explainFitness:
+      'Process fitness {value} — {level} level. Share of journeys following the standard process (1 is perfect); higher is better.',
+    levelLow: 'low',
+    levelMedium: 'medium',
+    levelHigh: 'high',
+    levelVeryHigh: 'very high',
+    noValue: 'no data yet',
   },
 }
 
@@ -339,6 +395,95 @@ function fill(template: string, vars: Record<string, string | number>): string {
   return out
 }
 
+
+/** Localised band / status / journey-step labels (batch 26.30): the
+ *  API returns machine values (high, computed, Added to Cart); the UI
+ *  must not mix them into the other language. */
+function bandLabel(band: string | null, s: Record<string, string>): string {
+  if (band === 'low') return s.bandLow
+  if (band === 'medium') return s.bandMedium
+  if (band === 'high') return s.bandHigh
+  if (band === 'critical') return s.bandCritical
+  return band ?? '—'
+}
+
+function statusLabel(status: string | null | undefined, s: Record<string, string>): string {
+  if (status === 'computed') return s.statusComputed
+  if (status === 'insufficient_data') return s.statusInsufficient
+  return status ?? '—'
+}
+
+const ACTIVITY_LABELS_VI: Record<string, string> = {
+  'Product Viewed': 'Xem sản phẩm',
+  'Added to Cart': 'Thêm vào giỏ hàng',
+  'Checkout Started': 'Bắt đầu thanh toán',
+  'Payment Initiated': 'Khởi tạo thanh toán',
+  'Order Completed': 'Hoàn tất đơn hàng',
+  'Payment Failed': 'Thanh toán thất bại',
+  page_view: 'Xem sản phẩm',
+  add_to_cart: 'Thêm vào giỏ hàng',
+  begin_checkout: 'Bắt đầu thanh toán',
+  add_payment_info: 'Nhập thông tin thanh toán',
+  purchase: 'Hoàn tất đơn hàng',
+}
+
+function activityLabel(activity: string, lang: Lang): string {
+  if (lang === 'vi') return ACTIVITY_LABELS_VI[activity] ?? activity
+  return activity
+}
+
+/** Level word for a 0-100 component value. */
+function levelWord(value: number, s: Record<string, string>): string {
+  if (value < 25) return s.levelLow
+  if (value < 50) return s.levelMedium
+  if (value < 75) return s.levelHigh
+  return s.levelVeryHigh
+}
+
+/** Meaning + assessment lines for the key numbers, from real data only. */
+function explainLines(
+  a: RiskAssessment,
+  s: Record<string, string>,
+): string[] {
+  const inputs = asRecord(a.inputs)
+  const journey = asRecord(inputs.journey)
+  const mining = asRecord(inputs.process_mining)
+  const comps = (a.components ?? {}) as unknown as Record<string, unknown>
+  const lines: string[] = []
+  if (a.score !== null) {
+    lines.push(fill(s.explainTrs, { value: fmt1(a.score), level: bandLabel(a.band, s) }))
+  }
+  const compLines: [string, string][] = [
+    ['severity', s.explainS],
+    ['visibility', s.explainV],
+    ['user_control', s.explainU],
+    ['evidence_confidence', s.explainE],
+  ]
+  for (const [key, template] of compLines) {
+    const v = asNum(comps[key])
+    if (v !== null) lines.push(fill(template, { value: fmt1(v), level: levelWord(v, s) }))
+  }
+  const conv = asNum(journey.overall_conversion)
+  if (conv !== null && (asNum(journey.total_sessions) ?? 0) > 0) {
+    lines.push(
+      fill(s.explainConversion, {
+        value: `${fmt1(conv * 100)}%`,
+        level: levelWord(conv * 100, s),
+      }),
+    )
+  }
+  const fitness = asNum(mining.overall_fitness)
+  if (fitness !== null && (asNum(mining.total_cases) ?? 0) > 0) {
+    lines.push(
+      fill(s.explainFitness, {
+        value: fmtNum(fitness),
+        level: levelWord(fitness * 100, s),
+      }),
+    )
+  }
+  return lines
+}
+
 function SnapshotKv({ rows }: { rows: [string, string][] }) {
   return (
     <div className="overflow-x-auto">
@@ -370,11 +515,19 @@ function SnapshotDetail({
   const mining = asRecord(inputs.process_mining)
   const formula = asStr(inputs.formula)
   const slowest = asRecord(mining.slowest_transition)
+  const slowFrom = asStr(slowest.from_activity)
+  const slowTo = asStr(slowest.to_activity)
+  const slowMed = asNum(slowest.median_seconds)
   const slowestText =
-    Object.keys(slowest).length > 0
-      ? `${cell(slowest.from_activity)} → ${cell(slowest.to_activity)} (${cell(slowest.median_seconds)} s)`
+    slowFrom !== null && slowTo !== null
+      ? `${activityLabel(slowFrom, lang)} → ${activityLabel(slowTo, lang)} (${slowMed !== null ? fmtDuration(slowMed, s.durMinute, s.durSecond) : '—'})`
       : '—'
-  const bySeverity = fmtMap(findings.by_severity)
+  const sevLabels: Record<string, string> = {
+    high: s.sevHigh,
+    medium: s.sevMedium,
+    low: s.sevLow,
+  }
+  const bySeverity = fmtMap(findings.by_severity, (k) => sevLabels[k] ?? k)
   const byCategory = fmtMap(findings.by_category, (k) => categoryLabel(k, lang))
   const findingRows: [string, string][] = [
     [s.totalFindings, cell(findings.total_findings)],
@@ -413,7 +566,7 @@ function SnapshotDetail({
               [s.totalSessions, cell(journey.total_sessions)],
               [s.completedSessions, cell(journey.completed_sessions)],
               [s.overallConversion, fmtPct(journey.overall_conversion)],
-              [s.topAbandonment, cell(journey.top_abandonment_step)],
+              [s.topAbandonment, asStr(journey.top_abandonment_step) !== null ? activityLabel(asStr(journey.top_abandonment_step) as string, lang) : '—'],
             ]}
           />
         )}
@@ -440,7 +593,7 @@ function SnapshotDetail({
         {formula === null ? (
           <p className="text-sm text-muted-foreground">{s.noInput}</p>
         ) : (
-          <p className="font-mono text-sm">{formula}</p>
+          <p className="font-mono text-sm">{s.formulaFull}</p>
         )}
       </div>
       <details className="rounded-md border p-3">
@@ -634,7 +787,7 @@ function plainExplanation(
   const next: string[] = []
   const topStep = asStr(journey.top_abandonment_step)
   if (topStep !== null && (asNum(journey.total_sessions) ?? 0) > 0) {
-    next.push(fill(s.plainNextAbandon, { step: topStep }))
+    next.push(fill(s.plainNextAbandon, { step: activityLabel(topStep, lang) }))
   }
   const slowest = asRecord(mining.slowest_transition)
   const slowFrom = asStr(slowest.from_activity)
@@ -643,8 +796,8 @@ function plainExplanation(
   if (slowFrom !== null && slowTo !== null && slowMed !== null) {
     next.push(
       fill(s.plainNextSlowest, {
-        from: slowFrom,
-        to: slowTo,
+        from: activityLabel(slowFrom, lang),
+        to: activityLabel(slowTo, lang),
         dur: fmtDuration(slowMed, s.durMinute, s.durSecond),
       }),
     )
@@ -784,14 +937,14 @@ export function RiskPage() {
                     </TableCell>
                     <TableCell>
                       {a.band ? (
-                        <Badge variant={bandVariant(a.band)}>{a.band}</Badge>
+                        <Badge variant={bandVariant(a.band)}>{bandLabel(a.band, s)}</Badge>
                       ) : (
                         '—'
                       )}
                     </TableCell>
                     <TableCell>
                       <Badge variant={statusVariant(a.status ?? 'unknown')}>
-                        {a.status ?? '—'}
+                        {statusLabel(a.status, s)}
                       </Badge>
                     </TableCell>
                     <TableCell>{fmtDate(a.computed_at, timeZone)}</TableCell>
@@ -826,7 +979,7 @@ function AssessmentCard({
         <CardTitle className="flex flex-wrap items-center gap-3">
           {s.latest}
           <Badge variant={statusVariant(a.status ?? 'unknown')}>
-            {a.status ?? '—'}
+            {statusLabel(a.status, s)}
           </Badge>
           <span className="text-sm font-normal text-muted-foreground">
             {a.formula_version}
@@ -845,7 +998,7 @@ function AssessmentCard({
             <div>
               <div className="text-sm text-muted-foreground">{s.band}</div>
               <Badge variant={bandVariant(a.band)} className="mt-1 text-sm">
-                {a.band ?? '—'}
+                {bandLabel(a.band, s)}
               </Badge>
             </div>
           </div>
@@ -873,15 +1026,27 @@ function AssessmentCard({
           ) : null}
         </div>
 
+        {explainLines(a, s).length > 0 ? (
+          <div>
+            <h3 className="mb-2 font-medium">{s.explainTitle}</h3>
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {explainLines(a, s).map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+
         <div>
           <h3 className="mb-2 font-medium">{s.components}</h3>
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead>Component</TableHead>
-                <TableHead>Value</TableHead>
-                <TableHead>Base weight</TableHead>
+                <TableHead>{s.colComponent}</TableHead>
+                <TableHead>{s.colValue}</TableHead>
+                <TableHead>{s.colBaseWeight}</TableHead>
                 <TableHead>{s.weightsUsed}</TableHead>
+                <TableHead>{s.colMeaning}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -892,6 +1057,11 @@ function AssessmentCard({
                   <TableCell>{BASE_WEIGHTS[key]}</TableCell>
                   <TableCell>
                     {weights[key] !== undefined ? String(weights[key]) : '—'}
+                  </TableCell>
+                  <TableCell>
+                    {asNum(components[key]) !== null
+                      ? levelWord(asNum(components[key]) as number, s)
+                      : s.noValue}
                   </TableCell>
                 </TableRow>
               ))}
@@ -906,7 +1076,11 @@ function AssessmentCard({
           </div>
           <div>
             <span className="text-muted-foreground">{s.computedBy}: </span>
-            {a.computed_by_id ?? '—'}
+            {a.computed_by_name
+              ? a.computed_by_email
+                ? `${a.computed_by_name} (${a.computed_by_email})`
+                : a.computed_by_name
+              : (a.computed_by_email ?? '—')}
           </div>
         </div>
 

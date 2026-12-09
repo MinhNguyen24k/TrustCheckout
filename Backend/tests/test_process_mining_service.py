@@ -178,6 +178,8 @@ def test_bottlenecks_median_mean_and_ranking():
         "mean_seconds": 90.0,
         "min_seconds": 60.0,
         "max_seconds": 120.0,
+        "total_seconds": 180.0,
+        "share_of_total_wait": 180.0 / 2160.0,
     }
     pv_pv = next(
         t
@@ -229,10 +231,62 @@ def test_empty_traces_return_empty_results_not_fabricated():
     }
     assert discover_variants([]) == []
     bottlenecks = analyse_bottlenecks([])
-    assert bottlenecks == {"transitions": [], "slowest_transition": None, "total_transitions": 0}
+    assert bottlenecks == {
+        "transitions": [],
+        "slowest_transition": None,
+        "by_total_wait": [],
+        "biggest_total_transition": None,
+        "total_wait_seconds": 0.0,
+        "total_transitions": 0,
+    }
     conformance = check_conformance([])
     assert conformance["overall_fitness"] is None
     assert conformance["total_cases"] == 0
     assert conformance["cases"] == []
     assert conformance["non_conforming"] == []
     assert build_traces([], None) == []
+
+
+def test_lifecycle_conformance_and_insights():
+    from app.services.process_mining_service import (
+        analyse_anomalies,
+        analyse_resources,
+        build_insights,
+    )
+
+    steps = [
+        "Product Viewed",
+        "Added to Cart",
+        "Checkout Started",
+        "Payment Initiated",
+        "Order Completed",
+        "Order Confirmed",
+        "Order Packed",
+        "Order Shipped",
+        "Order Delivered",
+    ]
+    events = []
+    for i, step in enumerate(steps):
+        e = _ev("o1", step, _at(10, i * 5))
+        e.resource = "An" if i < 7 else "Binh"
+        e.attributes = {"resource_role": "Kho"} if i >= 5 else {}
+        events.append(e)
+    # Vietnamese activity names normalize into the lifecycle.
+    events.append(_ev("o2", "xem sản phẩm", _at(11, 0)))
+    events.append(_ev("o2", "hoàn tiền", _at(12, 0)))
+    traces = build_traces(events, None)
+    assert traces[1].activities == ["Product Viewed", "Refund Completed"]
+    conformance = check_conformance(traces)
+    assert conformance["reference_model"]["name"] == "canonical_order_lifecycle"
+    assert conformance["reference_model"]["steps"][-1] == "Order Delivered"
+    by_case = {c["case_id"]: c for c in conformance["cases"]}
+    assert by_case["o1"]["conforming"] is True
+    bottlenecks = analyse_bottlenecks(traces)
+    assert bottlenecks["total_wait_seconds"] > 0
+    assert bottlenecks["biggest_total_transition"]["share_of_total_wait"] is not None
+    resources = analyse_resources(traces)
+    assert resources["has_resource_data"] is True
+    assert resources["handovers"][0]["from_resource"] == "An"
+    anomalies = analyse_anomalies(traces, conformance)
+    insights = build_insights(traces, bottlenecks, conformance, resources, anomalies, [])
+    assert insights["verdict"] in {"good", "watch", "poor"}

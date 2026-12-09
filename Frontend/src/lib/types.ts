@@ -329,6 +329,8 @@ export interface RiskAssessment {
   scope?: Record<string, unknown>
   computed_at?: string
   computed_by_id?: string | null
+  computed_by_name?: string | null
+  computed_by_email?: string | null
   created_at?: string | null
 }
 
@@ -372,6 +374,7 @@ export interface Report {
   organization_id: string
   website_id?: string | null
   report_type: string
+  audience?: string
   status: string
   content?: Record<string, unknown> | null
   generated_at?: string
@@ -387,8 +390,10 @@ export interface Plan {
   /** Stored yearly price: 10 monthly payments (2 months free). */
   price_yearly_vnd: number
   currency: string
-  max_websites: number
-  max_audits_per_month: number | null
+  // Batch 26.28: no max_websites / max_audits_per_month — every
+  // organization registers at most 1 website regardless of plan
+  // and audits have no monthly limit. Plan limits are only the
+  // two fields below.
   /** Max browser scans per month (batch #23); null = unlimited.
    *  Confirmed quotas: Free 5, Starter 20, Growth 100. */
   max_browser_scans_per_month: number | null
@@ -397,6 +402,8 @@ export interface Plan {
   description: string
   features: string[]
   is_sample: boolean
+  /** "Best value" badge (batch 26.29); exactly one plan. */
+  is_featured: boolean
 }
 
 export interface Subscription {
@@ -455,9 +462,11 @@ export interface Entitlements {
   plan: Plan
   subscription: Subscription | null
   websites_used: number
+  /** Always 1 (batch 26.28: one website per organization). */
   websites_limit: number
-  audits_used_this_month: number
-  audits_limit: number | null
+  /** Browser scans used this month vs the plan limit; null = unlimited. */
+  browser_scans_used_this_month: number
+  browser_scans_limit: number | null
   /** Organizations the requesting user owns vs their cap (batch #22). */
   organizations_used: number | null
   organizations_limit: number | null
@@ -555,8 +564,8 @@ export interface AdminOrganization {
     subscription: Subscription | null
     websites_used: number
     websites_limit: number
-    audits_used_this_month: number
-    audits_limit: number | null
+    browser_scans_used_this_month: number
+    browser_scans_limit: number | null
   }
 }
 

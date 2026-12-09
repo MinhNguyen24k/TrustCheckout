@@ -47,7 +47,7 @@ import {
 const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
   vi: {
     title: 'Khuyến nghị',
-    desc: 'Khuyến nghị cải thiện được tạo từ phát hiện đã xác nhận, funnel và bottleneck — chấm điểm bằng BPS.',
+    desc: 'Khuyến nghị cải thiện được tạo từ phát hiện đã xác nhận, phễu hành trình và điểm nghẽn — chấm điểm bằng BPS.',
     formula: 'BPS = 0.40·I + 0.30·R + 0.20·F + 0.10·C',
     formulaNote:
       'BPS là thang điểm ưu tiên riêng của TrustCheckout: tác động kinh doanh (I), rủi ro (R), tần suất (F) và tính khả thi (C) — tất cả tính từ dữ liệu thật trên website của bạn. Phiên bản BPS-1.0 được ghi lại cùng mỗi khuyến nghị nên thứ tự ưu tiên luôn tái tạo được; thành phần nào chưa có dữ liệu thì trọng số được chia lại cho các thành phần còn lại.',
@@ -75,9 +75,31 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     note: 'Ghi chú (tùy chọn)',
     terminal: 'Khuyến nghị đã ở trạng thái cuối, không thể chỉnh sửa.',
     approvalNote:
-      'Phê duyệt / từ chối là quyết định quản lý — chỉ Owner / Admin được thực hiện.',
+      'Phê duyệt / từ chối là quyết định quản lý — chỉ chủ sở hữu / quản trị viên được thực hiện.',
+    colTitle: 'Tiêu đề',
+    bpsMeaningTitle: 'Ý nghĩa điểm BPS',
+    bpsMeaning:
+      'Điểm BPS từ 0 đến 100 cho biết nên sửa việc nào trước: dưới 25 ưu tiên thấp, 25–dưới 50 trung bình, 50–dưới 75 cao, từ 75 rất cao. Điểm cao nghĩa là tác động và rủi ro lớn, xuất hiện thường xuyên và tương đối dễ sửa — không phải cam kết doanh thu sẽ tăng tương ứng.',
+    srcFinding: 'Phát hiện dark pattern',
+    srcJourney: 'Hành trình khách hàng',
+    srcBottleneck: 'Điểm nghẽn quy trình',
+    stDraft: 'Bản nháp',
+    stPendingReview: 'Chờ duyệt',
+    stApproved: 'Đã duyệt',
+    stRejected: 'Đã từ chối',
+    stInProgress: 'Đang thực hiện',
+    stCompleted: 'Đã hoàn thành',
+    stCancelled: 'Đã hủy',
+    histFrom: 'Từ trạng thái',
+    histTo: 'Sang trạng thái',
+    histNote: 'Ghi chú',
+    histDate: 'Ngày',
+    roleOwner: 'Chủ sở hữu',
+    roleAdmin: 'Quản trị viên',
+    roleAnalyst: 'Chuyên viên phân tích',
+    roleViewer: 'Người xem',
     editNote:
-      'Nội dung chỉ sửa được khi còn ở trạng thái Draft; giao việc và hạn hoàn thành sửa được cho tới khi kết thúc.',
+      'Nội dung chỉ sửa được khi còn ở trạng thái bản nháp; giao việc và hạn hoàn thành sửa được cho tới khi kết thúc.',
     plainTitle: 'Giải thích đơn giản',
     plainOverallJourney:
       'Khuyến nghị này đề nghị giảm số phiên bỏ dở ở bước “{step}” (từ “{from}”). Mức ưu tiên {priority} — điểm BPS {score} trên 100.',
@@ -93,7 +115,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
       '{dropoff} trong {before} phiên bỏ dở ở bước này ({pct}% số phiên tới được bước trước).',
     plainJourneyConversion: 'Tổng cộng chỉ {pct}% phiên đi hết tới bước đặt hàng.',
     plainBottleneckNumbers:
-      'Chuyển đổi này xuất hiện trong {traces} trong {total} case; thời gian chờ trung vị là {dur} (trung bình {mean}).',
+      'Chuyển đổi này xuất hiện trong {traces} trong {total} trường hợp; thời gian chờ trung vị là {dur} (trung bình {mean}).',
     plainFindingNumbers:
       '{same} trong {total} phát hiện được tính cùng theo một quy tắc; mức nghiêm trọng {severity}, độ tin cậy {confidence} trên 100.',
     plainDriver:
@@ -103,7 +125,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     plainNextJourney:
       'Xem lại bước “{from} → {step}” trước tiên, sửa chỗ vướng nhất rồi đo lại phễu.',
     plainNextBottleneck:
-      'Xem lại chuyển đổi “{from} → {to}” trước tiên, rút ngắn hoặc bỏ bước chờ rồi chạy lại process mining.',
+      'Xem lại chuyển đổi “{from} → {to}” trước tiên, rút ngắn hoặc bỏ bước chờ rồi chạy lại khai phá quy trình.',
     plainNextFinding:
       'Sửa mẫu này trên trang rồi quét lại để kiểm tra nó đã hết chưa.',
     plainNextNone: 'Chưa có gợi ý cụ thể nào từ dữ liệu hiện tại.',
@@ -122,7 +144,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     sevLow: 'thấp',
     durMinute: 'phút',
     durSecond: 'giây',
-    rawJson: 'JSON gốc',
+    rawJson: 'Dữ liệu gốc (JSON)',
     colComponent: 'Thành phần',
     colValue: 'Giá trị',
     colWeight: 'Trọng số',
@@ -141,18 +163,18 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     evDropoffRate: 'Tỉ lệ bỏ dở',
     evTotalSessions: 'Tổng số phiên',
     evOverallConversion: 'Tỉ lệ chuyển đổi tổng thể',
-    evDataset: 'Dataset',
+    evDataset: 'Bộ dữ liệu',
     evRiskAssessment: 'Đánh giá rủi ro',
     evTrs: 'Điểm TRS',
     evMedianWait: 'Thời gian chờ trung vị',
     evMeanWait: 'Thời gian chờ trung bình',
     evTransitionCount: 'Số lượt chuyển đổi',
     evTotalTransitions: 'Tổng số lượt chuyển đổi',
-    evTracesWith: 'Case có chuyển đổi này',
-    evTotalTraces: 'Tổng số case',
+    evTracesWith: 'Trường hợp có chuyển đổi này',
+    evTotalTraces: 'Tổng số trường hợp',
     evFitness: 'Độ phù hợp tổng thể',
-    evTotalCases: 'Tổng số case',
-    evNonConforming: 'Case không phù hợp',
+    evTotalCases: 'Tổng số trường hợp',
+    evNonConforming: 'Trường hợp không phù hợp',
     evCategory: 'Nhóm',
     evSeverity: 'Mức nghiêm trọng',
     evRule: 'Quy tắc',
@@ -162,7 +184,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     evSameRule: 'Phát hiện cùng quy tắc',
     evTotalCounted: 'Tổng phát hiện được tính',
     evDetectionRun: 'Lượt phát hiện',
-    evAuditJob: 'Audit',
+    evAuditJob: 'Lượt kiểm toán',
   },
   en: {
     title: 'Recommendations',
@@ -194,7 +216,29 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     note: 'Note (optional)',
     terminal: 'This recommendation is in a terminal state and cannot be edited.',
     approvalNote:
-      'Approving / rejecting is a management decision — only Owner / Admin may do it.',
+      'Approving / rejecting is a management decision — only the owner / an admin may do it.',
+    colTitle: 'Title',
+    bpsMeaningTitle: 'What the BPS score means',
+    bpsMeaning:
+      'The BPS score runs from 0 to 100 and says what to fix first: below 25 low priority, 25 to below 50 medium, 50 to below 75 high, 75 and above critical. A high score means large impact and risk, frequent occurrence and relatively easy fixing — it is not a promise that revenue will rise by the same amount.',
+    srcFinding: 'Dark-pattern finding',
+    srcJourney: 'Customer journey',
+    srcBottleneck: 'Process bottleneck',
+    stDraft: 'Draft',
+    stPendingReview: 'Pending review',
+    stApproved: 'Approved',
+    stRejected: 'Rejected',
+    stInProgress: 'In progress',
+    stCompleted: 'Completed',
+    stCancelled: 'Cancelled',
+    histFrom: 'From',
+    histTo: 'To',
+    histNote: 'Note',
+    histDate: 'Date',
+    roleOwner: 'Owner',
+    roleAdmin: 'Admin',
+    roleAnalyst: 'Analyst',
+    roleViewer: 'Viewer',
     editNote:
       'Content can only be edited while in Draft; assignee and due date can be changed until the recommendation is terminal.',
     plainTitle: 'In plain language',
@@ -260,7 +304,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     evDropoffRate: 'Drop-off rate',
     evTotalSessions: 'Total sessions',
     evOverallConversion: 'Overall conversion',
-    evDataset: 'Dataset',
+    evDataset: 'Bộ dữ liệu',
     evRiskAssessment: 'Risk assessment',
     evTrs: 'TRS score',
     evMedianWait: 'Median wait',
@@ -319,6 +363,58 @@ function priorityVariant(
   if (p === 'medium') return 'warning'
   if (p === 'low') return 'success'
   return 'secondary'
+}
+
+const ACTIVITY_LABELS_VI: Record<string, string> = {
+  'Product Viewed': 'Xem sản phẩm',
+  'Added to Cart': 'Thêm vào giỏ hàng',
+  'Checkout Started': 'Bắt đầu thanh toán',
+  'Payment Initiated': 'Khởi tạo thanh toán',
+  'Order Completed': 'Hoàn tất đơn hàng',
+  'Payment Failed': 'Thanh toán thất bại',
+}
+
+function activityLabel(name: string | null, lang: Lang): string {
+  if (!name) return '—'
+  return lang === 'vi' ? (ACTIVITY_LABELS_VI[name] ?? name) : name
+}
+
+function priorityLabel(p: string | null, s: Record<string, string>): string {
+  if (p === 'low') return s.priorityLow
+  if (p === 'medium') return s.priorityMedium
+  if (p === 'high') return s.priorityHigh
+  if (p === 'critical') return s.priorityCritical
+  return p ?? '—'
+}
+
+function statusLabel(st: string, s: Record<string, string>): string {
+  const map: Record<string, string> = {
+    draft: s.stDraft,
+    pending_review: s.stPendingReview,
+    approved: s.stApproved,
+    rejected: s.stRejected,
+    in_progress: s.stInProgress,
+    completed: s.stCompleted,
+    cancelled: s.stCancelled,
+  }
+  return map[st] ?? st
+}
+
+function sourceLabel(src: string, s: Record<string, string>): string {
+  if (src === 'finding') return s.srcFinding
+  if (src === 'journey') return s.srcJourney
+  if (src === 'bottleneck') return s.srcBottleneck
+  return src
+}
+
+function roleLabel(role: string, s: Record<string, string>): string {
+  const map: Record<string, string> = {
+    owner: s.roleOwner,
+    admin: s.roleAdmin,
+    analyst: s.roleAnalyst,
+    viewer: s.roleViewer,
+  }
+  return map[role] ?? role
 }
 
 /* ---------- formatted components + evidence + plain-language explanation ---------- */
@@ -508,8 +604,8 @@ function EvidenceDetail({
   let rows: [string, string][] = []
   if (kind === 'journey') {
     rows = [
-      [s.evStep, cell(evidence.funnel_step)],
-      [s.evFrom, cell(evidence.from_activity)],
+      [s.evStep, activityLabel(asStr(evidence.funnel_step), lang)],
+      [s.evFrom, activityLabel(asStr(evidence.from_activity), lang)],
       [s.evReachedBefore, cell(evidence.sessions_reached_before)],
       [s.evReached, cell(evidence.sessions_reached)],
       [s.evDropoff, cell(evidence.dropoff_sessions)],
@@ -524,8 +620,8 @@ function EvidenceDetail({
     const median = asNum(evidence.median_seconds)
     const mean = asNum(evidence.mean_seconds)
     rows = [
-      [s.evFrom, cell(evidence.from_activity)],
-      [s.evTo, cell(evidence.to_activity)],
+      [s.evFrom, activityLabel(asStr(evidence.from_activity), lang)],
+      [s.evTo, activityLabel(asStr(evidence.to_activity), lang)],
       [
         s.evMedianWait,
         median === null ? '—' : fmtDuration(median, s.durMinute, s.durSecond),
@@ -610,6 +706,7 @@ function plainExplanation(
   rec: Recommendation,
   wire: RecWire,
   s: Record<string, string>,
+  lang: Lang,
 ): PlainExplanation {
   const ev = asRecord(wire.evidence)
   const comps = asRecord(wire.components)
@@ -631,15 +728,15 @@ function plainExplanation(
     intro = s.plainNoScore
   } else if (rec.source_type === 'journey' || 'funnel_step' in ev) {
     intro = fill(s.plainOverallJourney, {
-      step: asStr(ev.funnel_step) ?? '—',
-      from: asStr(ev.from_activity) ?? '—',
+      step: activityLabel(asStr(ev.funnel_step), lang),
+      from: activityLabel(asStr(ev.from_activity), lang),
       priority: priorityWord,
       score,
     })
   } else if (rec.source_type === 'bottleneck' || 'median_seconds' in ev) {
     intro = fill(s.plainOverallBottleneck, {
-      from: asStr(ev.from_activity) ?? '—',
-      to: asStr(ev.to_activity) ?? '—',
+      from: activityLabel(asStr(ev.from_activity), lang),
+      to: activityLabel(asStr(ev.to_activity), lang),
       priority: priorityWord,
       score,
     })
@@ -746,13 +843,13 @@ function plainExplanation(
     const step = asStr(ev.funnel_step)
     const from = asStr(ev.from_activity)
     if (step !== null && from !== null) {
-      next.push(fill(s.plainNextJourney, { from, step }))
+      next.push(fill(s.plainNextJourney, { from: activityLabel(from, lang), step: activityLabel(step, lang) }))
     }
   } else if (rec.source_type === 'bottleneck' || 'median_seconds' in ev) {
     const from = asStr(ev.from_activity)
     const to = asStr(ev.to_activity)
     if (from !== null && to !== null) {
-      next.push(fill(s.plainNextBottleneck, { from, to }))
+      next.push(fill(s.plainNextBottleneck, { from: activityLabel(from, lang), to: activityLabel(to, lang) }))
     }
   } else if (rec.source_type === 'finding' || 'rule_id' in ev) {
     next.push(s.plainNextFinding)
@@ -836,6 +933,10 @@ export function RecommendationsPage() {
       <Alert tone="info" className="mb-4">
         <p className="font-mono font-medium">{s.formula}</p>
         <p className="mt-1">{s.formulaNote}</p>
+        <p className="mt-1">
+          <span className="font-medium">{s.bpsMeaningTitle}: </span>
+          {s.bpsMeaning}
+        </p>
         <p className="mt-1">{s.approvalNote}</p>
       </Alert>
 
@@ -867,7 +968,7 @@ export function RecommendationsPage() {
                 <TableRow>
                   <TableHead>{s.bps}</TableHead>
                   <TableHead>{s.priority}</TableHead>
-                  <TableHead>Title</TableHead>
+                  <TableHead>{s.colTitle}</TableHead>
                   <TableHead>{s.source}</TableHead>
                   <TableHead>{s.status}</TableHead>
                   <TableHead>{s.dueDate}</TableHead>
@@ -882,13 +983,13 @@ export function RecommendationsPage() {
                     </TableCell>
                     <TableCell>
                       <Badge variant={priorityVariant(r.priority)}>
-                        {r.priority ?? '—'}
+                        {priorityLabel(r.priority, s)}
                       </Badge>
                     </TableCell>
                     <TableCell className="max-w-xs">{r.title}</TableCell>
-                    <TableCell>{r.source_type}</TableCell>
+                    <TableCell>{sourceLabel(r.source_type, s)}</TableCell>
                     <TableCell>
-                      <Badge variant={statusVariant(r.status)}>{r.status}</Badge>
+                      <Badge variant={statusVariant(r.status)}>{statusLabel(r.status, s)}</Badge>
                     </TableCell>
                     <TableCell>{r.due_date ? fmtDate(r.due_date, timeZone) : '—'}</TableCell>
                     <TableCell>
@@ -1001,7 +1102,7 @@ function RecommendationDialog({
 
   const components = (wire.components ?? {}) as Record<string, unknown>
   const evidence = (wire.evidence ?? {}) as Record<string, unknown>
-  const expl = plainExplanation(rec, wire, s)
+  const expl = plainExplanation(rec, wire, s, lang)
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) onClose() }}>
@@ -1022,14 +1123,14 @@ function RecommendationDialog({
 
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={priorityVariant(rec.priority)}>
-              {rec.priority ?? '—'}
+              {priorityLabel(rec.priority, s)}
             </Badge>
-            <Badge variant={statusVariant(rec.status)}>{rec.status}</Badge>
+            <Badge variant={statusVariant(rec.status)}>{statusLabel(rec.status, s)}</Badge>
             <span className="text-sm text-muted-foreground">
               {s.bps}: {rec.bps_score === null ? '—' : rec.bps_score}
             </span>
             <span className="text-sm text-muted-foreground">
-              {s.source}: {rec.source_type}
+              {s.source}: {sourceLabel(rec.source_type, s)}
               {wire.source_key ? ` (${wire.source_key})` : ''}
             </span>
           </div>
@@ -1101,7 +1202,7 @@ function RecommendationDialog({
                         <SelectItem value="none">{s.unassigned}</SelectItem>
                         {(membersQuery.data?.items ?? []).map((m) => (
                           <SelectItem key={m.user_id} value={m.user_id}>
-                            {m.name ? `${m.name} (${m.email})` : m.email} — {m.role}
+                            {m.name ? `${m.name} (${m.email})` : m.email} — {roleLabel(m.role, s)}
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -1144,7 +1245,7 @@ function RecommendationDialog({
                         disabled={changeStatus.isPending}
                         onClick={() => void changeStatus.mutate(to)}
                       >
-                        {to}
+                        {statusLabel(to, s)}
                       </Button>
                     ))
                   )}
@@ -1169,10 +1270,10 @@ function RecommendationDialog({
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>From</TableHead>
-                    <TableHead>To</TableHead>
-                    <TableHead>Note</TableHead>
-                    <TableHead>Date</TableHead>
+                    <TableHead>{s.histFrom}</TableHead>
+                    <TableHead>{s.histTo}</TableHead>
+                    <TableHead>{s.histNote}</TableHead>
+                    <TableHead>{s.histDate}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1180,8 +1281,8 @@ function RecommendationDialog({
                     const row = h as Record<string, unknown>
                     return (
                       <TableRow key={String(row.id ?? i)}>
-                        <TableCell>{String(row.from_status ?? '—')}</TableCell>
-                        <TableCell>{String(row.to_status ?? '—')}</TableCell>
+                        <TableCell>{statusLabel(String(row.from_status ?? '—'), s)}</TableCell>
+                        <TableCell>{statusLabel(String(row.to_status ?? '—'), s)}</TableCell>
                         <TableCell>{String(row.note ?? '—')}</TableCell>
                         <TableCell>{fmtDate(String(row.created_at ?? ''), timeZone)}</TableCell>
                       </TableRow>

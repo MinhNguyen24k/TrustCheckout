@@ -75,10 +75,10 @@ export interface LandingCopy {
   bestValue: string
   sample: string
   unlimited: string
-  auditPerMonth: string
-  auditsPerMonth: string
-  websiteOne: string
-  websitesUnit: string
+  orgOne: string
+  orgsUnit: string
+  browserScanPerMonth: string
+  browserScansPerMonth: string
   priceCta: string
   priceCtaApp: string
   whyH: string
@@ -213,7 +213,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
           },
           {
             h: 'Quét trang đang mở',
-            p: 'Mở trang bất kỳ rồi quét ngay từ trình duyệt — qua extension hoặc dán HTML — không tốn lượt audit tháng.',
+            p: 'Mở trang bất kỳ rồi quét ngay từ trình duyệt — qua extension hoặc dán HTML — không cần chạy audit đầy đủ.',
           },
         ],
       },
@@ -345,10 +345,10 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     bestValue: 'Đáng giá nhất',
     sample: 'Sample',
     unlimited: 'Không giới hạn',
-    auditPerMonth: 'lượt quét / tháng',
-    auditsPerMonth: 'lượt quét / tháng',
-    websiteOne: 'website',
-    websitesUnit: 'website',
+    orgOne: 'tổ chức',
+    orgsUnit: 'tổ chức',
+    browserScanPerMonth: 'lượt quét trình duyệt / tháng',
+    browserScansPerMonth: 'lượt quét trình duyệt / tháng',
     priceCta: 'Dùng thử miễn phí',
     priceCtaApp: 'Mở trang thanh toán',
     whyH: 'Vì sao shop chuyển từ audit thủ công sang TrustCheckout',
@@ -402,8 +402,8 @@ export const landingCopy: Record<Lang, LandingCopy> = {
         a: 'Thanh toán bằng chuyển khoản ngân hàng qua SePay: bạn chuyển khoản đúng số tiền và nội dung chứa mã thanh toán, SePay báo về hệ thống qua webhook, gói được kích hoạt sau khi webhook xác nhận giao dịch. Gói có 2 kỳ: tháng (1 tháng) và năm (12 tháng, giá bằng 10 tháng — tặng 2 tháng). Mua lại cùng gói, cùng kỳ là gia hạn theo kỳ đó; đổi gói hoặc đổi kỳ cần xác nhận và gói cũ sẽ bị thay thế.',
       },
       {
-        q: 'Điều gì xảy ra khi tôi vượt giới hạn lượt quét?',
-        a: 'Báo cáo và lịch sử audit của bạn vẫn xem được bình thường. Bạn chỉ cần nâng gói để chạy audit mới.',
+        q: 'Điều gì xảy ra khi tôi vượt giới hạn lượt quét trình duyệt?',
+        a: 'Báo cáo và lịch sử audit của bạn vẫn xem được bình thường, và audit không bị giới hạn theo gói. Bạn chỉ cần nâng gói để quét trình duyệt thêm trong tháng.',
       },
     ],
     ctaH: 'Kiểm tra độ tin cậy store của bạn ngay hôm nay',
@@ -538,7 +538,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
           },
           {
             h: 'Scan the open page',
-            p: 'Open any page and scan it right from the browser — via the extension or pasted HTML — without spending a monthly audit.',
+            p: 'Open any page and scan it right from the browser — via the extension or pasted HTML — without running a full audit.',
           },
         ],
       },
@@ -670,10 +670,10 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     bestValue: 'Best value',
     sample: 'Sample',
     unlimited: 'Unlimited',
-    auditPerMonth: 'audit / month',
-    auditsPerMonth: 'audits / month',
-    websiteOne: 'website',
-    websitesUnit: 'websites',
+    orgOne: 'organization',
+    orgsUnit: 'organizations',
+    browserScanPerMonth: 'browser scan / month',
+    browserScansPerMonth: 'browser scans / month',
     priceCta: 'Start free trial',
     priceCtaApp: 'Open billing',
     whyH: 'Why stores switch from manual audits to TrustCheckout',
@@ -727,8 +727,8 @@ export const landingCopy: Record<Lang, LandingCopy> = {
         a: 'Pay by bank transfer via SePay: transfer the exact amount with the payment code in the transfer content, SePay notifies the system via webhook, and the plan activates once the webhook confirms the transaction. Plans come in two periods: monthly (1 month) and yearly (12 months, priced at 10 months — 2 months free). Re-buying the same plan in the same period renews it for that period; changing plans or periods needs confirmation and replaces the old plan.',
       },
       {
-        q: 'What happens if I exceed my audit limit?',
-        a: 'Your reports and audit history stay fully readable. Simply upgrade your plan to run new scans.',
+        q: 'What happens if I exceed my browser-scan limit?',
+        a: 'Your reports and audit history stay fully readable, and audits have no monthly limit. Simply upgrade your plan to run more browser scans this month.',
       },
     ],
     ctaH: 'Check your store’s trustworthiness today',

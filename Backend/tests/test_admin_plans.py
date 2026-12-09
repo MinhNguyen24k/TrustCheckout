@@ -88,8 +88,6 @@ def _plan_body(**overrides) -> dict:
         "name": "Custom",
         "price_monthly_vnd": 199_000,
         "price_yearly_vnd": 1_990_000,
-        "max_websites": 5,
-        "max_audits_per_month": 10,
         "max_organizations": 2,
         "max_browser_scans_per_month": 25,
         "description": "A custom plan created by the platform admin.",
@@ -212,8 +210,9 @@ def test_admin_create_plan(client, tmp_path):
     assert plan["name"] == "Custom"
     assert plan["price_monthly_vnd"] == 199_000
     assert plan["price_yearly_vnd"] == 1_990_000
-    assert plan["max_websites"] == 5
-    assert plan["max_audits_per_month"] == 10
+    # Batch 26.28: created without website/audit limit fields.
+    assert "max_websites" not in plan
+    assert "max_audits_per_month" not in plan
     assert plan["max_organizations"] == 2
     assert plan["max_browser_scans_per_month"] == 25
     assert plan["description"].startswith("A custom plan")
@@ -327,11 +326,11 @@ def test_admin_update_plan_browser_scans_and_null_limits(client, tmp_path):
     # An explicit null sets a nullable limit to unlimited.
     response = client.patch(
         f"/api/v1/admin/plans/{starter['id']}",
-        json={"max_browser_scans_per_month": None, "max_audits_per_month": None},
+        json={"max_browser_scans_per_month": None, "max_organizations": None},
     )
     assert response.status_code == 200, response.text
     assert response.json()["max_browser_scans_per_month"] is None
-    assert response.json()["max_audits_per_month"] is None
+    assert response.json()["max_organizations"] is None
 
     # A null for a non-nullable field is ignored, not an error.
     response = client.patch(
@@ -581,3 +580,25 @@ def test_admin_user_and_org_detail_include_subscription(client, tmp_path):
     orgs = client.get("/api/v1/admin/organizations").json()["items"]
     assert orgs[0]["subscription_id"] == sub["id"]
     assert orgs[0]["subscription_billing_period"] == "yearly"
+
+
+def test_featured_plan_single_and_admin_chosen(client, tmp_path):
+    """Batch 26.29: Growth featured by default; admin moves the flag
+    and exactly one plan stays featured; public plans expose it."""
+    make_admin(client, tmp_path)
+    _client, org, _owner = authed_org(client)
+    buy_plan(client, org["id"], "starter")
+    login(client, make_admin(client, tmp_path, unique_email("admin2")))
+    plans = client.get("/api/v1/admin/plans").json()
+    featured = [p["code"] for p in plans if p["is_featured"]]
+    assert featured == ["growth"]
+    starter = next(p for p in plans if p["code"] == "starter")
+    response = client.patch(
+        f"/api/v1/admin/plans/{starter['id']}", json={"is_featured": True}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["is_featured"] is True
+    plans = client.get("/api/v1/admin/plans").json()
+    assert [p["code"] for p in plans if p["is_featured"]] == ["starter"]
+    public = client.get("/api/v1/billing/plans").json()
+    assert [p["code"] for p in public if p["is_featured"]] == ["starter"]

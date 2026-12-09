@@ -1,9 +1,12 @@
 """Admin panel schemas — platform superadmin only.
 
 Plan updates are validated here: prices and limits are never
-negative. ``max_audits_per_month: null`` means unlimited; the same
-holds for ``max_organizations: null`` (batch #22) and
-``max_browser_scans_per_month: null`` (batch #23).
+negative. ``max_organizations: null`` (batch #22) and
+``max_browser_scans_per_month: null`` (batch #23) mean unlimited.
+Batch 26.28: ``max_websites`` / ``max_audits_per_month`` are no
+longer plan fields — every organization may register at most 1
+website regardless of plan and audits have no monthly limit.
+The DB columns stay (no migration) as legacy values.
 
 Browser-scan quota (confirmed with Alan 2026-12-07, batch #23):
 Free 5 / Starter 20 / Growth 100 / Enterprise unlimited (null).
@@ -38,8 +41,6 @@ class PlanCreateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=60)
     price_monthly_vnd: int = Field(ge=0)
     price_yearly_vnd: int = Field(ge=0)
-    max_websites: int = Field(ge=0)
-    max_audits_per_month: int | None = Field(default=None, ge=0)
     max_organizations: int | None = Field(default=None, ge=0)
     # Browser scans per month (batch #23); null = unlimited.
     max_browser_scans_per_month: int | None = Field(default=None, ge=0)
@@ -51,8 +52,6 @@ class PlanUpdateRequest(BaseModel):
     name: str | None = Field(default=None, min_length=1, max_length=60)
     price_monthly_vnd: int | None = Field(default=None, ge=0)
     price_yearly_vnd: int | None = Field(default=None, ge=0)
-    max_websites: int | None = Field(default=None, ge=0)
-    max_audits_per_month: int | None = Field(default=None, ge=0)
     max_organizations: int | None = Field(default=None, ge=0)
     # Browser scans per month (batch #23); null = unlimited. An
     # explicitly-sent null sets a nullable limit to unlimited —
@@ -60,6 +59,9 @@ class PlanUpdateRequest(BaseModel):
     max_browser_scans_per_month: int | None = Field(default=None, ge=0)
     description: str | None = Field(default=None, min_length=1, max_length=500)
     features: list[str] | None = None
+    # Batch 26.29: setting True makes this the single featured
+    # ("best value") plan and clears the flag on every other plan.
+    is_featured: bool | None = None
 
 
 class AdminPlanResponse(BaseModel):
@@ -72,14 +74,13 @@ class AdminPlanResponse(BaseModel):
     price_monthly_vnd: int
     price_yearly_vnd: int
     currency: str = "VND"
-    max_websites: int
-    max_audits_per_month: int | None
     max_organizations: int | None
     # Browser scans per month (batch #23); null = unlimited.
     max_browser_scans_per_month: int | None = None
     description: str
     features: list[str]
     is_sample: bool
+    is_featured: bool = False
 
 
 class AdminCreateOrganizationWithPlanRequest(BaseModel):

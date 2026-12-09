@@ -128,19 +128,23 @@ def test_browser_scan_findings_appear_in_list_with_browser_source(client):
     assert response.json()["source"] == "browser"
 
 
-def test_browser_scan_does_not_consume_audit_quota(client):
+def test_browser_scan_entitlements_have_no_audit_quota(client):
+    """Batch 26.28: audits have no monthly limit, so entitlements
+    carry no audit quota fields; browser scans still count."""
     client, org, _ = authed_org(client)
     website = create_website(client, org["id"])["website"]
 
-    def audits_used() -> int:
+    def entitlements() -> dict:
         response = client.get(f"/api/v1/organizations/{org['id']}/billing/entitlements")
         assert response.status_code == 200, response.text
-        return response.json()["audits_used_this_month"]
+        return response.json()
 
-    assert audits_used() == 0
+    assert "audits_used_this_month" not in entitlements()
+    assert entitlements()["browser_scans_used_this_month"] == 0
     assert _scan(client, org["id"], website["id"]).status_code == 201
     assert _scan(client, org["id"], website["id"]).status_code == 201
-    assert audits_used() == 0
+    assert entitlements()["browser_scans_used_this_month"] == 2
+    assert "audits_limit" not in entitlements()
 
 
 def test_browser_scan_requires_auth(client):

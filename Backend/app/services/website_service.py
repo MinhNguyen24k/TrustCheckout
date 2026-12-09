@@ -65,7 +65,7 @@ async def create_website(
         raise HTTPException(
             status_code=409, detail="This domain is already registered in this organization"
         )
-    # Phase B: the current plan's website quota (Free: 1 website).
+    # Batch 26.28: at most 1 website per organization, every plan.
     await billing_service.check_website_limit(db, organization_id)
     website = Website(
         organization_id=organization_id,

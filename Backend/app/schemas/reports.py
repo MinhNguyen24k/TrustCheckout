@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -18,6 +19,8 @@ from app.models.reports import ReportType
 
 class GenerateReportRequest(BaseModel):
     report_type: ReportType
+    # Batch 26.32: management (short) or staff (detailed) report.
+    audience: Literal["management", "staff"] = "staff"
     website_id: uuid.UUID | None = None
     dataset_id: uuid.UUID | None = None
     audit_job_id: uuid.UUID | None = None
@@ -36,6 +39,7 @@ class ReportResponse(BaseModel):
     organization_id: str
     website_id: str | None
     report_type: str
+    audience: str = "staff"
     label: str
     status: str
     title: str

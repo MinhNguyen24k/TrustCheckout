@@ -54,7 +54,7 @@ def _compute(client, org_id, website_id, **json):
 
 
 def test_compute_end_to_end_exact_components_and_reproducible(client, monkeypatch):
-    org, website, job, dataset, _ = _setup(client, monkeypatch)
+    org, website, job, dataset, owner_email = _setup(client, monkeypatch)
 
     response = _compute(client, org["id"], website["id"])
     assert response.status_code == 201, response.text
@@ -77,6 +77,9 @@ def test_compute_end_to_end_exact_components_and_reproducible(client, monkeypatc
     expected = sum(components[name] * w for name, w in weights.items()) / sum(weights.values())
     assert body["score"] == pytest.approx(expected, abs=0.001)
     assert body["band"] == "high"
+    # Batch 26.30: computer resolved to name/email, not just UUID.
+    assert body["computed_by_email"] == owner_email
+    assert body["computed_by_name"]
 
     inputs = body["inputs"]
     assert inputs["findings"]["total_findings"] == 10

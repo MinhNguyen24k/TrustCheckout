@@ -491,19 +491,56 @@ def _bottleneck_texts_vi(evidence: dict) -> dict[str, str] | None:
         "suggested_action": (
             f"Điều tra vì sao khách phải chờ giữa {source_vi} và {target_vi} "
             "(trang chậm, thêm bước, hướng dẫn chưa rõ) rồi rút ngắn hoặc bỏ "
-            "bước chờ, sau đó chạy lại process mining."
+            "bước chờ, sau đó chạy lại khai phá quy trình."
         ),
         "expected_outcome": (
-            "Thời gian chờ trung vị trên chuyển đổi này giảm và nhiều case đi theo phễu chuẩn hơn."
+            "Thời gian chờ trung vị trên chuyển đổi này giảm và nhiều "
+            "trường hợp đi theo phễu chuẩn hơn."
         ),
     }
 
 
-def _finding_texts_vi(evidence: dict) -> dict[str, str] | None:
-    """Vietnamese problem / action / outcome for a finding
-    recommendation. The TITLE is deliberately not rendered here: it
-    is the detection engine's title and is not in the evidence, so
-    it cannot be re-derived — it stays exactly as stored. The
+# Vietnamese display titles for the detection engine's fixed finding
+# titles (batch 26.31). Exact-match only: an unknown stored title is
+# shown as stored, never machine-translated or invented.
+FINDING_TITLE_VI: dict[str, str] = {
+    "Scarcity message: only a few items left": "Thông điệp khan hiếm: chỉ còn vài sản phẩm",
+    "Urgency countdown timer": "Đồng hồ đếm ngược gây gấp gáp",
+    "Limited-availability wording": "Cách diễn đạt số lượng có hạn",
+    "An item was added to the cart or order": (
+        "Một sản phẩm đã được thêm vào giỏ hàng hoặc đơn hàng"
+    ),
+    "Trial or subscription the visitor is enrolled in automatically": (
+        "Dùng thử hoặc gói đăng ký mà khách bị tự động ghi danh"
+    ),
+    "A fee is shown with an amount": "Một khoản phí được hiển thị kèm số tiền",
+    "Shipping, tax or fees calculated only at checkout": (
+        "Phí vận chuyển, thuế hoặc phụ phí chỉ tính khi thanh toán"
+    ),
+    "A paid add-on is pre-checked": "Tiện ích trả phí được chọn sẵn",
+    "Marketing consent is pre-checked": "Đồng ý nhận tiếp thị được chọn sẵn",
+    "A paid option is pre-selected in a dropdown": (
+        "Lựa chọn trả phí được chọn sẵn trong danh sách thả xuống"
+    ),
+    "An offer ends today, or only hours are left": "Ưu đãi kết thúc hôm nay, hoặc chỉ còn vài giờ",
+    "A shaming decline option ('No, I don't want to save…')": (
+        "Lựa chọn từ chối gây xấu hổ ('Không, tôi không muốn tiết kiệm…')"
+    ),
+    "A number of people are viewing or bought this": (
+        "Một số người đang xem hoặc đã mua sản phẩm này"
+    ),
+    "The visitor must create an account (or log in) to check out": (
+        "Khách phải tạo tài khoản (hoặc đăng nhập) để thanh toán"
+    ),
+    "Cancelling is only possible by phone": "Chỉ có thể hủy qua điện thoại",
+}
+
+
+def _finding_texts_vi(evidence: dict, stored_title: str | None = None) -> dict[str, str] | None:
+    """Vietnamese title / problem / action / outcome for a finding
+    recommendation. The title is translated only when it exactly
+    matches a known detection-engine title (FINDING_TITLE_VI);
+    otherwise it stays exactly as stored. The
     problem's explanation clause is omitted for the same reason; the
     full explanation still lives on the Findings page where the
     finding itself is shown."""
@@ -525,7 +562,7 @@ def _finding_texts_vi(evidence: dict) -> dict[str, str] | None:
     total = evidence.get("total_counted_findings")
     if same is not None and total is not None:
         problem += f" Có {same} trong {total} phát hiện đã đếm cùng quy tắc này."
-    return {
+    rendered = {
         "problem_description": problem,
         "suggested_action": template.format(page_url=page_url, matched_text=matched),
         "expected_outcome": (
@@ -533,6 +570,10 @@ def _finding_texts_vi(evidence: dict) -> dict[str, str] | None:
             "và bước thanh toán mà nó ảnh hưởng đã minh bạch với khách hàng."
         ),
     }
+    title_vi = FINDING_TITLE_VI.get(stored_title or "")
+    if title_vi:
+        rendered["title"] = title_vi
+    return rendered
 
 
 def localise_recommendation_texts(rec: Recommendation, lang: str = "en") -> dict[str, str]:
@@ -563,7 +604,7 @@ def localise_recommendation_texts(rec: Recommendation, lang: str = "en") -> dict
     elif source == RecommendationSource.BOTTLENECK:
         rendered = _bottleneck_texts_vi(evidence)
     elif source == RecommendationSource.FINDING:
-        rendered = _finding_texts_vi(evidence)
+        rendered = _finding_texts_vi(evidence, rec.title)
     else:
         rendered = None
     if rendered is None:

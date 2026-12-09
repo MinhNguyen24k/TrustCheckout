@@ -464,7 +464,7 @@ async def run_browser_scan(
     ``audit_page_id``, ``source="browser"``, and the submitted HTML
     is stored on disk under ``browser-scans/<run-id>.html`` so the
     scan is reproducible. No AuditJob row is created, so the scan
-    never consumes the monthly audit quota.
+    is not an audit (audits have no monthly limit).
 
     ``screenshot_png`` (batch #20) is the visible-tab PNG the
     extension captured, stored next to the HTML at

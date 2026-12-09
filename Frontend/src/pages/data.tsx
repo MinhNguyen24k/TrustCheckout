@@ -36,7 +36,9 @@ import {
 const STRINGS: Record<Lang, Record<string, string>> = {
   vi: {
     title: 'Quản lý dữ liệu',
-    desc: 'Nhập sự kiện từ CSV, xem trước chất lượng dữ liệu và duyệt dataset.',
+    desc: 'Cổng nhập mọi nhật ký sự kiện: hành trình mua và vòng đời đơn sau mua (xác nhận, đóng gói, giao hàng, hoàn tiền, hỗ trợ).',
+    sampleBtn: 'Tải mẫu CSV vòng đời đơn',
+    sampleHint: 'Cột: mã đơn/case, hoạt động, thời gian, người thực hiện, vai trò. Tên cột và hoạt động tiếng Việt được nhận diện tự động.',
     uploadTitle: 'Nhập CSV mới',
     website: 'Website',
     file: 'Tệp CSV',
@@ -88,14 +90,16 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     activity: 'Hoạt động',
     timestamp: 'Thời gian',
     pageUrl: 'URL trang',
-    resource: 'Tài nguyên',
+    resource: 'Người thực hiện',
     createdAt: 'Ngày tạo',
     status: 'Trạng thái',
     sourceFile: 'Tệp nguồn',
   },
   en: {
     title: 'Data Management',
-    desc: 'Import events from CSV, preview data quality and browse datasets.',
+    desc: 'The import gateway for every event log: purchase journey and post-purchase order lifecycle (confirmation, packing, delivery, refunds, support).',
+    sampleBtn: 'Download order-lifecycle CSV template',
+    sampleHint: 'Columns: order/case id, activity, timestamp, resource, role. Vietnamese column and activity names are detected automatically.',
     uploadTitle: 'Import a new CSV',
     website: 'Website',
     file: 'CSV file',
@@ -161,6 +165,7 @@ const CANONICAL_FIELDS = [
   'timestamp',
   'page_url',
   'resource',
+  'resource_role',
   'attributes',
 ]
 
@@ -208,6 +213,40 @@ function asQuality(v: unknown): QualityReport {
     out.error_breakdown = eb
   }
   return out
+}
+
+const FIELD_LABELS: Record<Lang, Record<string, string>> = {
+  vi: {
+    event_id: 'Mã sự kiện', case_id: 'Mã đơn / case', activity: 'Hoạt động',
+    timestamp: 'Thời gian', page_url: 'URL trang', resource: 'Người thực hiện',
+    resource_role: 'Vai trò / bộ phận', attributes: 'Thuộc tính bổ sung',
+  },
+  en: {
+    event_id: 'Event ID', case_id: 'Order / case ID', activity: 'Activity',
+    timestamp: 'Timestamp', page_url: 'Page URL', resource: 'Resource',
+    resource_role: 'Role / department', attributes: 'Extra attributes',
+  },
+}
+
+function downloadSampleCsv() {
+  const rows = [
+    'event_id,order_id,activity,timestamp,page_url,resource,role',
+    'e1,DH001,Product Viewed,2026-11-02T10:00:00Z,https://shop.example.com/product,,',
+    'e2,DH001,Added to Cart,2026-11-02T10:02:00Z,https://shop.example.com/cart,,',
+    'e3,DH001,Checkout Started,2026-11-02T10:05:00Z,https://shop.example.com/checkout,,',
+    'e4,DH001,Payment Initiated,2026-11-02T10:07:00Z,https://shop.example.com/payment,,',
+    'e5,DH001,Order Completed,2026-11-02T10:10:00Z,https://shop.example.com/order,,',
+    'e6,DH001,Order Confirmed,2026-11-02T11:00:00Z,,An,Sales',
+    'e7,DH001,Order Packed,2026-11-02T15:00:00Z,,Binh,Warehouse',
+    'e8,DH001,Order Shipped,2026-11-03T08:00:00Z,,Binh,Warehouse',
+    'e9,DH001,Order Delivered,2026-11-04T10:00:00Z,,Cuong,Delivery',
+  ]
+  const url = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = 'trustcheckout-order-lifecycle-template.csv'
+  a.click()
+  URL.revokeObjectURL(url)
 }
 
 export function DataPage() {
@@ -459,9 +498,15 @@ export function DataPage() {
             </div>
           </div>
           {uploadError ? <Alert>{uploadError}</Alert> : null}
-          <Button onClick={handleUpload} disabled={uploadMut.isPending}>
-            {uploadMut.isPending ? s.uploading : s.uploadBtn}
-          </Button>
+          <div className="flex flex-wrap items-center gap-3">
+            <Button onClick={handleUpload} disabled={uploadMut.isPending}>
+              {uploadMut.isPending ? s.uploading : s.uploadBtn}
+            </Button>
+            <Button variant="outline" onClick={downloadSampleCsv}>
+              {s.sampleBtn}
+            </Button>
+          </div>
+          <p className="text-xs text-muted-foreground">{s.sampleHint}</p>
           {confirmOk ? <Alert tone="success">{confirmOk}</Alert> : null}
         </CardContent>
       </Card>
@@ -504,7 +549,7 @@ export function DataPage() {
                       <SelectItem value="">{s.ignore}</SelectItem>
                       {CANONICAL_FIELDS.map((f) => (
                         <SelectItem key={f} value={f}>
-                          {f}
+                          {FIELD_LABELS[lang][f] ?? f}
                         </SelectItem>
                       ))}
                     </SelectContent>

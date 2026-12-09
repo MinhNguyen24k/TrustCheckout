@@ -73,8 +73,12 @@ def test_list_plans_returns_four_sample_plans(client):
     assert set(plans) == {"free", "starter", "growth", "enterprise"}
     assert plans["free"]["price_monthly_vnd"] == 0
     assert plans["starter"]["price_monthly_vnd"] == 299_000
-    assert plans["starter"]["max_websites"] == 3
-    assert plans["starter"]["max_audits_per_month"] == 4
+    # Batch 26.28: plans expose no website/audit limits (one
+    # website per organization for every plan, audits unlimited).
+    for plan in plans.values():
+        assert "max_websites" not in plan
+        assert "max_audits_per_month" not in plan
+    assert plans["starter"]["max_organizations"] == 3
     # Batch #23, task 3: browser-scan quota per plan (one scan =
     # one page; None = unlimited).
     assert plans["free"]["max_browser_scans_per_month"] == 5
@@ -82,8 +86,7 @@ def test_list_plans_returns_four_sample_plans(client):
     assert plans["growth"]["max_browser_scans_per_month"] == 100
     assert plans["enterprise"]["max_browser_scans_per_month"] is None
     assert plans["growth"]["price_monthly_vnd"] == 799_000
-    assert plans["growth"]["max_websites"] == 10
-    assert plans["growth"]["max_audits_per_month"] is None  # unlimited
+    assert plans["growth"]["max_organizations"] == 10
     assert plans["enterprise"]["price_monthly_vnd"] == 2_990_000
     assert all(plan["is_sample"] for plan in plans.values())
 
@@ -137,17 +140,15 @@ def test_public_plans_exposes_only_public_fields(client):
         "price_monthly_vnd",
         "price_yearly_vnd",
         "currency",
-        "max_websites",
-        "max_audits_per_month",
-        # Batch #23, task 3: the browser-scan quota is a public
-        # limit, like the website/audit limits.
+        # Batch #23, task 3: the browser-scan quota is a public limit.
         "max_browser_scans_per_month",
-        # Batch #22: the per-user org cap is a public limit, like the
-        # website/audit limits.
+        # Batch #22: the per-user org cap is a public limit.
         "max_organizations",
         "description",
         "features",
         "is_sample",
+        # Batch 26.29: best-value badge flag is public.
+        "is_featured",
     }
     for plan in response.json():
         assert set(plan) == allowed
@@ -162,7 +163,9 @@ def test_entitlements_default_to_free_plan(client):
     assert body["subscription"] is None
     assert body["websites_used"] == 0
     assert body["websites_limit"] == 1
-    assert body["audits_limit"] == 1
+    # Batch 26.28: no audit quota in entitlements anymore.
+    assert "audits_limit" not in body
+    assert "audits_used_this_month" not in body
     # Batch #23, task 3: Free gets 5 browser scans a month.
     assert body["browser_scans_used_this_month"] == 0
     assert body["browser_scans_limit"] == 5
@@ -274,8 +277,9 @@ def test_webhook_valid_signature_activates_growth(client, monkeypatch):
 
     entitlements = client.get(ENTITLEMENTS.format(org_id=org["id"])).json()
     assert entitlements["plan"]["code"] == "growth"
-    assert entitlements["websites_limit"] == 10
-    assert entitlements["audits_limit"] is None
+    # Batch 26.28: even Growth gets 1 website per organization.
+    assert entitlements["websites_limit"] == 1
+    assert "audits_limit" not in entitlements
 
 
 def test_webhook_bad_signature_is_97_and_nothing_activates(client, monkeypatch):
@@ -431,8 +435,9 @@ def test_webhook_yearly_activates_twelve_months(client, monkeypatch):
     assert end == billing_service.add_months(start, 12)
     # Monthly quotas are unchanged on a yearly plan.
     entitlements = client.get(ENTITLEMENTS.format(org_id=org["id"])).json()
-    assert entitlements["websites_limit"] == 10
-    assert entitlements["audits_limit"] is None
+    # Batch 26.28: even Growth gets 1 website per organization.
+    assert entitlements["websites_limit"] == 1
+    assert "audits_limit" not in entitlements
 
 
 def test_yearly_renewal_extends_twelve_months(client, monkeypatch):
@@ -515,23 +520,26 @@ def test_free_website_limit_is_enforced(client):
         json={"name": "B", "url": "https://b.example.com"},
     )
     assert response.status_code == 403, response.text
-    assert "Website limit reached" in response.json()["error"]["message"]
+    assert "at most 1 website" in response.json()["error"]["message"]
 
 
-def test_growth_website_limit_allows_ten(client, monkeypatch):
+def test_growth_plan_still_allows_only_one_website(client, monkeypatch):
+    """Batch 26.28: one website per organization regardless of
+    plan — buying Growth does not raise the website cap."""
     _, org, _ = authed_org(client)
     enable_sepay(monkeypatch)
     buy_plan(client, org["id"], "growth")
-    for i in range(10):
-        assert create_website(client, org["id"], f"https://shop{i}.example.com")["website"]
+    assert create_website(client, org["id"], "https://shop.example.com")["website"]
     response = client.post(
         f"/api/v1/organizations/{org['id']}/websites",
-        json={"name": "Too many", "url": "https://shop10.example.com"},
+        json={"name": "Second", "url": "https://second.example.com"},
     )
     assert response.status_code == 403, response.text
+    assert "at most 1 website" in response.json()["error"]["message"]
+    assert "regardless of plan" in response.json()["error"]["message"]
 
 
-def test_free_audit_limit_is_enforced(client, monkeypatch):
+def test_audits_have_no_monthly_limit(client, monkeypatch):
     from tests.test_audits import FakeCollector, _verified_website
 
     _, org, _ = authed_org(client)
@@ -539,11 +547,12 @@ def test_free_audit_limit_is_enforced(client, monkeypatch):
     monkeypatch.setattr(
         "app.services.audit_collector.build_collector", lambda settings: FakeCollector()
     )
+    # Batch 26.28: the old Free 1-audit/month quota is gone — a
+    # second (and third) audit in the same month still runs.
     url = f"/api/v1/organizations/{org['id']}/websites/{website['id']}/audits"
     assert client.post(url, json={}).status_code == 202
-    response = client.post(url, json={})
-    assert response.status_code == 403, response.text
-    assert "audit limit" in response.json()["error"]["message"].lower()
+    assert client.post(url, json={}).status_code == 202
+    assert client.post(url, json={}).status_code == 202
 
 
 def test_archived_website_frees_its_quota_slot(client):

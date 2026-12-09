@@ -1,14 +1,13 @@
-# Batch 26.26 — Làm nổi bật khung tổ chức trong chi tiết người dùng
+# Batch 26.28–26.34 (gộp)
 
-Gộp cả batch 26.20–26.25 (cùng file admin.tsx), chỉ cần dùng bản này.
+Giải nén đè lên thư mục trustcheckout-git2, rồi git add -A, commit và push một lần.
 
-- Người dùng đã có tổ chức: khung "Tổ chức của người dùng" được viền
-  nhấn màu chính + nền nhạt để admin gán gói ngay tại đó.
-- Chưa có tổ chức nào: khung "Tạo tổ chức & gán gói" được nhấn tương tự.
-- Chỉ đổi trình bày, không đổi logic, không migration, không sửa backend.
+- 26.28: một tổ chức một website, bỏ hạn mức kiểm toán.
+- 26.29: admin chọn gói đáng giá nhất, kèm đề xuất theo lượt quét trên giá.
+- 26.30: trang rủi ro một ngôn ngữ, giải thích chỉ số.
+- 26.31: trang khuyến nghị một ngôn ngữ, giải thích BPS.
+- 26.32: báo cáo quản lý và báo cáo nhân viên.
+- 26.33: Process Mining vòng đời đơn, nhập nhật ký sự kiện mở rộng.
+- 26.34: nút tải extension Chrome.
 
-Kiểm chứng: tsc pass, vite build pass, oxlint 0 warnings/0 errors.
-Chưa kiểm chứng trực tiếp trên trình duyệt/live.
-
-Giải nén đè lên thư mục repo, kiểm tra git status không có .env/database,
-rồi commit và push.
+Lưu ý: có migration 0023_plan_is_featured; Render tự chạy alembic upgrade head khi deploy. admin.tsx là bản tích lũy 26.20–26.29.

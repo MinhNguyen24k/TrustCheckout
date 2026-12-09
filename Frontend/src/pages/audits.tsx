@@ -79,9 +79,10 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     close: 'Đóng',
     scanTitle: 'Quét trang đang mở',
     scanExtDesc:
-      'Cách nhanh nhất: quét bằng extension Chrome — một cú bấm trong popup là quét xong trang đang mở, không cần audit, không tốn lượt audit, và mỗi lần quét kèm theo ảnh chụp màn hình trang làm bằng chứng.',
+      'Cách nhanh nhất: quét bằng extension Chrome — một cú bấm trong popup là quét xong trang đang mở, không cần chạy audit đầy đủ, và mỗi lần quét kèm theo ảnh chụp màn hình trang làm bằng chứng.',
+    scanExtDownload: 'Tải extension Chrome (.zip)',
     scanExtStep1:
-      'Mở chrome://extensions, bật Developer mode, bấm Load unpacked rồi chọn thư mục BrowserExtension trong thư mục dự án.',
+      'Bấm nút tải extension ở trên, giải nén file zip. Mở chrome://extensions, bật Developer mode, bấm Load unpacked rồi chọn thư mục trustcheckout-extension vừa giải nén.',
     scanExtStep2:
       'Mở trang cần quét (kể cả trang cần đăng nhập, hay trang mà audit server bị chặn như Etsy, Shopee).',
     scanExtStep3: 'Bấm icon extension, chọn tổ chức với website, rồi bấm Scan this page.',
@@ -107,7 +108,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     scanFindings: 'phát hiện',
     scanNoFindings: 'Không phát hiện dark pattern nào trên trang này — không có luật nào khớp.',
     scanViewFindings: 'Xem trong trang Phát hiện',
-    scanSourceNote: 'Nguồn: Trình duyệt — lần quét này không tốn lượt audit.',
+    scanSourceNote: 'Nguồn: Trình duyệt — lần quét này tính vào lượt quét trình duyệt trong tháng.',
     scanQuota: 'Lượt quét trình duyệt đã dùng / giới hạn trong tháng',
     scanQuotaUnlimited: 'Không giới hạn',
     scanMatchedText: 'Văn bản khớp',
@@ -174,9 +175,10 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     close: 'Close',
     scanTitle: 'Scan open page',
     scanExtDesc:
-      'Fastest way: scan with the Chrome extension — one click in the popup scans the open page, no audit needed, no audit quota used, and each scan attaches a screenshot of the page as evidence.',
+      'Fastest way: scan with the Chrome extension — one click in the popup scans the open page, no full audit needed, and each scan attaches a screenshot of the page as evidence.',
+    scanExtDownload: 'Download Chrome extension (.zip)',
     scanExtStep1:
-      'Open chrome://extensions, turn on Developer mode, click Load unpacked and select the BrowserExtension folder in the project.',
+      'Click the download button above and unzip the file. Open chrome://extensions, turn on Developer mode, click Load unpacked and select the unzipped trustcheckout-extension folder.',
     scanExtStep2:
       'Open the page to scan (including pages that need login, or pages where the server audit is blocked, like Etsy or Shopee).',
     scanExtStep3: 'Click the extension icon, pick the organization and website, then click Scan this page.',
@@ -202,7 +204,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     scanFindings: 'findings',
     scanNoFindings: 'No dark pattern found on this page — no rule matched.',
     scanViewFindings: 'View in Findings',
-    scanSourceNote: 'Source: Browser — this scan used no audit quota.',
+    scanSourceNote: 'Source: Browser — this scan counts toward the monthly browser-scan limit.',
     scanQuota: 'Browser scans used / limit this month',
     scanQuotaUnlimited: 'Unlimited',
     scanMatchedText: 'Matched text',
@@ -483,6 +485,11 @@ export function AuditsPage() {
                 </p>
               ) : null}
               <p className="text-sm text-muted-foreground">{s.scanExtDesc}</p>
+              <Button asChild>
+                <a href="/trustcheckout-extension.zip" download>
+                  {s.scanExtDownload}
+                </a>
+              </Button>
               <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
                 <li>{s.scanExtStep1}</li>
                 <li>{s.scanExtStep2}</li>

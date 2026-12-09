@@ -50,6 +50,9 @@ class RiskAssessmentResponse(BaseModel):
     imt: dict | None = None
     scope: dict
     computed_by_id: str | None
+    # Batch 26.30: resolved so the UI shows a person, not a UUID.
+    computed_by_name: str | None = None
+    computed_by_email: str | None = None
     computed_at: str | None
     created_at: str | None
 

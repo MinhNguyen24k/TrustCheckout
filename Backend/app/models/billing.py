@@ -57,8 +57,8 @@ class BillingPeriod(enum.StrEnum):
     Monthly = 1 calendar month, yearly = 12 calendar months.
     The yearly price is 10 monthly payments (2 months free) —
     see ``YEARLY_MONTHS_CHARGED`` in ``app.services.billing_service``.
-    Website/audit limits are MONTHLY quotas and do not change with
-    the period (see ``docs/billing/DECISIONS.md``).
+    The browser-scan limit is a MONTHLY quota and does not change
+    with the period (see ``docs/billing/DECISIONS.md``).
     """
 
     MONTHLY = "monthly"
@@ -90,7 +90,11 @@ class Plan(Base):
     # Yearly price (12 months of service for 10 monthly payments —
     # 2 months free). 0 for Free. Stored, never computed at runtime.
     price_yearly_vnd: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
-    # None means unlimited (Growth audits: "unlimited, fair use").
+    # Legacy columns (batch 26.28): every organization may register
+    # at most 1 website regardless of plan and audits have no
+    # monthly limit, so nothing reads these for enforcement or
+    # display. They stay in the DB (no migration) with their old
+    # values; new plan rows are written with 1 / None.
     max_websites: Mapped[int] = mapped_column(Integer, nullable=False)
     max_audits_per_month: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Max browser scans (one scan = one page) in the current UTC
@@ -98,14 +102,14 @@ class Plan(Base):
     # (Enterprise). Free 5, Starter 20, Growth 100.
     max_browser_scans_per_month: Mapped[int | None] = mapped_column(Integer, nullable=True)
     # Max organizations one user may OWN (batch #22). None means
-    # unlimited. This is a per-USER limit, not per organization:
-    # website/audit limits are enforced per org, so without it a
-    # Free user could create endless orgs and keep getting more
-    # websites and audits.
+    # unlimited. This is a per-USER limit, not per organization.
     max_organizations: Mapped[int | None] = mapped_column(Integer, nullable=True)
     description: Mapped[str] = mapped_column(String(500), nullable=False)
     features: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
     is_sample: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # "Best value" badge on the pricing page (batch 26.29): admin
+    # picks exactly one featured plan; not hardcoded to Growth.
+    is_featured: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
     subscriptions: Mapped[list[Subscription]] = relationship("Subscription", back_populates="plan")
 

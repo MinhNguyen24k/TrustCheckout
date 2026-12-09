@@ -190,22 +190,45 @@ def _pricing_answer(lang: str, plan_code: str | None) -> str:
     the bot can never quote a stale price. Prices are sample prices,
     labelled as such."""
     plans = billing_service.PLANS
+    # Batch 26.28: plan limits are organizations + browser
+    # scans/month. Every organization registers at most 1 website
+    # regardless of plan, and audits have no monthly limit.
+    def _limits(spec: dict) -> str:
+        orgs = spec["max_organizations"]
+        scans = spec["max_browser_scans_per_month"]
+        if lang == "vi":
+            orgs_text = "không giới hạn tổ chức" if orgs is None else f"tối đa {orgs} tổ chức"
+            scans_text = (
+                "không giới hạn lượt quét trình duyệt"
+                if scans is None
+                else f"{scans} lượt quét trình duyệt/tháng"
+            )
+        else:
+            orgs_text = (
+                "unlimited organizations"
+                if orgs is None
+                else f"up to {orgs} organization" + ("s" if orgs != 1 else "")
+            )
+            scans_text = (
+                "unlimited browser scans"
+                if scans is None
+                else f"{scans} browser scan" + ("s" if scans != 1 else "") + "/month"
+            )
+        return f"{orgs_text}, {scans_text}"
+
     if plan_code is not None:
         spec = plans[plan_code]
-        audits = (
-            "unlimited (fair use)"
-            if spec["max_audits_per_month"] is None
-            else f"{spec['max_audits_per_month']}/month"
-        )
         if lang == "vi":
             return (
                 f"Gói {spec['name']}: {_format_vnd(spec['price_monthly_vnd'], lang)}/tháng "
-                f"(giá mẫu) — tối đa {spec['max_websites']} website, {audits} audit. "
+                f"(giá mẫu) — {_limits(spec)}; mỗi tổ chức đăng ký tối đa 1 website, "
+                f"audit không giới hạn theo gói. "
                 f"{spec['description']} Tính năng: {', '.join(spec['features'])}."
             )
         return (
             f"The {spec['name']} plan costs {_format_vnd(spec['price_monthly_vnd'], lang)}/month "
-            f"(sample price) — up to {spec['max_websites']} websites, {audits} audits. "
+            f"(sample price) — {_limits(spec)}; each organization registers at most "
+            f"1 website and audits have no monthly limit. "
             f"{spec['description']} Features: {', '.join(spec['features'])}."
         )
     lines = []
@@ -213,17 +236,19 @@ def _pricing_answer(lang: str, plan_code: str | None) -> str:
         spec = plans[code]
         lines.append(
             f"- {spec['name']}: {_format_vnd(spec['price_monthly_vnd'], lang)}/month, "
-            f"{spec['max_websites']} websites"
+            f"{_limits(spec)}"
         )
     if lang == "vi":
         return (
-            "TrustCheckout có 4 gói (giá mẫu, tính theo tháng):\n"
+            "TrustCheckout có 4 gói (giá mẫu, tính theo tháng; mỗi tổ chức "
+            "đăng ký tối đa 1 website, audit không giới hạn theo gói):\n"
             + "\n".join(lines)
             + "\nBạn mua gói qua chuyển khoản SePay; trạng thái Paid chỉ được kích hoạt khi "
             "backend xác minh webhook từ SePay. Hỏi tên một gói cụ thể để xem chi tiết."
         )
     return (
-        "TrustCheckout has 4 plans (sample prices, per month):\n"
+        "TrustCheckout has 4 plans (sample prices, per month; each organization "
+        "registers at most 1 website and audits have no monthly limit):\n"
         + "\n".join(lines)
         + "\nYou buy a plan through SePay bank transfer; Paid status is only activated once "
         "the backend verifies SePay's webhook. Ask about one plan by name for details."
@@ -567,25 +592,27 @@ async def _answer_recommendations(db: AsyncSession, org: Organization, lang: str
 async def _answer_plan(db: AsyncSession, org: Organization, lang: str) -> dict:
     entitlements = await billing_service.get_entitlements(db, org.id)
     plan = entitlements["plan"]
-    audits_limit = (
+    scans_limit = (
         "unlimited (fair use)"
-        if entitlements["audits_limit"] is None
-        else str(entitlements["audits_limit"])
+        if entitlements["browser_scans_limit"] is None
+        else str(entitlements["browser_scans_limit"])
     )
     if lang == "vi":
         answer = (
             f"Gói hiện tại của tổ chức bạn là {plan.name} "
             f"({_format_vnd(plan.price_monthly_vnd, lang)}/tháng, giá mẫu). "
             f"Đã dùng {entitlements['websites_used']}/{entitlements['websites_limit']} website "
-            f"và {entitlements['audits_used_this_month']}/{audits_limit} audit trong tháng này."
+            f"và {entitlements['browser_scans_used_this_month']}/{scans_limit} "
+            f"lượt quét trình duyệt trong tháng này. Audit không giới hạn theo gói."
         )
     else:
         answer = (
             f"Your organization's current plan is {plan.name} "
             f"({_format_vnd(plan.price_monthly_vnd, lang)}/month, sample price). "
             f"You have used {entitlements['websites_used']}/"
-            f"{entitlements['websites_limit']} websites "
-            f"and {entitlements['audits_used_this_month']}/{audits_limit} audits this month."
+            f"{entitlements['websites_limit']} website "
+            f"and {entitlements['browser_scans_used_this_month']}/{scans_limit} "
+            f"browser scans this month. Audits have no monthly limit."
         )
     return {"answer": answer, "sources": ["billing.entitlements"]}
 

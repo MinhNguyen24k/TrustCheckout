@@ -1,7 +1,12 @@
 """Billing schemas — Phase B.
 
-Amounts are integer VND. ``max_audits_per_month: null`` means
-unlimited (Growth, fair use).
+Amounts are integer VND. Batch 26.28: plans no longer expose
+``max_websites`` / ``max_audits_per_month`` — every organization
+may register at most 1 website regardless of plan, and audits
+have no monthly limit. The DB columns stay (no migration) as
+legacy values. The plan limits that remain are
+``max_organizations`` and ``max_browser_scans_per_month``
+(null = unlimited).
 """
 
 from __future__ import annotations
@@ -33,8 +38,6 @@ class PlanResponse(BaseModel):
     # Stored yearly price: 10 monthly payments (2 months free).
     price_yearly_vnd: int
     currency: str = "VND"
-    max_websites: int
-    max_audits_per_month: int | None
     # Max browser scans (one scan = one page) per month (batch #23,
     # task 3); None = unlimited (Enterprise).
     max_browser_scans_per_month: int | None
@@ -43,6 +46,7 @@ class PlanResponse(BaseModel):
     description: str
     features: list[str]
     is_sample: bool
+    is_featured: bool = False
 
 
 class SubscriptionResponse(BaseModel):
@@ -107,9 +111,9 @@ class EntitlementsResponse(BaseModel):
     plan: PlanResponse
     subscription: SubscriptionResponse | None
     websites_used: int
+    # Always 1 since batch 26.28 (one website per organization,
+    # every plan); kept so the usage line can render used/limit.
     websites_limit: int
-    audits_used_this_month: int
-    audits_limit: int | None
     # Browser scans used in the current UTC calendar month vs the
     # plan limit (batch #23, task 3). One scan = one page; ``None``
     # limit means unlimited (Enterprise). The Audits page renders

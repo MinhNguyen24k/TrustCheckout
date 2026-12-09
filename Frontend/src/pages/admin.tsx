@@ -87,7 +87,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     websiteList: 'Website',
     usage: 'Mức sử dụng',
     websitesUsed: 'Website đã dùng',
-    auditsThisMonth: 'Kiểm toán tháng này',
+    browserScansThisMonth: 'Quét trình duyệt tháng này',
     noSubs:
       'Chưa có gói đăng ký trả phí nào — các tổ chức chưa mua gói đang dùng gói Free mặc định.',
     noOrders: 'Chưa có đơn thanh toán nào trong hệ thống.',
@@ -109,8 +109,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     paidAt: 'Đã thanh toán lúc',
     editPlan: 'Sửa gói',
     price: 'Giá/tháng (VND)',
-    maxWebsites: 'Số website tối đa',
-    maxAudits: 'Số kiểm toán/tháng (để trống = không giới hạn)',
     maxOrgs: 'Số tổ chức tối đa (để trống = không giới hạn)',
     description: 'Mô tả',
     savePlan: 'Lưu gói',
@@ -171,6 +169,12 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     planDeleted: 'Đã xóa gói.',
     seededPlanNote:
       'Gói mẫu (Free / Starter / Growth / Enterprise) không xóa được.',
+    featuredPlan: 'Đáng giá nhất',
+    setFeatured: 'Chọn đáng giá nhất',
+    featuredSuggestion:
+      'Đề xuất đáng giá nhất: {name} — tỷ lệ lượt quét/tháng trên giá tháng tốt nhất trong các gói trả phí (gói không giới hạn lượt quét xếp trên gói giới hạn, so theo giá).',
+    useSuggestion: 'Dùng đề xuất này',
+    featuredSaved: 'Đã chọn gói đáng giá nhất.',
     assignPlan: 'Gán gói',
     assignPlanNote:
       'Gán gói cho tổ chức mà không cần thanh toán. Gói đăng ký đang hoạt động (nếu có) sẽ chuyển thành đã thay thế. Gói Free là mặc định, không cần gán.',
@@ -258,7 +262,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     websiteList: 'Websites',
     usage: 'Usage',
     websitesUsed: 'Websites used',
-    auditsThisMonth: 'Audits this month',
+    browserScansThisMonth: 'Browser scans this month',
     noSubs:
       'No paid subscriptions yet — organizations that have not bought a plan use the default Free plan.',
     noOrders: 'No payment orders in the system yet.',
@@ -280,8 +284,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     paidAt: 'Paid at',
     editPlan: 'Edit plan',
     price: 'Price/month (VND)',
-    maxWebsites: 'Max websites',
-    maxAudits: 'Max audits/month (blank = unlimited)',
     maxOrgs: 'Max organizations (blank = unlimited)',
     description: 'Description',
     savePlan: 'Save plan',
@@ -342,6 +344,12 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     planDeleted: 'Plan deleted.',
     seededPlanNote:
       'Sample plans (Free / Starter / Growth / Enterprise) cannot be deleted.',
+    featuredPlan: 'Best value',
+    setFeatured: 'Set best value',
+    featuredSuggestion:
+      'Suggested best value: {name} — best browser scans/month per monthly price among paid plans (unlimited-scan plans rank above limited ones, compared by price).',
+    useSuggestion: 'Use this suggestion',
+    featuredSaved: 'Best-value plan updated.',
     assignPlan: 'Assign plan',
     assignPlanNote:
       'Assign a plan to the organization without payment. An active subscription (if any) becomes superseded. Free is the default — no need to assign it.',
@@ -552,7 +560,6 @@ export function AdminPage() {
   const [ordersPage, setOrdersPage] = useState(1)
   const [activityPage, setActivityPage] = useState(1)
   const [subPlan, setSubPlan] = useState('all')
-  const [subStatus, setSubStatus] = useState('all')
   const [orderStatus, setOrderStatus] = useState('all')
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
   const [selectedOrgId, setSelectedOrgId] = useState<string | null>(null)
@@ -562,8 +569,6 @@ export function AdminPage() {
   const [planName, setPlanName] = useState('')
   const [price, setPrice] = useState('')
   const [priceYearly, setPriceYearly] = useState('')
-  const [maxWebsites, setMaxWebsites] = useState('')
-  const [maxAudits, setMaxAudits] = useState('')
   const [maxOrgs, setMaxOrgs] = useState('')
   const [maxBrowserScans, setMaxBrowserScans] = useState('')
   const [planDesc, setPlanDesc] = useState('')
@@ -577,8 +582,6 @@ export function AdminPage() {
   const [newPlanName, setNewPlanName] = useState('')
   const [newPlanPrice, setNewPlanPrice] = useState('')
   const [newPlanPriceYearly, setNewPlanPriceYearly] = useState('')
-  const [newPlanWebsites, setNewPlanWebsites] = useState('')
-  const [newPlanAudits, setNewPlanAudits] = useState('')
   const [newPlanOrgs, setNewPlanOrgs] = useState('')
   const [newPlanBrowserScans, setNewPlanBrowserScans] = useState('')
   const [newPlanDesc, setNewPlanDesc] = useState('')
@@ -671,13 +674,14 @@ export function AdminPage() {
     enabled: isAdmin && expandedSubOrgId !== null,
   })
   const subsQuery = useQuery({
-    queryKey: ['admin-subs', subsPage, subPlan, subStatus],
+    queryKey: ['admin-subs', subsPage, subPlan],
     queryFn: () =>
       adminApi.subscriptions({
         page: String(subsPage),
         page_size: '100',
         ...(subPlan !== 'all' ? { plan_code: subPlan } : {}),
-        ...(subStatus !== 'all' ? { status: subStatus } : {}),
+        // Batch 26.27: only active subscriptions are shown.
+        status: 'active',
       }),
     enabled: isAdmin && tab === 'billing',
   })
@@ -732,6 +736,10 @@ export function AdminPage() {
   const subGroups = (() => {
     const map = new Map<string, { key: string; name: string; email: string; subs: NonNullable<typeof subsQuery.data>['items'] }>()
     for (const sub of subsQuery.data?.items ?? []) {
+      // Batch 26.27: hide cancelled/superseded/expired subscriptions;
+      // creators left with no active subscription get no group.
+      if (sub.status !== 'active') continue
+      if (sub.end_at && new Date(sub.end_at).getTime() <= subsQuery.dataUpdatedAt) continue
       const creator = orgCreator.get(sub.organization_id)
       const key = creator?.id ?? 'unknown'
       if (!map.has(key)) map.set(key, { key, name: creator?.name ?? s.unknownCreator, email: creator?.email ?? '', subs: [] })
@@ -775,8 +783,6 @@ export function AdminPage() {
       setNewPlanName('')
       setNewPlanPrice('')
       setNewPlanPriceYearly('')
-      setNewPlanWebsites('')
-      setNewPlanAudits('')
       setNewPlanOrgs('')
       setNewPlanBrowserScans('')
       setNewPlanDesc('')
@@ -802,6 +808,36 @@ export function AdminPage() {
       setPlanActionSaved(null)
     },
   })
+
+  const setFeaturedMut = useMutation({
+    mutationFn: (planId: string) =>
+      adminApi.updatePlan(planId, { is_featured: true }),
+    onSuccess: () => {
+      setPlanActionError(null)
+      setPlanActionSaved(s.featuredSaved)
+      invalidatePlans()
+    },
+    onError: (err) => {
+      setPlanActionError(toApiError(err).message)
+      setPlanActionSaved(null)
+    },
+  })
+
+  // Suggested best-value plan (batch 26.29): best browser
+  // scans/month per monthly price among paid plans; unlimited-scan
+  // plans rank above limited ones, compared by price.
+  const suggestedFeatured = (() => {
+    const paid = (plansQuery.data ?? []).filter((pl) => pl.price_monthly_vnd > 0)
+    if (!paid.length) return null
+    const unlimited = paid.filter((pl) => pl.max_browser_scans_per_month === null)
+    if (unlimited.length)
+      return [...unlimited].sort((a, b) => a.price_monthly_vnd - b.price_monthly_vnd)[0]
+    return [...paid].sort(
+      (a, b) =>
+        (b.max_browser_scans_per_month ?? 0) / b.price_monthly_vnd -
+        (a.max_browser_scans_per_month ?? 0) / a.price_monthly_vnd,
+    )[0]
+  })()
 
   const assignSubMut = useMutation({
     mutationFn: ({ orgId, planCode, period }: { orgId: string; planCode: string; period: string }) =>
@@ -1074,10 +1110,6 @@ export function AdminPage() {
     setPlanName(plan.name)
     setPrice(String(plan.price_monthly_vnd))
     setPriceYearly(String(plan.price_yearly_vnd))
-    setMaxWebsites(String(plan.max_websites))
-    setMaxAudits(
-      plan.max_audits_per_month === null ? '' : String(plan.max_audits_per_month),
-    )
     setMaxOrgs(
       plan.max_organizations === null ? '' : String(plan.max_organizations),
     )
@@ -1098,7 +1130,6 @@ export function AdminPage() {
     const body: Record<string, unknown> = {}
     const priceNum = Number(price)
     const priceYearlyNum = Number(priceYearly)
-    const websitesNum = Number(maxWebsites)
     if (!Number.isInteger(priceNum) || priceNum < 0) {
       setFormError(`${s.price}: >= 0`)
       return
@@ -1107,24 +1138,9 @@ export function AdminPage() {
       setFormError(`${s.priceYearly}: >= 0`)
       return
     }
-    if (!Number.isInteger(websitesNum) || websitesNum < 0) {
-      setFormError(`${s.maxWebsites}: >= 0`)
-      return
-    }
     if (planName.trim()) body.name = planName.trim()
     body.price_monthly_vnd = priceNum
     body.price_yearly_vnd = priceYearlyNum
-    body.max_websites = websitesNum
-    body.max_audits_per_month =
-      maxAudits.trim() === '' ? null : Number(maxAudits)
-    if (
-      body.max_audits_per_month !== null &&
-      (!Number.isInteger(body.max_audits_per_month) ||
-        (body.max_audits_per_month as number) < 0)
-    ) {
-      setFormError(`${s.maxAudits}: >= 0`)
-      return
-    }
     body.max_organizations =
       maxOrgs.trim() === '' ? null : Number(maxOrgs)
     if (
@@ -1163,23 +1179,12 @@ export function AdminPage() {
     }
     const priceNum = Number(newPlanPrice)
     const priceYearlyNum = Number(newPlanPriceYearly)
-    const websitesNum = Number(newPlanWebsites)
     if (!Number.isInteger(priceNum) || priceNum < 0) {
       setCreatePlanError(`${s.price}: >= 0`)
       return
     }
     if (!Number.isInteger(priceYearlyNum) || priceYearlyNum < 0) {
       setCreatePlanError(`${s.priceYearly}: >= 0`)
-      return
-    }
-    if (!Number.isInteger(websitesNum) || websitesNum < 0) {
-      setCreatePlanError(`${s.maxWebsites}: >= 0`)
-      return
-    }
-    const audits =
-      newPlanAudits.trim() === '' ? null : Number(newPlanAudits)
-    if (audits !== null && (!Number.isInteger(audits) || audits < 0)) {
-      setCreatePlanError(`${s.maxAudits}: >= 0`)
       return
     }
     const orgs = newPlanOrgs.trim() === '' ? null : Number(newPlanOrgs)
@@ -1198,8 +1203,6 @@ export function AdminPage() {
       name: newPlanName.trim(),
       price_monthly_vnd: priceNum,
       price_yearly_vnd: priceYearlyNum,
-      max_websites: websitesNum,
-      max_audits_per_month: audits,
       max_organizations: orgs,
       max_browser_scans_per_month: scans,
       description: newPlanDesc.trim() || newPlanName.trim(),
@@ -2013,11 +2016,11 @@ export function AdminPage() {
                       {orgDetailQuery.data.entitlements?.websites_used ?? '—'}/
                       {orgDetailQuery.data.entitlements?.websites_limit ?? '—'}
                       {' · '}
-                      {s.auditsThisMonth}:{' '}
+                      {s.browserScansThisMonth}:{' '}
                       {orgDetailQuery.data.entitlements
-                        ?.audits_used_this_month ?? '—'}
+                        ?.browser_scans_used_this_month ?? '—'}
                       /
-                      {orgDetailQuery.data.entitlements?.audits_limit ??
+                      {orgDetailQuery.data.entitlements?.browser_scans_limit ??
                         '—'}
                     </p>
                   </div>
@@ -2247,33 +2250,12 @@ export function AdminPage() {
                     ))}
                   </SelectContent>
                 </Select>
-                <Select
-                  value={subStatus}
-                  onValueChange={(v) => {
-                    setSubStatus(v)
-                    setSubsPage(1)
-                  }}
-                >
-                  <SelectTrigger className="w-44">
-                    <SelectValue placeholder={s.status} />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">{s.all}</SelectItem>
-                    {['active', 'superseded', 'expired', 'cancelled'].map(
-                      (st) => (
-                        <SelectItem key={st} value={st}>
-                          {st}
-                        </SelectItem>
-                      ),
-                    )}
-                  </SelectContent>
-                </Select>
               </div>
               {subsQuery.isLoading ? (
                 <LoadingState />
               ) : subsQuery.isError ? (
                 <ErrorState message={toApiError(subsQuery.error).message} />
-              ) : subsQuery.data?.items.length === 0 ? (
+              ) : subGroups.length === 0 ? (
                 <EmptyState message={s.noSubs} />
               ) : (
                 <>
@@ -2430,9 +2412,9 @@ export function AdminPage() {
                                       {subOrgDetailQuery.data.entitlements?.websites_used ?? '—'}/
                                       {subOrgDetailQuery.data.entitlements?.websites_limit ?? '—'}
                                       {' · '}
-                                      {s.auditsThisMonth}:{' '}
-                                      {subOrgDetailQuery.data.entitlements?.audits_used_this_month ?? '—'}/
-                                      {subOrgDetailQuery.data.entitlements?.audits_limit ?? '—'}
+                                      {s.browserScansThisMonth}:{' '}
+                                      {subOrgDetailQuery.data.entitlements?.browser_scans_used_this_month ?? '—'}/
+                                      {subOrgDetailQuery.data.entitlements?.browser_scans_limit ?? '—'}
                                     </p>
                                   </div>
                                   <div>
@@ -2749,24 +2731,6 @@ export function AdminPage() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label htmlFor="new-plan-websites">{s.maxWebsites}</Label>
-                      <Input
-                        id="new-plan-websites"
-                        inputMode="numeric"
-                        value={newPlanWebsites}
-                        onChange={(e) => setNewPlanWebsites(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="new-plan-audits">{s.maxAudits}</Label>
-                      <Input
-                        id="new-plan-audits"
-                        inputMode="numeric"
-                        value={newPlanAudits}
-                        onChange={(e) => setNewPlanAudits(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1">
                       <Label htmlFor="new-plan-orgs">{s.maxOrgs}</Label>
                       <Input
                         id="new-plan-orgs"
@@ -2819,8 +2783,7 @@ export function AdminPage() {
                         !newPlanCode.trim() ||
                         !newPlanName.trim() ||
                         !newPlanPrice.trim() ||
-                        !newPlanPriceYearly.trim() ||
-                        !newPlanWebsites.trim()
+                        !newPlanPriceYearly.trim()
                       }
                     >
                       {createPlanMut.isPending ? s.creating : s.addPlan}
@@ -2832,6 +2795,24 @@ export function AdminPage() {
                 </CardContent>
               </Card>
             ) : null}
+            {suggestedFeatured ? (
+              <Card>
+                <CardContent className="flex flex-wrap items-center gap-3 pt-6">
+                  <p className="text-sm">
+                    {s.featuredSuggestion.replace('{name}', suggestedFeatured.name)}
+                  </p>
+                  <Button
+                    size="sm"
+                    disabled={
+                      suggestedFeatured.is_featured || setFeaturedMut.isPending
+                    }
+                    onClick={() => setFeaturedMut.mutate(suggestedFeatured.id)}
+                  >
+                    {s.useSuggestion}
+                  </Button>
+                </CardContent>
+              </Card>
+            ) : null}
             <Card>
               <CardContent className="pt-6">
                 <Table>
@@ -2840,8 +2821,6 @@ export function AdminPage() {
                       <TableHead>{s.plan}</TableHead>
                       <TableHead>{s.price}</TableHead>
                       <TableHead>{s.priceYearly}</TableHead>
-                      <TableHead>{s.maxWebsites}</TableHead>
-                      <TableHead>{s.maxAudits}</TableHead>
                       <TableHead>{s.maxBrowserScans}</TableHead>
                       <TableHead>{s.maxOrgs}</TableHead>
                       <TableHead>{s.actions}</TableHead>
@@ -2852,15 +2831,14 @@ export function AdminPage() {
                       <TableRow key={p.id}>
                         <TableCell className="font-medium">
                           {p.name} ({p.code})
+                          {p.is_featured ? (
+                            <span className="ml-2 rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
+                              {s.featuredPlan}
+                            </span>
+                          ) : null}
                         </TableCell>
                         <TableCell>{fmtVnd(p.price_monthly_vnd)}</TableCell>
                         <TableCell>{fmtVnd(p.price_yearly_vnd)}</TableCell>
-                        <TableCell>{p.max_websites}</TableCell>
-                        <TableCell>
-                          {p.max_audits_per_month === null
-                            ? '—'
-                            : p.max_audits_per_month}
-                        </TableCell>
                         <TableCell>
                           {p.max_browser_scans_per_month === null
                             ? '—'
@@ -2880,6 +2858,15 @@ export function AdminPage() {
                               onClick={() => pickPlan(p)}
                             >
                               {s.editPlan}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="w-36 shrink-0 whitespace-nowrap"
+                              disabled={p.is_featured || setFeaturedMut.isPending}
+                              onClick={() => setFeaturedMut.mutate(p.id)}
+                            >
+                              {s.setFeatured}
                             </Button>
                             <Button
                               variant="destructive"
@@ -2939,24 +2926,6 @@ export function AdminPage() {
                         inputMode="numeric"
                         value={priceYearly}
                         onChange={(e) => setPriceYearly(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="plan-websites">{s.maxWebsites}</Label>
-                      <Input
-                        id="plan-websites"
-                        inputMode="numeric"
-                        value={maxWebsites}
-                        onChange={(e) => setMaxWebsites(e.target.value)}
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="plan-audits">{s.maxAudits}</Label>
-                      <Input
-                        id="plan-audits"
-                        inputMode="numeric"
-                        value={maxAudits}
-                        onChange={(e) => setMaxAudits(e.target.value)}
                       />
                     </div>
                     <div className="space-y-1">

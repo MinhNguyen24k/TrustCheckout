@@ -39,6 +39,8 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
+import unicodedata
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from urllib.parse import urlparse
@@ -54,6 +56,7 @@ CANONICAL_FIELDS = (
     "timestamp",
     "page_url",
     "resource",
+    "resource_role",
     "attributes",
 )
 
@@ -91,6 +94,31 @@ FIELD_ALIASES: dict[str, str] = {
     "actor": "resource",
     "user": "resource",
     "agent": "resource",
+    "order_id": "case_id",
+    "order_code": "case_id",
+    "order_number": "case_id",
+    "ma_don": "case_id",
+    "ma_don_hang": "case_id",
+    "ma_case": "case_id",
+    "hoat_dong": "activity",
+    "buoc": "activity",
+    "trang_thai": "activity",
+    "status": "activity",
+    "thoi_gian": "timestamp",
+    "thoi_diem": "timestamp",
+    "completed_at": "timestamp",
+    "finished_at": "timestamp",
+    "nguoi_thuc_hien": "resource",
+    "nhan_vien": "resource",
+    "employee": "resource",
+    "staff": "resource",
+    "assignee": "resource",
+    "owner": "resource",
+    "resource_role": "resource_role",
+    "role": "resource_role",
+    "vai_tro": "resource_role",
+    "department": "resource_role",
+    "phong_ban": "resource_role",
     "attributes": "attributes",
     "metadata": "attributes",
     "extra": "attributes",
@@ -102,12 +130,83 @@ MAX_FIELD_LENGTH = {
     "case_id": 200,
     "activity": 200,
     "resource": 500,
+    "resource_role": 200,
     "page_url": 2000,
 }
 
 
+# Known purchase + post-purchase activity spellings (EN/VI, snake_case
+# or free text) normalized to one canonical lifecycle vocabulary.
+# Unknown activities are kept verbatim — importing a shop's own step
+# names must never silently rewrite them.
+ACTIVITY_ALIASES: dict[str, str] = {
+    "product_viewed": "Product Viewed",
+    "page_view": "Product Viewed",
+    "view_product": "Product Viewed",
+    "xem_san_pham": "Product Viewed",
+    "added_to_cart": "Added to Cart",
+    "add_to_cart": "Added to Cart",
+    "them_vao_gio_hang": "Added to Cart",
+    "them_vao_gio": "Added to Cart",
+    "checkout_started": "Checkout Started",
+    "begin_checkout": "Checkout Started",
+    "bat_dau_thanh_toan": "Checkout Started",
+    "payment_initiated": "Payment Initiated",
+    "add_payment_info": "Payment Initiated",
+    "khoi_tao_thanh_toan": "Payment Initiated",
+    "payment_failed": "Payment Failed",
+    "thanh_toan_that_bai": "Payment Failed",
+    "order_completed": "Order Completed",
+    "purchase": "Order Completed",
+    "hoan_tat_don_hang": "Order Completed",
+    "dat_hang_thanh_cong": "Order Completed",
+    "order_confirmed": "Order Confirmed",
+    "confirm_order": "Order Confirmed",
+    "xac_nhan_don": "Order Confirmed",
+    "xac_nhan_don_hang": "Order Confirmed",
+    "order_packed": "Order Packed",
+    "packing": "Order Packed",
+    "packed": "Order Packed",
+    "dong_goi": "Order Packed",
+    "dong_goi_don_hang": "Order Packed",
+    "order_shipped": "Order Shipped",
+    "shipped": "Order Shipped",
+    "shipping": "Order Shipped",
+    "dang_giao_hang": "Order Shipped",
+    "giao_hang": "Order Shipped",
+    "ban_giao_van_chuyen": "Order Shipped",
+    "order_delivered": "Order Delivered",
+    "delivered": "Order Delivered",
+    "giao_thanh_cong": "Order Delivered",
+    "da_giao_hang": "Order Delivered",
+    "delivery_failed": "Delivery Failed",
+    "giao_that_bai": "Delivery Failed",
+    "giao_hang_that_bai": "Delivery Failed",
+    "refund_completed": "Refund Completed",
+    "refunded": "Refund Completed",
+    "refund": "Refund Completed",
+    "hoan_tien": "Refund Completed",
+    "da_hoan_tien": "Refund Completed",
+    "support_requested": "Support Requested",
+    "support_request": "Support Requested",
+    "yeu_cau_ho_tro": "Support Requested",
+    "lien_he_ho_tro": "Support Requested",
+}
+
+
+def _fold(value: str) -> str:
+    """Lowercase, strip accents, and collapse separators to '_'."""
+    decomposed = unicodedata.normalize("NFKD", value.strip().lower().replace("đ", "d"))
+    ascii_only = "".join(c for c in decomposed if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "_", ascii_only).strip("_")
+
+
+def normalize_activity(activity: str) -> str:
+    return ACTIVITY_ALIASES.get(_fold(activity), activity.strip())
+
+
 def normalize_header(header: str) -> str:
-    return header.strip().lower().replace(" ", "_").replace("-", "_")
+    return _fold(header)
 
 
 def detect_columns(content: bytes) -> list[str]:
@@ -325,6 +424,8 @@ def validate_rows(
                     )
                 else:
                     attributes.update(decoded)
+        if values.get("resource_role"):
+            attributes["resource_role"] = values["resource_role"]
         for column in unmapped:
             value = _cell(raw_row, column)
             if value is not None:
@@ -357,7 +458,7 @@ def validate_rows(
                 {
                     "event_id": event_id,
                     "case_id": values["case_id"],
-                    "activity": values["activity"],
+                    "activity": normalize_activity(values["activity"]),  # type: ignore[arg-type]
                     "timestamp": timestamp,
                     "page_url": page_url,
                     "resource": values.get("resource"),

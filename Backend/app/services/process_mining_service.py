@@ -83,12 +83,29 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.data import Dataset, Event
+from app.models.findings import DetectionRun, Finding, FindingStatus
 from app.services import data_service, journey_service
+from app.services.import_validation import normalize_activity
 from app.services.journey_service import FUNNEL_STEPS, _as_utc, sessionize
 
 # The canonical checkout funnel (master prompt, Workflow 6) — the
 # reference model for conformance. The same ordered steps as Phase 7.
 CANONICAL_STEPS: tuple[str, ...] = FUNNEL_STEPS
+# Full order lifecycle (batch 26.33): the checkout funnel plus the
+# post-purchase operations steps. Used as the conformance reference
+# whenever the scope actually contains post-purchase events; a
+# purchase-only dataset keeps the checkout reference so its fitness
+# is not punished for fulfilment data it never claimed to have.
+LIFECYCLE_STEPS: tuple[str, ...] = FUNNEL_STEPS + (
+    "Order Confirmed",
+    "Order Packed",
+    "Order Shipped",
+    "Order Delivered",
+)
+POST_PURCHASE_STEPS = frozenset(LIFECYCLE_STEPS[len(FUNNEL_STEPS) :])
+# Legitimate branches off the lifecycle: reported in the DFG/variants
+# but not counted as unexpected activities in conformance.
+BRANCH_ACTIVITIES = frozenset({"Delivery Failed", "Refund Completed", "Support Requested"})
 _CANONICAL_SET = frozenset(CANONICAL_STEPS)
 _PM4PY_VERSION = pm4py.__version__
 
@@ -119,6 +136,28 @@ class ProcessTrace:
         return len(self.events)
 
 
+def _normalized_event(event: Event) -> Event:
+    """Copy with the canonical lifecycle activity name, so datasets
+    imported before batch 26.33 (Vietnamese / snake_case activity
+    names) mine identically to new imports. The stored row is never
+    mutated."""
+    activity = normalize_activity(event.activity)
+    if activity == event.activity:
+        return event
+    return Event(
+        organization_id=event.organization_id,
+        dataset_id=event.dataset_id,
+        website_id=event.website_id,
+        event_id=event.event_id,
+        case_id=event.case_id,
+        activity=activity,
+        timestamp=event.timestamp,
+        page_url=event.page_url,
+        resource=event.resource,
+        attributes=event.attributes or {},
+    )
+
+
 def build_traces(events: list[Event], timeout_minutes: int | None) -> list[ProcessTrace]:
     """Group events into traces. ``events`` may arrive in any order;
     they are grouped by case and sorted by (timestamp, event_id) so
@@ -128,6 +167,7 @@ def build_traces(events: list[Event], timeout_minutes: int | None) -> list[Proce
     trace)."""
     if timeout_minutes is not None and timeout_minutes < 1:
         raise ValueError("session_timeout_minutes must be at least 1")
+    events = [_normalized_event(event) for event in events]
     if timeout_minutes is None:
         by_case: dict[str, list[Event]] = {}
         for event in events:
@@ -326,6 +366,7 @@ def analyse_bottlenecks(traces: list[ProcessTrace]) -> dict:
     ``statistics.median`` over the gaps; a single observation's
     median is that observation."""
     gaps = _waiting_times(traces)
+    total_wait = sum(sum(values) for values in gaps.values())
     transitions = []
     for (src, dst), values in gaps.items():
         ordered = sorted(values)
@@ -338,6 +379,8 @@ def analyse_bottlenecks(traces: list[ProcessTrace]) -> dict:
                 "mean_seconds": float(statistics.mean(ordered)),
                 "min_seconds": float(ordered[0]),
                 "max_seconds": float(ordered[-1]),
+                "total_seconds": float(sum(values)),
+                "share_of_total_wait": (sum(values) / total_wait) if total_wait else None,
             }
         )
     transitions.sort(
@@ -348,26 +391,50 @@ def analyse_bottlenecks(traces: list[ProcessTrace]) -> dict:
             t["to_activity"],
         )
     )
+    by_total = sorted(
+        transitions,
+        key=lambda t: (
+            -t["total_seconds"],
+            -t["median_seconds"],
+            t["from_activity"],
+            t["to_activity"],
+        ),
+    )
     return {
         "transitions": transitions,
         "slowest_transition": transitions[0] if transitions else None,
+        # Batch 26.33: the operational bottleneck is where the most
+        # waiting time accumulates in total, not only the slowest
+        # single median.
+        "by_total_wait": by_total,
+        "biggest_total_transition": by_total[0] if by_total else None,
+        "total_wait_seconds": float(total_wait),
         "total_transitions": sum(t["count"] for t in transitions),
     }
 
 
-def _canonical_petri_net() -> tuple[PetriNet, Marking, Marking]:
-    """The canonical funnel as a sequential Petri net: one place
+def _reference_steps(traces: list[ProcessTrace]) -> tuple[str, ...]:
+    present = {activity for trace in traces for activity in trace.activities}
+    if present & (POST_PURCHASE_STEPS | BRANCH_ACTIVITIES):
+        return LIFECYCLE_STEPS
+    return CANONICAL_STEPS
+
+
+def _canonical_petri_net(
+    steps: tuple[str, ...] = CANONICAL_STEPS,
+) -> tuple[PetriNet, Marking, Marking]:
+    """The reference process as a sequential Petri net: one place
     before each step, one transition per step, one final place."""
-    net = PetriNet("canonical_checkout")
-    places = [petri_utils.add_place(net, f"p{i}") for i in range(len(CANONICAL_STEPS) + 1)]
-    for i, activity in enumerate(CANONICAL_STEPS):
+    net = PetriNet("canonical_order_lifecycle")
+    places = [petri_utils.add_place(net, f"p{i}") for i in range(len(steps) + 1)]
+    for i, activity in enumerate(steps):
         transition = petri_utils.add_transition(net, f"t{i}", activity)
         petri_utils.add_arc_from_to(places[i], transition, net)
         petri_utils.add_arc_from_to(transition, places[i + 1], net)
     return net, Marking({places[0]: 1}), Marking({places[-1]: 1})
 
 
-def _deviations(trace: ProcessTrace) -> list[dict]:
+def _deviations(trace: ProcessTrace, steps: tuple[str, ...] = CANONICAL_STEPS) -> list[dict]:
     """Explain, in plain terms, how one trace differs from the
     canonical funnel as a strict sequence. Empty means the trace *is*
     the canonical sequence."""
@@ -375,17 +442,17 @@ def _deviations(trace: ProcessTrace) -> list[dict]:
     present = set(activities)
     deviations: list[dict] = []
 
-    for step in CANONICAL_STEPS:
+    for step in steps:
         if step not in present:
             deviations.append(
                 {"type": "missing_step", "activity": step, "detail": f"{step} never occurs"}
             )
-    for activity in sorted(present - _CANONICAL_SET):
+    for activity in sorted(present - frozenset(steps) - BRANCH_ACTIVITIES):
         deviations.append(
             {
                 "type": "unexpected_activity",
                 "activity": activity,
-                "detail": f"{activity} is not part of the canonical checkout funnel",
+                "detail": f"{activity} is not part of the reference process",
             }
         )
     for activity in sorted(present):
@@ -407,13 +474,13 @@ def _deviations(trace: ProcessTrace) -> list[dict]:
     for event in trace.events:
         if event.activity not in first_seen:
             first_seen[event.activity] = _as_utc(event.timestamp)
-    for index, step in enumerate(CANONICAL_STEPS):
+    for index, step in enumerate(steps):
         seen_at = first_seen.get(step)
         if seen_at is None:
             continue
         if any(
             first_seen.get(earlier) is not None and first_seen[earlier] > seen_at
-            for earlier in CANONICAL_STEPS[:index]
+            for earlier in steps[:index]
         ):
             deviations.append(
                 {
@@ -431,11 +498,15 @@ def check_conformance(traces: list[ProcessTrace]) -> dict:
     trace fitness values (each case weighted equally) — see
     ``docs/phase8/DECISIONS.md`` for why this, and not PM4Py's
     ``log_fitness``, is reported."""
+    steps = _reference_steps(traces)
+    model_name = (
+        "canonical_order_lifecycle" if steps == LIFECYCLE_STEPS else "canonical_checkout_funnel"
+    )
     if not traces:
         return {
             "reference_model": {
-                "name": "canonical_checkout_funnel",
-                "steps": list(CANONICAL_STEPS),
+                "name": model_name,
+                "steps": list(steps),
                 "method": "token-based replay (PM4Py)",
             },
             "overall_fitness": None,
@@ -444,22 +515,40 @@ def check_conformance(traces: list[ProcessTrace]) -> dict:
             "non_conforming_cases": 0,
             "cases": [],
             "non_conforming": [],
-            "skipped_steps": [
-                {"activity": step, "cases": 0, "share": None} for step in CANONICAL_STEPS
-            ],
+            "skipped_steps": [{"activity": step, "cases": 0, "share": None} for step in steps],
             "repeat_summary": [],
+            "repeat_classification": _repeat_classification_totals([]),
         }
-    net, initial_marking, final_marking = _canonical_petri_net()
-    log = _pm4py_log(traces)
-    replayed = token_replay.apply(log, net, initial_marking, final_marking)
-    if len(replayed) != len(traces):
-        raise RuntimeError(
-            f"PM4Py token replay returned {len(replayed)} results for {len(traces)} traces"
+    net, initial_marking, final_marking = _canonical_petri_net(steps)
+    # Branch activities (refund/support/delivery-failed) are removed
+    # for replay only, so a legitimate branch does not lower fitness;
+    # they stay visible in the DFG, variants and case activities.
+    replay_traces = [
+        ProcessTrace(
+            case_id=trace.case_id,
+            session_index=trace.session_index,
+            events=[e for e in trace.events if e.activity not in BRANCH_ACTIVITIES],
         )
+        for trace in traces
+    ]
+    # PM4Py cannot replay an empty trace; those cases get fitness 0.
+    replayable = [t for t in replay_traces if t.events]
+    log = _pm4py_log(replayable) if replayable else None
+    replayed = (
+        token_replay.apply(log, net, initial_marking, final_marking) if log is not None else []
+    )
+    if len(replayed) != len(replayable):
+        raise RuntimeError(
+            f"PM4Py token replay returned {len(replayed)} results for {len(replayable)} traces"
+        )
+    fitness_by_key = {
+        trace.trace_key: float(result["trace_fitness"])
+        for trace, result in zip(replayable, replayed)
+    }
     cases = []
-    for trace, result in zip(traces, replayed):
-        fitness = float(result["trace_fitness"])
-        deviations = _deviations(trace)
+    for trace in traces:
+        fitness = fitness_by_key.get(trace.trace_key, 0.0)
+        deviations = _deviations(trace, steps)
         cases.append(
             {
                 "case_id": trace.case_id,
@@ -477,7 +566,7 @@ def check_conformance(traces: list[ProcessTrace]) -> dict:
     # many extra occurrences that is. Both are pure aggregations of
     # the per-case deviations above — no new computation.
     skipped_steps = []
-    for step in CANONICAL_STEPS:
+    for step in steps:
         missing = sum(
             1
             for case in cases
@@ -512,7 +601,7 @@ def check_conformance(traces: list[ProcessTrace]) -> dict:
                 entry["extra_occurrences"] += count - 1
                 entry["total_occurrences"] += count
     repeat_summary = [
-        {"activity": activity, **values}
+        {"activity": activity, "classification": _repeat_classification(activity), **values}
         for activity, values in sorted(
             repeat_counts.items(),
             key=lambda kv: (
@@ -524,8 +613,8 @@ def check_conformance(traces: list[ProcessTrace]) -> dict:
     ]
     return {
         "reference_model": {
-            "name": "canonical_checkout_funnel",
-            "steps": list(CANONICAL_STEPS),
+            "name": model_name,
+            "steps": list(steps),
             "method": "token-based replay (PM4Py)",
         },
         "overall_fitness": statistics.mean(case["fitness"] for case in cases),
@@ -536,7 +625,290 @@ def check_conformance(traces: list[ProcessTrace]) -> dict:
         "non_conforming": [case for case in cases if not case["conforming"]],
         "skipped_steps": skipped_steps,
         "repeat_summary": repeat_summary,
+        "repeat_classification": _repeat_classification_totals(repeat_summary),
     }
+
+
+# --- Batch 26.33: repeat classification, resources, anomalies, insights ---
+
+_DESIGNED_REPEATS = frozenset({"Product Viewed", "Support Requested"})
+_WAITING_REPEATS = frozenset({"Order Confirmed", "Order Shipped"})
+
+
+def _repeat_classification(activity: str) -> str:
+    """Why an activity repeats: by design (browsing, support),
+    waiting/follow-up (status checks while an order is confirmed or
+    in transit), or rework (everything else — the step had to be
+    done again). A documented heuristic, labelled as such in the UI."""
+    if activity in _DESIGNED_REPEATS:
+        return "by_design"
+    if activity in _WAITING_REPEATS:
+        return "waiting_follow_up"
+    return "rework"
+
+
+def _repeat_classification_totals(repeat_summary: list[dict]) -> dict:
+    totals = {"by_design": 0, "waiting_follow_up": 0, "rework": 0}
+    for row in repeat_summary:
+        totals[row["classification"]] += row["extra_occurrences"]
+    return totals
+
+
+def analyse_resources(traces: list[ProcessTrace]) -> dict:
+    """Workload per resource (person/team) and handover network.
+    Only computed when events carry a resource; otherwise an honest
+    empty result with ``has_resource_data: false``. A resource is
+    flagged overloaded when it handles at least 35% of all
+    resource-tagged events and at least twice the median share."""
+    per_resource: dict[str, dict] = {}
+    handovers: dict[tuple[str, str], dict] = {}
+    tagged = 0
+    for trace in traces:
+        previous_resource: str | None = None
+        for event in trace.events:
+            resource = (event.resource or "").strip()
+            if not resource:
+                continue
+            tagged += 1
+            entry = per_resource.setdefault(
+                resource,
+                {
+                    "resource": resource,
+                    "roles": set(),
+                    "events": 0,
+                    "cases": set(),
+                    "activities": {},
+                },
+            )
+            entry["events"] += 1
+            entry["cases"].add(trace.case_id)
+            entry["activities"][event.activity] = entry["activities"].get(event.activity, 0) + 1
+            role = (event.attributes or {}).get("resource_role")
+            if role:
+                entry["roles"].add(str(role))
+            if previous_resource and previous_resource != resource:
+                edge = handovers.setdefault(
+                    (previous_resource, resource),
+                    {
+                        "from_resource": previous_resource,
+                        "to_resource": resource,
+                        "count": 0,
+                        "cases": set(),
+                    },
+                )
+                edge["count"] += 1
+                edge["cases"].add(trace.case_id)
+            previous_resource = resource
+    if not per_resource:
+        return {"has_resource_data": False, "resources": [], "handovers": []}
+    shares = [e["events"] / tagged for e in per_resource.values()]
+    median_share = statistics.median(shares)
+    resources = [
+        {
+            "resource": e["resource"],
+            "roles": sorted(e["roles"]),
+            "events": e["events"],
+            "cases": len(e["cases"]),
+            "workload_share": e["events"] / tagged,
+            "top_activity": max(e["activities"], key=lambda a: (e["activities"][a], a)),
+            "overloaded": (e["events"] / tagged) >= 0.35
+            and (e["events"] / tagged) >= 2 * median_share,
+        }
+        for e in per_resource.values()
+    ]
+    resources.sort(key=lambda r: (-r["events"], r["resource"]))
+    handover_rows = [
+        {
+            "from_resource": e["from_resource"],
+            "to_resource": e["to_resource"],
+            "count": e["count"],
+            "cases": len(e["cases"]),
+        }
+        for e in handovers.values()
+    ]
+    handover_rows.sort(key=lambda h: (-h["count"], h["from_resource"], h["to_resource"]))
+    return {"has_resource_data": True, "resources": resources, "handovers": handover_rows}
+
+
+def analyse_anomalies(traces: list[ProcessTrace], conformance: dict) -> list[dict]:
+    """Cases that stand out against the rest: duration at least twice
+    the median, repeated steps, or several deviations. Reasons are
+    codes the frontend translates; no case is invented."""
+    if not traces:
+        return []
+    durations = {}
+    for trace in traces:
+        if trace.events:
+            durations[trace.trace_key] = (
+                _as_utc(trace.events[-1].timestamp) - _as_utc(trace.events[0].timestamp)
+            ).total_seconds()
+    median_duration = statistics.median(durations.values()) if durations else 0
+    deviations_by_key = {c["trace_key"]: c["deviations"] for c in conformance.get("cases", [])}
+    anomalies = []
+    for trace in traces:
+        reasons = []
+        duration = durations.get(trace.trace_key, 0)
+        if median_duration > 0 and duration >= 2 * median_duration and duration > median_duration:
+            reasons.append("long_duration")
+        counts: dict[str, int] = {}
+        for activity in trace.activities:
+            counts[activity] = counts.get(activity, 0) + 1
+        if any(c > 1 for c in counts.values()):
+            reasons.append("repeated_steps")
+        deviations = deviations_by_key.get(trace.trace_key, [])
+        if len(deviations) >= 3:
+            reasons.append("many_deviations")
+        if reasons:
+            anomalies.append(
+                {
+                    "case_id": trace.case_id,
+                    "trace_key": trace.trace_key,
+                    "duration_seconds": float(duration),
+                    "event_count": trace.event_count,
+                    "deviation_count": len(deviations),
+                    "reasons": reasons,
+                }
+            )
+    anomalies.sort(key=lambda a: (-a["duration_seconds"], -a["deviation_count"], a["case_id"]))
+    return anomalies[:10]
+
+
+_STEP_URL_HINTS: tuple[tuple[str, str], ...] = (
+    ("refund", "Refund Completed"),
+    ("hoan-tien", "Refund Completed"),
+    ("support", "Support Requested"),
+    ("help", "Support Requested"),
+    ("delivery", "Order Shipped"),
+    ("shipping", "Order Shipped"),
+    ("cart", "Added to Cart"),
+    ("gio-hang", "Added to Cart"),
+    ("checkout", "Checkout Started"),
+    ("payment", "Payment Initiated"),
+    ("thanh-toan", "Payment Initiated"),
+    ("order", "Order Completed"),
+    ("product", "Product Viewed"),
+    ("san-pham", "Product Viewed"),
+)
+
+
+def dark_pattern_links(findings: list, bottlenecks: dict, conformance: dict) -> list[dict]:
+    """Confirmed dark-pattern findings placed next to the process
+    step their page URL points at, flagging overlap with a top
+    bottleneck or a heavily skipped step. Co-occurrence only — this
+    never claims the pattern caused the drop-off or the wait."""
+    top_steps = set()
+    for transition in bottlenecks.get("by_total_wait", [])[:3]:
+        top_steps.add(transition["from_activity"])
+        top_steps.add(transition["to_activity"])
+    skipped = {
+        row["activity"]
+        for row in conformance.get("skipped_steps", [])
+        if (row.get("share") or 0) >= 0.3
+    }
+    links = []
+    for finding in findings:
+        url = (finding.page_url or "").lower()
+        step = next((s for hint, s in _STEP_URL_HINTS if hint in url), None)
+        overlap = None
+        if step in top_steps:
+            overlap = "bottleneck"
+        elif step in skipped:
+            overlap = "drop_off"
+        links.append(
+            {
+                "finding_id": str(finding.id),
+                "title": finding.title,
+                "category": str(
+                    finding.category.value
+                    if hasattr(finding.category, "value")
+                    else finding.category
+                ),
+                "severity": str(
+                    finding.severity.value
+                    if hasattr(finding.severity, "value")
+                    else finding.severity
+                ),
+                "page_url": finding.page_url,
+                "matched_step": step,
+                "overlap": overlap,
+            }
+        )
+    return links
+
+
+def build_insights(
+    traces: list[ProcessTrace],
+    bottlenecks: dict,
+    conformance: dict,
+    resources: dict,
+    anomalies: list[dict],
+    links: list[dict],
+) -> dict:
+    """Good/watch/poor verdict plus step-by-step recommendations as
+    codes + parameters (the frontend owns the VI/EN wording). Every
+    recommendation is grounded in a computed number above."""
+    if not traces:
+        return {"verdict": "no_data", "recommendations": []}
+    fitness = conformance.get("overall_fitness")
+    classification = conformance.get("repeat_classification", {})
+    biggest = bottlenecks.get("biggest_total_transition")
+    recommendations: list[dict] = []
+    if biggest and (biggest.get("share_of_total_wait") or 0) >= 0.3:
+        recommendations.append(
+            {
+                "code": "reduce_biggest_wait",
+                "priority": "high",
+                "params": {
+                    "from_activity": biggest["from_activity"],
+                    "to_activity": biggest["to_activity"],
+                    "share": biggest["share_of_total_wait"],
+                },
+            }
+        )
+    if classification.get("rework", 0) > 0:
+        recommendations.append(
+            {
+                "code": "reduce_rework",
+                "priority": "medium",
+                "params": {"count": classification["rework"]},
+            }
+        )
+    overloaded = [r for r in resources.get("resources", []) if r["overloaded"]]
+    if overloaded:
+        recommendations.append(
+            {
+                "code": "rebalance_workload",
+                "priority": "high",
+                "params": {
+                    "resource": overloaded[0]["resource"],
+                    "share": overloaded[0]["workload_share"],
+                },
+            }
+        )
+    if anomalies:
+        recommendations.append(
+            {
+                "code": "review_anomalous_cases",
+                "priority": "medium",
+                "params": {"count": len(anomalies)},
+            }
+        )
+    overlapping = [link for link in links if link["overlap"]]
+    if overlapping:
+        recommendations.append(
+            {
+                "code": "review_dark_pattern_overlap",
+                "priority": "high",
+                "params": {"count": len(overlapping), "step": overlapping[0]["matched_step"]},
+            }
+        )
+    if fitness is not None and fitness < 0.7:
+        verdict = "poor"
+    elif recommendations or (fitness is not None and fitness < 0.9):
+        verdict = "watch"
+    else:
+        verdict = "good"
+    return {"verdict": verdict, "recommendations": recommendations}
 
 
 async def _compute_from_events(
@@ -547,9 +919,15 @@ async def _compute_from_events(
     start: datetime | None,
     end: datetime | None,
     timeout_minutes: int | None,
+    findings: list | None = None,
 ) -> dict:
     traces = build_traces(events, timeout_minutes)
     dfg = discover_dfg(traces)
+    bottlenecks = analyse_bottlenecks(traces)
+    conformance = check_conformance(traces)
+    resources = analyse_resources(traces)
+    anomalies = analyse_anomalies(traces, conformance)
+    links = dark_pattern_links(findings or [], bottlenecks, conformance)
     return {
         "organization_id": str(organization_id),
         "website_id": str(website_id),
@@ -579,9 +957,15 @@ async def _compute_from_events(
         },
         "dfg": dfg,
         "variants": discover_variants(traces),
-        "bottlenecks": analyse_bottlenecks(traces),
-        "conformance": check_conformance(traces),
+        "bottlenecks": bottlenecks,
+        "conformance": conformance,
         "case_times": analyse_case_times(traces),
+        "insights": {
+            **build_insights(traces, bottlenecks, conformance, resources, anomalies, links),
+            "resources": resources,
+            "anomalies": anomalies,
+            "dark_pattern_links": links,
+        },
         "computed_at": datetime.now(UTC).isoformat(),
     }
 
@@ -604,8 +988,28 @@ async def compute_process_mining(
     events, dataset = await journey_service.fetch_events(
         db, organization_id, website_id, dataset_id, start, end
     )
+    findings = list(
+        (
+            await db.execute(
+                select(Finding)
+                .join(DetectionRun, Finding.detection_run_id == DetectionRun.id)
+                .where(
+                    Finding.organization_id == organization_id,
+                    DetectionRun.website_id == website_id,
+                    Finding.status == FindingStatus.CONFIRMED,
+                )
+            )
+        ).scalars()
+    )
     return await _compute_from_events(
-        events, organization_id, website_id, dataset, start, end, timeout_minutes
+        events,
+        organization_id,
+        website_id,
+        dataset,
+        start,
+        end,
+        timeout_minutes,
+        findings=findings,
     )
 
 
@@ -718,6 +1122,7 @@ async def compare_process_mining(
                 "bottlenecks": mining["bottlenecks"],
                 "conformance": mining["conformance"],
                 "case_times": mining["case_times"],
+                "insights": mining["insights"],
             }
         )
     a, b = sides
@@ -755,6 +1160,18 @@ async def compare_process_mining(
             higher_is_better=False,
             a_label=_transition_label(slowest_a),
             b_label=_transition_label(slowest_b),
+        ),
+        _metric(
+            "total_wait_seconds",
+            a["bottlenecks"]["total_wait_seconds"],
+            b["bottlenecks"]["total_wait_seconds"],
+            higher_is_better=False,
+        ),
+        _metric(
+            "rework_repeats",
+            float(a["conformance"]["repeat_classification"]["rework"]),
+            float(b["conformance"]["repeat_classification"]["rework"]),
+            higher_is_better=False,
         ),
         _metric(
             "variant_count",

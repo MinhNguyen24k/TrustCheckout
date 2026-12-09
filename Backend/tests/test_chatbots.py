@@ -67,7 +67,11 @@ def test_public_specific_plan_price(client):
     body = response.json()
     assert body["matched"] is True
     assert "799.000 ₫" in body["answer"]
-    assert "10 website" in body["answer"]
+    # Batch 26.28: Growth = 10 organizations + 100 browser
+    # scans/month; 1 website per organization, audits unlimited.
+    assert "10 tổ chức" in body["answer"]
+    assert "100 lượt quét trình duyệt/tháng" in body["answer"]
+    assert "1 website" in body["answer"]
 
 
 def test_public_modules_question(client):

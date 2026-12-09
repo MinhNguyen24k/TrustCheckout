@@ -109,11 +109,11 @@ function Pricing({ c, lang }: { c: (typeof landingCopy)['vi']; lang: 'vi' | 'en'
       ) : (
         <div className="mx-auto grid max-w-5xl items-stretch gap-4 lg:grid-cols-4">
           {plans.map((plan: Plan) => {
-            // Growth is the featured plan (batch 26.10): gradient
+            // Featured ("best value") plan from the API flag
+            // (batch 26.29, admin-chosen — not hardcoded): gradient
             // border, tinted body, floating gradient badge, gradient
-            // CTA and a soft teal glow, slightly enlarged — it reads
-            // as the pick at a glance instead of just a heavier border.
-            const featured = plan.code === 'growth'
+            // CTA and a soft teal glow, slightly enlarged.
+            const featured = plan.is_featured
             const inner = (
               <>
                 <h4 className="text-[17px] font-bold">{plan.name}</h4>
@@ -152,17 +152,25 @@ function Pricing({ c, lang }: { c: (typeof landingCopy)['vi']; lang: 'vi' | 'en'
                   {planDescription(plan.code, lang, plan.description)}
                 </p>
                 <ul className="mt-5 grid flex-1 gap-2.5 text-sm">
+                  {/* Batch 26.28: plan limits are only organizations +
+                      browser scans/month (1 website per organization
+                      for every plan, audits unlimited). */}
                   <li className="flex gap-2">
                     <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
-                    {plan.max_websites}{' '}
-                    {plan.max_websites === 1 ? c.websiteOne : c.websitesUnit}
+                    {plan.max_organizations === null
+                      ? `${c.unlimited} ${c.orgsUnit}`
+                      : `${plan.max_organizations} ${
+                          plan.max_organizations === 1 ? c.orgOne : c.orgsUnit
+                        }`}
                   </li>
                   <li className="flex gap-2">
                     <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
-                    {plan.max_audits_per_month === null
-                      ? `${c.unlimited} ${c.auditsPerMonth}`
-                      : `${plan.max_audits_per_month} ${
-                          plan.max_audits_per_month === 1 ? c.auditPerMonth : c.auditsPerMonth
+                    {plan.max_browser_scans_per_month === null
+                      ? `${c.unlimited} ${c.browserScansPerMonth}`
+                      : `${plan.max_browser_scans_per_month} ${
+                          plan.max_browser_scans_per_month === 1
+                            ? c.browserScanPerMonth
+                            : c.browserScansPerMonth
                         }`}
                   </li>
                   {plan.features

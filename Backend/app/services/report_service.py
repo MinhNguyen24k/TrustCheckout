@@ -58,6 +58,7 @@ from app.services import (
     journey_service,
     process_mining_service,
     recommendation_service,
+    report_assessment,
     risk_service,
     settings_service,
     website_service,
@@ -2015,6 +2016,7 @@ async def generate_report(
     start: datetime | None = None,
     end: datetime | None = None,
     session_timeout_minutes: int = 30,
+    audience: str = "staff",
 ) -> Report:
     """Validate the scope, collect the real data, and store the
     report snapshot. The caller commits (as the other generate
@@ -2052,6 +2054,8 @@ async def generate_report(
         if website_id is not None and run.website_id != website_id:
             raise HTTPException(status_code=404, detail="Detection run not found for this website")
         website_id = run.website_id
+    if audience not in ("management", "staff"):
+        raise HTTPException(status_code=422, detail="audience must be management or staff")
     website = await _validate_scope(db, organization_id, website_id, dataset_id, audit_job_id)
     generated_at = datetime.now(UTC)
     # Batch 26.12: the unified narrative is written in the org's
@@ -2081,6 +2085,9 @@ async def generate_report(
         detection_run_id,
         language=language,
     )
+    content["audience"] = audience
+    content["scope"]["audience"] = audience
+    content["section_assessments"] = report_assessment.section_assessments(content)
     label = REPORT_TYPE_LABELS[report_type]
     scope_name = website.name if website is not None else organization_name
     report = Report(
@@ -2126,6 +2133,7 @@ def report_response(
         "organization_id": str(report.organization_id),
         "website_id": str(report.website_id) if report.website_id else None,
         "report_type": report.report_type.value,
+        "audience": report_assessment.report_audience(report),
         "label": REPORT_TYPE_LABELS[report.report_type],
         "status": report.status,
         "title": report.title,
@@ -2138,7 +2146,12 @@ def report_response(
         "created_at": report.created_at.isoformat() if report.created_at else None,
     }
     if include_content:
-        body["content"] = report.content
+        # Old snapshots gain audience + per-section verdicts at
+        # render time; the stored snapshot is never mutated.
+        content = dict(report.content) if isinstance(report.content, dict) else {}
+        content.setdefault("audience", report_assessment.report_audience(report))
+        content["section_assessments"] = report_assessment.section_assessments(content)
+        body["content"] = content
     return body
 
 
@@ -2204,7 +2217,7 @@ def _fmt(value: object) -> object:
     return value
 
 
-def build_csv(report: Report) -> tuple[str, str]:
+def build_csv(report: Report, audience: str | None = None, language: str = "vi") -> tuple[str, str]:
     """Return (filename, csv text) for a stored report. Each report
     type exports one table, documented here and in DECISIONS.md:
 
@@ -2356,29 +2369,107 @@ def build_csv(report: Report) -> tuple[str, str]:
         rows = [[key, _fmt(value)] for key, value in summary.items()]
         return filename, _csv_text(["metric", "value"], rows)
     if report_type == ReportType.UNIFIED:
+        # Batch 26.32: management CSV = metrics + conclusion +
+        # actions + per-section verdicts; staff CSV adds every
+        # detailed table row. One language throughout.
+        lang = language if language in ("vi", "en") else "vi"
+        aud = (
+            audience
+            if audience in ("management", "staff")
+            else report_assessment.report_audience(report)
+        )
+        filename = f"report_unified_{aud}_{short_id}.csv"
         summary = report.summary or {}
-        rows = [[key, _fmt(value)] for key, value in summary.items()]
+        rows = [["audience", aud]]
+        rows += [[key, _fmt(value)] for key, value in summary.items()]
         narrative = sections.get("narrative", {})
         if isinstance(narrative, dict):
             meaning = narrative.get("meaning", {})
-            if isinstance(meaning, dict) and meaning.get("vi"):
-                rows.append(["narrative_meaning", meaning["vi"]])
-            for issue in (narrative.get("issues", {}) or {}).get("vi", []) or []:
+            if isinstance(meaning, dict) and meaning.get(lang):
+                rows.append(["narrative_meaning", meaning[lang]])
+            for issue in (narrative.get("issues", {}) or {}).get(lang, []) or []:
                 if isinstance(issue, dict):
-                    rows.append(
-                        [
-                            "issue",
-                            f"[{issue.get('severity')}] {issue.get('where')}: {issue.get('text')}",
-                        ]
-                    )
-            for cause in (narrative.get("causes", {}) or {}).get("vi", []) or []:
+                    rows.append(["issue", f"{issue.get('where')}: {issue.get('text')}"])
+            for cause in (narrative.get("causes", {}) or {}).get(lang, []) or []:
                 if isinstance(cause, dict):
-                    rows.append(["cause", f"{cause.get('evidence')}: {cause.get('text')}"])
+                    rows.append(["cause", cause.get("text")])
             for action in narrative.get("actions", []) or []:
                 if isinstance(action, dict):
-                    title = (action.get("title") or {}).get("vi") or ""
-                    impact = (action.get("expected_impact") or {}).get("vi") or ""
-                    rows.append(["action", f"{title} — {impact}"])
+                    title = (action.get("title") or {}).get(lang) or ""
+                    act = (action.get("action") or {}).get(lang) or ""
+                    impact = (action.get("expected_impact") or {}).get(lang) or ""
+                    rows.append(["action", f"{title} — {act} — {impact}"])
+        for name, verdict in report_assessment.section_assessments(content).items():
+            text = verdict.get(lang) or {}
+            rows.append(
+                [
+                    f"assessment_{name}",
+                    f"{verdict.get('verdict')}/{verdict.get('severity')}: "
+                    f"{text.get('conclusion', '')}",
+                ]
+            )
+            for problem in text.get("problems") or []:
+                rows.append([f"assessment_{name}_problem", problem])
+            for i, step in enumerate(text.get("steps") or [], 1):
+                rows.append([f"assessment_{name}_step_{i}", step])
+        if aud == "staff":
+
+            def act(v):
+                if lang == "vi":
+                    return report_assessment.ACTIVITY_VI.get(str(v), str(v))
+                return str(v)
+
+            for f in (sections.get("findings") or {}).get("findings", []) or []:
+                rows.append(
+                    [
+                        "finding_detail",
+                        f"{f.get('rule_id')} | {f.get('category')} | {f.get('severity')} | "
+                        f"{f.get('status')} | {f.get('confidence')} | {f.get('page_url')}",
+                    ]
+                )
+            journey = sections.get("journey") or {}
+            for step in journey.get("funnel", []) or []:
+                rows.append(
+                    [
+                        "journey_step",
+                        f"{act(step.get('activity'))} | {step.get('sessions_reached')} | "
+                        f"{step.get('overall_conversion')}",
+                    ]
+                )
+            mining = sections.get("process_mining") or {}
+            for edge in (mining.get("dfg") or {}).get("edges", []) or []:
+                rows.append(
+                    [
+                        "mining_edge",
+                        f"{act(edge.get('from_activity'))} -> {act(edge.get('to_activity'))} | "
+                        f"{edge.get('count')}",
+                    ]
+                )
+            for variant in mining.get("variants", []) or []:
+                rows.append(
+                    [
+                        "mining_variant",
+                        " -> ".join(act(a) for a in variant.get("activities", []))
+                        + f" | {variant.get('trace_count')}",
+                    ]
+                )
+            for a in (sections.get("risk") or {}).get("assessments", []) or []:
+                score = a.get("score")
+                score_text = round(score, 1) if isinstance(score, float) else score
+                rows.append(
+                    ["risk_assessment", f"{score_text} | {a.get('band')} | {a.get('status')}"]
+                )
+            for r in (sections.get("recommendations") or {}).get("items", []) or []:
+                title = r.get("title") or ""
+                if lang == "vi":
+                    title = recommendation_service.FINDING_TITLE_VI.get(title, title)
+                rows.append(
+                    [
+                        "recommendation_detail",
+                        f"{title} | {r.get('source_type')} | {r.get('status')} | "
+                        f"{r.get('priority')} | {r.get('bps_score')}",
+                    ]
+                )
         return filename, _csv_text(["metric", "value"], rows)
     # improvement_progress
     items = sections.get("recommendations", {}).get("items", [])

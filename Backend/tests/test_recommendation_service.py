@@ -248,10 +248,11 @@ def test_vi_bottleneck_seconds_and_fitness_clause():
     assert texts["suggested_action"] == (
         "Điều tra vì sao khách phải chờ giữa Xem sản phẩm và Hoàn tất đơn hàng "
         "(trang chậm, thêm bước, hướng dẫn chưa rõ) rồi rút ngắn hoặc bỏ "
-        "bước chờ, sau đó chạy lại process mining."
+        "bước chờ, sau đó chạy lại khai phá quy trình."
     )
     assert texts["expected_outcome"] == (
-        "Thời gian chờ trung vị trên chuyển đổi này giảm và nhiều case đi theo phễu chuẩn hơn."
+        "Thời gian chờ trung vị trên chuyển đổi này giảm và nhiều "
+        "trường hợp đi theo phễu chuẩn hơn."
     )
 
 
@@ -579,3 +580,25 @@ def test_build_candidates_orders_direct_harm_before_scarcity():
     assert candidates[1]["evidence"]["fix_priority_rank"] == 3
     assert candidates[0]["bps"]["components"]["feasibility"] == 60.0
     assert candidates[1]["bps"]["components"]["feasibility"] == 80.0
+
+
+def test_vi_finding_known_engine_title_is_translated():
+    rec = _row(
+        RecommendationSource.FINDING,
+        {
+            "category": "scarcity",
+            "severity": "medium",
+            "rule_id": "SC-01",
+            "rule_name": "Low stock claim",
+            "page_url": "https://example.com/checkout",
+            "matched_text": "Only 2 left in stock",
+            "same_rule_counted_findings": 1,
+            "total_counted_findings": 10,
+        },
+        title="Scarcity message: only a few items left",
+    )
+    texts = localise_recommendation_texts(rec, "vi")
+    assert texts["title"] == "Thông điệp khan hiếm: chỉ còn vài sản phẩm"
+    assert localise_recommendation_texts(rec, "en")["title"] == (
+        "Scarcity message: only a few items left"
+    )

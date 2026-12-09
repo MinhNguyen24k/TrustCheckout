@@ -168,3 +168,25 @@ def test_blank_lines_are_skipped_and_row_limit_is_enforced():
     assert result.valid_rows == 2
     with pytest.raises(ValueError, match="more than 1 data rows"):
         validation.validate_rows(content, MAPPING, set(), 1)
+
+
+def test_order_lifecycle_columns_and_activity_normalization():
+    content = (
+        "event_id,mã đơn hàng,hoạt động,thời gian,người thực hiện,vai trò\n"
+        "e1,DH1,xác nhận đơn,2026-11-02T10:00:00Z,An,Kho\n"
+        "e2,DH1,đóng gói,2026-11-02T11:00:00Z,An,Kho\n"
+        "e3,DH1,giao thành công,2026-11-03T11:00:00Z,Bình,Giao hàng\n"
+    ).encode()
+    columns = validation.detect_columns(content)
+    mapping = validation.suggest_mapping(columns)
+    assert mapping["mã đơn hàng"] == "case_id"
+    assert mapping["người thực hiện"] == "resource"
+    assert mapping["vai trò"] == "resource_role"
+    result = validation.validate_rows(content, mapping, set(), 100)
+    assert result.valid_rows == 3
+    assert [e["activity"] for e in result.valid_events] == [
+        "Order Confirmed",
+        "Order Packed",
+        "Order Delivered",
+    ]
+    assert result.valid_events[0]["attributes"]["resource_role"] == "Kho"

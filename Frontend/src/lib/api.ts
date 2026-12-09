@@ -496,6 +496,13 @@ export const processMiningApi = {
         { params },
       ),
     ),
+  insights: (orgId: string, websiteId: string, params?: Record<string, string>) =>
+    req<Record<string, unknown>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/insights`,
+        { params },
+      ),
+    ),
   compare: (
     orgId: string,
     websiteId: string,
@@ -588,14 +595,14 @@ export const recommendationApi = {
 export const reportApi = {
   create: (
     orgId: string,
-    body: { report_type: string; website_id?: string },
+    body: { report_type: string; website_id?: string; audience?: string },
   ) => req<Report>(() => api.post(`/organizations/${orgId}/reports`, body)),
   list: (orgId: string) =>
     req<Page<Report>>(() => api.get(`/organizations/${orgId}/reports`)),
   get: (orgId: string, reportId: string) =>
     req<Report>(() => api.get(`/organizations/${orgId}/reports/${reportId}`)),
-  exportUrl: (orgId: string, reportId: string, format: string) =>
-    `${API_URL}/api/v1/organizations/${orgId}/reports/${reportId}/export?format=${format}`,
+  exportUrl: (orgId: string, reportId: string, format: string, audience?: string) =>
+    `${API_URL}/api/v1/organizations/${orgId}/reports/${reportId}/export?format=${format}${audience ? `&audience=${audience}` : ''}`,
 }
 
 export const settingsApi = {
