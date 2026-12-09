@@ -22,6 +22,7 @@ import {
   statusVariant,
   useWebsites,
 } from '@/components/common'
+import { DarkPatternMethod } from '@/components/DarkPatternMethod'
 import { Alert, Badge, Label } from '@/components/ui/misc'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -463,6 +464,8 @@ export function AuditsPage() {
   return (
     <>
       <PageHeader title={s.title} description={s.desc} />
+
+      <DarkPatternMethod />
 
       <div className="mb-6 flex flex-wrap items-center gap-3">
         <span className="text-sm font-medium">{s.pickWebsite}:</span>

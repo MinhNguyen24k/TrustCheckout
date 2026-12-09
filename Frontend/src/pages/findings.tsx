@@ -19,6 +19,7 @@ import {
   fmtDate,
   statusVariant,
 } from '@/components/common'
+import { DarkPatternMethod } from '@/components/DarkPatternMethod'
 import { Alert, Badge, Label } from '@/components/ui/misc'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -230,6 +231,8 @@ export function FindingsPage() {
   return (
     <>
       <PageHeader title={s.title} description={s.desc} />
+
+      <DarkPatternMethod />
 
       <Card className="mb-6">
         <CardContent className="grid gap-4 pt-6 md:grid-cols-3">
