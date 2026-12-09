@@ -40,7 +40,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     title: 'Gói & Thanh toán',
     desc: 'Mua gói qua chuyển khoản ngân hàng SePay. Gói chỉ được kích hoạt khi máy chủ SePay gửi webhook đã xác minh — bạn chuyển khoản theo hướng dẫn rồi theo dõi trạng thái đơn hàng.',
     plans: 'Các gói',
-    sample: 'Sample',
     current: 'Gói hiện tại',
     noSubscription: 'Chưa có gói trả phí — đang dùng gói Free mặc định.',
     entitlements: 'Hạn mức sử dụng',
@@ -89,7 +88,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     title: 'Pricing & Billing',
     desc: 'Buy a plan via SePay bank transfer. A plan activates only when SePay\'s server sends a verified webhook — you transfer following the instructions, then watch the order status.',
     plans: 'Plans',
-    sample: 'Sample',
     current: 'Current subscription',
     noSubscription: 'No paid plan yet — using the default Free plan.',
     entitlements: 'Usage limits',
@@ -433,9 +431,6 @@ export function BillingPage() {
                 <CardHeader>
                   <CardTitle className="flex flex-wrap items-center gap-2">
                     {plan.name}
-                    {plan.is_sample ? (
-                      <Badge variant="secondary">{s.sample}</Badge>
-                    ) : null}
                     {isCurrent ? (
                       <Badge variant="success">Active</Badge>
                     ) : null}

@@ -143,11 +143,6 @@ function Pricing({ c, lang }: { c: (typeof landingCopy)['vi']; lang: 'vi' | 'en'
                     {c.perMonth}
                   </p>
                 ) : null}
-                {plan.is_sample ? (
-                  <span className="mt-2 inline-flex w-fit rounded-md bg-secondary px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
-                    {c.sample}
-                  </span>
-                ) : null}
                 <p className="mt-2 text-sm leading-relaxed text-muted-foreground">
                   {planDescription(plan.code, lang, plan.description)}
                 </p>

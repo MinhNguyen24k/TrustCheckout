@@ -73,7 +73,6 @@ export interface LandingCopy {
   saveTwoMonths: string
   trialNote: string
   bestValue: string
-  sample: string
   unlimited: string
   orgOne: string
   orgsUnit: string
@@ -343,7 +342,6 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     saveTwoMonths: 'Tiết kiệm 2 tháng — trả 10 tháng, dùng 12 tháng',
     trialNote: '14 ngày dùng thử · hủy bất cứ lúc nào',
     bestValue: 'Đáng giá nhất',
-    sample: 'Sample',
     unlimited: 'Không giới hạn',
     orgOne: 'tổ chức',
     orgsUnit: 'tổ chức',
@@ -668,7 +666,6 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     saveTwoMonths: 'Save 2 months — pay for 10, use 12',
     trialNote: '14-day free trial · cancel anytime',
     bestValue: 'Best value',
-    sample: 'Sample',
     unlimited: 'Unlimited',
     orgOne: 'organization',
     orgsUnit: 'organizations',

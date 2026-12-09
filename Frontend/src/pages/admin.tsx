@@ -168,7 +168,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     planCreated: 'Đã tạo gói.',
     planDeleted: 'Đã xóa gói.',
     seededPlanNote:
-      'Gói mẫu (Free / Starter / Growth / Enterprise) không xóa được.',
+      'Gói mặc định (Free / Starter / Growth / Enterprise) không xóa được.',
     featuredPlan: 'Đáng giá nhất',
     setFeatured: 'Chọn đáng giá nhất',
     featuredSuggestion:
@@ -343,7 +343,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     planCreated: 'Plan created.',
     planDeleted: 'Plan deleted.',
     seededPlanNote:
-      'Sample plans (Free / Starter / Growth / Enterprise) cannot be deleted.',
+      'Built-in plans (Free / Starter / Growth / Enterprise) cannot be deleted.',
     featuredPlan: 'Best value',
     setFeatured: 'Set best value',
     featuredSuggestion:
