@@ -25,6 +25,7 @@ import type {
   ImportJob,
   Member,
   ModuleStatus,
+  NotificationList,
   OrgSettings,
   Organization,
   Overview,
@@ -767,6 +768,16 @@ export const chatApi = {
         website_id: websiteId ?? null,
       }),
     ),
+}
+
+/* ---------------- Notifications (batch 26.41) ---------------- */
+
+export const notificationApi = {
+  list: () => req<NotificationList>(() => api.get('/notifications')),
+  markRead: (id: string) =>
+    req<{ marked_read: number }>(() => api.post(`/notifications/${id}/read`)),
+  markAllRead: () =>
+    req<{ marked_read: number }>(() => api.post('/notifications/read-all')),
 }
 
 export type { ModuleStatus }

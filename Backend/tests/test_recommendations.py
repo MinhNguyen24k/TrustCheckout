@@ -463,12 +463,12 @@ def test_list_and_get_lang_vi_renders_vietnamese(client, monkeypatch):
         "Điều tra chuyển đổi chậm nhất: Xem sản phẩm → Hoàn tất đơn hàng"
     )
     assert "1200 giây" in bottleneck["problem_description"]
-    # Finding title stays the stored English engine title; the
-    # problem is Vietnamese and has no explanation clause.
+    # Batch 26.31: the fixed engine finding title is translated too;
+    # the problem is Vietnamese and has no explanation clause.
     # Batch #25: PR-01 is a forced_action finding now, so the
     # Vietnamese label and action are the forced_action ones.
     pr01 = next(item for item in vi.json()["items"] if item["evidence"].get("rule_id") == "PR-01")
-    assert pr01["title"] == default_items[pr01["source_key"]]["title"]
+    assert pr01["title"] == "Tiện ích trả phí được chọn sẵn"
     assert pr01["problem_description"].startswith("Phát hiện ép buộc hành động đã xác nhận (PR-01)")
     assert pr01["suggested_action"] == (
         "Bỏ bước ép buộc trên https://shop.example.com/checkout "
@@ -515,3 +515,65 @@ def test_invalid_lang_is_422(client, monkeypatch):
     base = _base_url(org["id"], website["id"])
     assert client.get(base, params={"lang": "fr"}).status_code == 422
     assert client.post(base + "/generate?lang=de").status_code == 422
+
+
+def test_assignment_emails_new_assignee_only(client, monkeypatch, tmp_path):
+    """Batch 26.41: handing a recommendation to a NEW assignee emails
+    that person (title, website, due date, link); re-saving the same
+    assignee and unassigning send nothing, and an SMTP outage never
+    breaks the assignment itself."""
+    from tests.conftest import enable_email
+    from tests.test_email import FakeSMTP, _all_messages, _patch_smtp
+
+    org, website, job, dataset, owner_email = _setup(client, monkeypatch)
+    _confirm_findings(client, org["id"], {"PR-01"})
+    created = _generate(client, org["id"], website["id"]).json()["created"]
+    rec = created[0]
+    url = _base_url(org["id"], website["id"]) + f"/{rec['id']}"
+
+    member_email = unique_email("assignee")
+    register_verified(client, member_email)
+    seed_member(tmp_path, org["id"], member_email, "admin")
+    login(client, owner_email)
+    members = client.get(f"/api/v1/organizations/{org['id']}/members").json()["items"]
+    member_id = next(m["user_id"] for m in members if m["email"] == member_email)
+    owner_id = next(m["user_id"] for m in members if m["email"] == owner_email)
+
+    # Email on only now: enabling it earlier would hide the dev
+    # verification URL the registration helpers rely on.
+    enable_email(monkeypatch)
+    _patch_smtp(monkeypatch)
+    FakeSMTP.instances.clear()
+    assigned = client.patch(url, json={"assignee_id": member_id, "due_date": "2026-12-31"})
+    assert assigned.status_code == 200, assigned.text
+    messages = _all_messages()
+    assert len(messages) == 1
+    assert messages[0]["To"] == member_email
+    text = messages[0].get_content()
+    assert "2026-12-31" in text
+    assert "/app/recommendations" in text
+
+    # The assignee also sees it in the web app (batch 26.41).
+    login(client, member_email)
+    notes = client.get("/api/v1/notifications")
+    assert notes.status_code == 200, notes.text
+    assert notes.json()["unread_count"] == 1
+    note = notes.json()["items"][0]
+    assert note["type"] == "recommendation_assigned"
+    assert note["link"] == "/app/recommendations"
+    assert "2026-12-31" in (note["body"] or "")
+    assert client.post(f"/api/v1/notifications/{note['id']}/read").status_code == 200
+    assert client.get("/api/v1/notifications").json()["unread_count"] == 0
+    login(client, owner_email)
+    assert client.get("/api/v1/notifications").json()["unread_count"] == 0
+
+    # Re-saving the same assignee and unassigning send nothing.
+    assert client.patch(url, json={"assignee_id": member_id}).status_code == 200
+    assert client.patch(url, json={"assignee_id": None}).status_code == 200
+    assert len(_all_messages()) == 1
+
+    # A mail outage must not break handing the work to someone else.
+    FakeSMTP.fail_send = True
+    reassigned = client.patch(url, json={"assignee_id": owner_id})
+    assert reassigned.status_code == 200, reassigned.text
+    assert reassigned.json()["assignee_id"] == owner_id

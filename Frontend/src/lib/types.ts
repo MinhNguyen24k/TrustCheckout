@@ -683,3 +683,21 @@ export interface PublicTopic {
   topic: string
   sample_question: string
 }
+
+export interface UserNotification {
+  id: string
+  organization_id?: string | null
+  type: string
+  title: string
+  body?: string | null
+  link?: string | null
+  entity_type?: string | null
+  entity_id?: string | null
+  read_at?: string | null
+  created_at: string
+}
+
+export interface NotificationList {
+  items: UserNotification[]
+  unread_count: number
+}

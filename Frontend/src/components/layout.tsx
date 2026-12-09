@@ -34,6 +34,7 @@ import { Label } from './ui/misc'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from './ui/select'
 import { orgApi } from '@/lib/api'
 import { AssistantPanel } from '@/components/chat'
+import { NotificationBell } from './NotificationBell'
 
 const nav = [
   { to: '/app', icon: LayoutDashboard, key: 'overview' as const, end: true },
@@ -151,6 +152,7 @@ export function AppLayout() {
             </Button>
           </div>
           <div className="ml-auto flex items-center gap-1">
+            <NotificationBell />
             <Button
               variant="ghost"
               size="icon"

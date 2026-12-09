@@ -18,6 +18,7 @@ from app.api.v1 import (
     findings,
     health,
     journey,
+    notifications,
     organizations,
     overview,
     process_mining,
@@ -68,3 +69,4 @@ router.include_router(settings.router)
 router.include_router(billing.router)
 router.include_router(billing.org_router)
 router.include_router(chat.router)
+router.include_router(notifications.router)

@@ -76,6 +76,7 @@ TEMPLATE_PAYMENT_RECEIPT = "payment_receipt"
 TEMPLATE_AUDIT_COMPLETED = "audit_completed"
 TEMPLATE_RISK_COMPUTED = "risk_computed"
 TEMPLATE_RECOMMENDATION_APPROVED = "recommendation_approved"
+TEMPLATE_RECOMMENDATION_ASSIGNED = "recommendation_assigned"
 
 # Risk-band labels per language, for notification subjects/bodies.
 BAND_LABELS: dict[str, dict[str, str]] = {
@@ -591,5 +592,61 @@ async def notify_recommendation_approved(
     except Exception:
         logger.exception(
             "Recommendation-approved notification failed for recommendation %s", rec.id
+        )
+        return False
+
+
+async def notify_recommendation_assigned(
+    db: AsyncSession, settings: Settings, rec, website
+) -> bool:
+    """Email the new assignee that a recommendation was assigned to
+    them (batch 26.41). Unlike the org-wide notifications above this
+    is a direct transactional mail to the one person handed the
+    work, so it is not gated by an org opt-in toggle — without it
+    the assignee had no way to know. Language is the org's
+    ``default_language``. Returns True when the mail was sent. Best
+    effort: never raises. ``rec`` is a ``Recommendation`` row whose
+    ``assignee_id`` is already the new assignee and ``website`` its
+    ``Website`` (or None)."""
+    try:
+        if rec.assignee_id is None:
+            return False
+        assignee = await db.get(User, rec.assignee_id)
+        if assignee is None:
+            return False
+        from app.services.recommendation_service import localise_recommendation_texts
+
+        language = await _org_language(db, rec.organization_id)
+        title = localise_recommendation_texts(rec, language).get("title", rec.title)
+        website_url = website.url if website is not None else str(rec.website_id)
+        if rec.due_date is not None:
+            due_date_line = (
+                f"Hạn hoàn thành: {rec.due_date.isoformat()}"
+                if language == "vi"
+                else f"Due date: {rec.due_date.isoformat()}"
+            )
+        else:
+            due_date_line = ""
+        return await send_email(
+            db,
+            settings,
+            to=assignee.email,
+            template=TEMPLATE_RECOMMENDATION_ASSIGNED,
+            language=language,
+            context={
+                "name": assignee.name,
+                "title": title,
+                "website_url": website_url,
+                "due_date_line": due_date_line,
+                "recommendation_url": (
+                    f"{settings.frontend_base_url.rstrip('/')}/app/recommendations"
+                ),
+            },
+            user_id=assignee.id,
+            organization_id=rec.organization_id,
+        )
+    except Exception:
+        logger.exception(
+            "Recommendation-assigned notification failed for recommendation %s", rec.id
         )
         return False

@@ -1,0 +1,16 @@
+Subject: [TrustCheckout] Bạn được giao một khuyến nghị: {title}
+
+Chào {name},
+
+Bạn vừa được giao phụ trách khuyến nghị sau đây:
+
+{title}
+
+Website: {website_url}
+{due_date_line}
+Xem và xử lý tại trang Khuyến nghị:
+
+{recommendation_url}
+
+Trân trọng,
+Đội ngũ TrustCheckout

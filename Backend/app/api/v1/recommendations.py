@@ -46,7 +46,12 @@ from app.schemas.recommendations import (
     RecommendationResponse,
     UpdateRecommendationRequest,
 )
-from app.services import email_service, recommendation_service, website_service
+from app.services import (
+    email_service,
+    notification_service,
+    recommendation_service,
+    website_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -218,10 +223,12 @@ async def update_recommendation(
     body: UpdateRecommendationRequest,
     org_and_member: Annotated[tuple, Depends(require_permission("recommendation.update"))],
     db: Annotated[AsyncSession, Depends(get_db)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ):
     org, _ = org_and_member
-    await website_service.get_website(db, org.id, website_id)
+    website = await website_service.get_website(db, org.id, website_id)
     rec = await recommendation_service.get_recommendation(db, org.id, website_id, recommendation_id)
+    previous_assignee_id = rec.assignee_id
     fields = body.model_fields_set
     updated = await recommendation_service.update_recommendation(
         db,
@@ -236,5 +243,26 @@ async def update_recommendation(
         suggested_action=body.suggested_action,
         expected_outcome=body.expected_outcome,
     )
+    # Batch 26.41: the in-app notification commits together with the
+    # assignment; the email below is best effort after the commit.
+    assigned_to_new_person = (
+        updated.assignee_id is not None and updated.assignee_id != previous_assignee_id
+    )
+    if assigned_to_new_person:
+        await notification_service.create_recommendation_assignment_notification(
+            db, updated, website
+        )
     await db.commit()
+    # Batch 26.41: email the assignee when the work is handed to a
+    # NEW person — not on unassign, and not when the same person is
+    # re-saved. Best effort after the commit, like the approval
+    # mail: a mail failure must never undo the assignment.
+    if assigned_to_new_person:
+        try:
+            await email_service.notify_recommendation_assigned(db, settings, updated, website)
+        except Exception:
+            logger.exception(
+                "Recommendation-assigned notification failed for recommendation %s",
+                updated.id,
+            )
     return _to_response(updated)

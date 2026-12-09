@@ -29,13 +29,6 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/misc'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
   Table,
   TableBody,
   TableCell,
@@ -68,6 +61,8 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     assignee: 'Người phụ trách',
     dueDate: 'Hạn hoàn thành',
     unassigned: 'Chưa giao',
+    membersLoading: 'Đang tải danh sách thành viên…',
+    membersError: 'Không tải được danh sách thành viên. Hãy đóng và mở lại chi tiết.',
     saveAssignment: 'Lưu giao việc',
     details: 'Chi tiết khuyến nghị',
     noRecs: 'Chưa có khuyến nghị nào cho website này. Nhấn “Tạo khuyến nghị” để tạo từ dữ liệu thật.',
@@ -209,6 +204,8 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     assignee: 'Assignee',
     dueDate: 'Due date',
     unassigned: 'Unassigned',
+    membersLoading: 'Loading members…',
+    membersError: 'Could not load the member list. Close and reopen the details.',
     saveAssignment: 'Save assignment',
     details: 'Recommendation details',
     noRecs: 'No recommendations for this website yet. Click “Generate recommendations” to build them from real data.',
@@ -1191,22 +1188,31 @@ function RecommendationDialog({
                 <div className="grid gap-3 md:grid-cols-2">
                   <div className="space-y-1">
                     <Label>{s.assignee}</Label>
-                    <Select
-                      value={assigneeId || 'none'}
-                      onValueChange={(v) => setAssigneeId(v === 'none' ? '' : v)}
+                    {/* Native select (batch 26.41): the Radix dropdown
+                        inside this scrollable dialog did not show the
+                        member list for Alan — only "Chưa giao". */}
+                    <select
+                      className="flex h-10 w-full rounded-md border border-input bg-background px-3 py-2 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                      value={assigneeId}
+                      onChange={(e) => setAssigneeId(e.target.value)}
+                      disabled={membersQuery.isLoading}
                     >
-                      <SelectTrigger>
-                        <SelectValue placeholder={s.unassigned} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="none">{s.unassigned}</SelectItem>
-                        {(membersQuery.data?.items ?? []).map((m) => (
-                          <SelectItem key={m.user_id} value={m.user_id}>
-                            {m.name ? `${m.name} (${m.email})` : m.email} — {roleLabel(m.role, s)}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
+                      <option value="">{s.unassigned}</option>
+                      {(membersQuery.data?.items ?? []).map((m) => (
+                        <option key={m.user_id} value={m.user_id}>
+                          {m.name ? `${m.name} (${m.email})` : m.email} — {roleLabel(m.role, s)}
+                        </option>
+                      ))}
+                      {assigneeId &&
+                      !(membersQuery.data?.items ?? []).some((m) => m.user_id === assigneeId) ? (
+                        <option value={assigneeId}>{assigneeId}</option>
+                      ) : null}
+                    </select>
+                    {membersQuery.isLoading ? (
+                      <p className="text-xs text-muted-foreground">{s.membersLoading}</p>
+                    ) : membersQuery.isError ? (
+                      <p className="text-xs text-destructive">{s.membersError}</p>
+                    ) : null}
                   </div>
                   <div className="space-y-1">
                     <Label>{s.dueDate}</Label>

@@ -101,6 +101,9 @@ const dict = {
     createdAt: 'Ngày tạo',
     actions: 'Thao tác',
     chatAssistant: 'Trợ lý AI',
+    notifications: 'Thông báo',
+    notificationsEmpty: 'Chưa có thông báo nào.',
+    notificationsMarkAllRead: 'Đánh dấu tất cả đã đọc',
     chatSalesTitle: 'Hỏi về TrustCheckout',
     chatSalesBotNote:
       'Trợ lý ảo (bot) — trả lời theo tài liệu sản phẩm, không phải nhân viên thật.',
@@ -205,6 +208,9 @@ const dict = {
     createdAt: 'Created',
     actions: 'Actions',
     chatAssistant: 'AI Assistant',
+    notifications: 'Notifications',
+    notificationsEmpty: 'No notifications yet.',
+    notificationsMarkAllRead: 'Mark all as read',
     chatSalesTitle: 'Ask about TrustCheckout',
     chatSalesBotNote:
       'Virtual assistant (bot) — answers from product documentation, not a human agent.',

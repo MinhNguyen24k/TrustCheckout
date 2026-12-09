@@ -1,0 +1,16 @@
+Subject: [TrustCheckout] A recommendation was assigned to you: {title}
+
+Hi {name},
+
+You have just been assigned the following recommendation:
+
+{title}
+
+Website: {website_url}
+{due_date_line}
+See and work on it on the Recommendations page:
+
+{recommendation_url}
+
+Best regards,
+The TrustCheckout team

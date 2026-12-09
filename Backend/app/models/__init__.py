@@ -42,6 +42,7 @@ from app.models.identity import (  # noqa: F401
     Session,
     User,
 )
+from app.models.notifications import UserNotification  # noqa: F401
 from app.models.recommendations import (  # noqa: F401
     Recommendation,
     RecommendationHistory,
@@ -110,4 +111,5 @@ __all__ = [
     "EmailLog",
     "EmailLogStatus",
     "AdminActionLog",
+    "UserNotification",
 ]

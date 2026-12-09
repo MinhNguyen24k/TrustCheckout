@@ -1,31 +1,37 @@
-# Batch 26.40 — Hiện rõ cách xác định dark pattern
+# Batch 26.41 — Thông báo giao việc khuyến nghị (email + trong web)
+
+Alan phát hiện giao việc khuyến nghị mà người được giao không thấy
+thông báo, và ô Người phụ trách chỉ hiện "Chưa giao".
 
 ## Thay đổi
-- Thêm component dùng chung `Frontend/src/components/DarkPatternMethod.tsx`:
-  mục "Cách xác định dark pattern" / "How dark patterns are determined".
-- Hiện ở đầu trang Kiểm toán website (`audits.tsx`) và trang Phát hiện
-  Dark Pattern (`findings.tsx`), trước khi người dùng quét/xem phát hiện.
-- Nội dung (VI/EN đầy đủ, theo ngôn ngữ giao diện):
-  - Quét mã HTML của trang đang hiển thị (nội dung + cấu trúc: ô tích
-    sẵn, lựa chọn chọn sẵn); phần tử ẩn không bị quét.
-  - Ảnh chụp màn hình chỉ lưu làm bằng chứng, không phân tích ảnh.
-  - 15 quy tắc thuộc 7 loại (Khan hiếm, Gấp gáp, Lén lút, Ép buộc hành
-    động, Đánh lạc hướng, Bằng chứng xã hội, Cản trở) kèm ví dụ điều
-    kiện gắn cờ, ví dụ "chỉ còn 1–10 sản phẩm", đếm ngược, tích sẵn,
-    phí phát sinh lúc thanh toán.
-  - Mỗi phát hiện lưu câu chữ khớp, vị trí, lý do gắn cờ, độ tin cậy.
-  - Giới hạn: kết quả là tín hiệu nghi ngờ, có thể báo nhầm (kho thật
-    chỉ còn 4 sản phẩm) hoặc bỏ sót khi diễn đạt khác; người dùng xem
-    bằng chứng rồi xác nhận / bác bỏ / báo sai.
-- Không sửa backend, không migration. Giữ nguyên thay đổi 26.35–26.39
-  chưa push (file audits.tsx/findings.tsx trong zip này là bản hiện tại
-  của thư mục làm việc).
+
+- **Email**: khi assignee thay đổi sang người mới, gửi email cho
+  người được giao gồm tên khuyến nghị, website, hạn hoàn thành
+  (nếu có) và liên kết trang Khuyến nghị. Mẫu thư VI/EN mới
+  `recommendation_assigned`. Không gửi khi bỏ giao hoặc giao lại
+  cùng người. Best-effort sau khi commit: email lỗi không làm hỏng
+  thao tác giao việc. Đây là thư giao việc trực tiếp nên không phụ
+  thuộc công tắc thông báo của tổ chức.
+- **Thông báo trong web**: bảng mới `user_notifications`
+  (migration `0024_user_notifications`), API
+  `GET /api/v1/notifications`, `POST /notifications/{id}/read`,
+  `POST /notifications/read-all`. Chuông trên thanh trên cùng hiện
+  số chưa đọc, danh sách thông báo, bấm để mở trang Khuyến nghị và
+  đánh dấu đã đọc; có "Đánh dấu tất cả đã đọc". Thông báo tạo
+  trong cùng giao dịch với thao tác giao việc.
+- **Ô Người phụ trách**: thay dropdown Radix trong hộp thoại chi
+  tiết (không hiện danh sách thành viên) bằng ô chọn gốc của trình
+  duyệt, hiện tên (email) — vai trò của từng thành viên tổ chức,
+  kèm trạng thái đang tải / lỗi tải danh sách.
+- Sửa một assertion test cũ (batch 26.31 đã dịch tiêu đề finding
+  sang tiếng Việt nhưng test còn kỳ vọng tiêu đề tiếng Anh).
 
 ## Kiểm chứng
-- `npx tsc -b` pass; `npx vite build` pass (dist đã xóa);
-  oxlint 3 file: 0 warnings/errors.
+
+- `pytest tests/test_recommendations.py tests/test_recommendation_service.py tests/test_email.py` — 60 passed (gồm test mới: giao người mới có email + thông báo trong web + đánh dấu đã đọc; giao lại cùng người/bỏ giao không gửi; SMTP lỗi không hỏng giao việc).
+- Migration chạy `alembic upgrade head` trên SQLite tạm tới `0024_user_notifications`, bảng/cột đúng. Chưa chạy trên PostgreSQL thật; Render tự chạy `alembic upgrade head` khi deploy.
+- Ruff sạch. Frontend `tsc -b` + `vite build` pass (dist đã xóa), oxlint 0 errors (1 warning cũ ở i18n.tsx).
 - Chưa kiểm chứng live/trình duyệt.
 
-## Áp dụng
-Giải nén đè lên thư mục repo (trustcheckout-git2), kiểm tra git status
-không có .env/database, commit rồi push như thường lệ.
+Giữ nguyên các batch 26.35–26.40 chưa push; một số file frontend
+trong zip này đã gồm phần thay đổi của các batch đó.
