@@ -5,6 +5,7 @@ import type { EventRow } from '@/lib/types'
 import { useOrg } from '@/lib/auth'
 import { useOrgTimezone } from '@/lib/dates'
 import { useLang, type Lang } from '@/lib/i18n'
+import { fmtDuration as fmtDurationLang } from '@/lib/duration'
 import {
   EmptyState,
   ErrorState,
@@ -52,8 +53,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     totalTraces: 'Tổng số chuỗi sự kiện',
     totalTransitions: 'Tổng số chuyển đổi',
     noData: 'Chưa có dữ liệu sự kiện cho website này. Nhập một tệp CSV ở trang Quản lý dữ liệu trước.',
-    noFitness: 'Chưa tính được độ phù hợp — chưa có case nào để so sánh với mô hình chuẩn.',
-    dfgTitle: 'Sơ đồ quy trình thực tế',
+    noFitness: 'Chưa tính được độ phù hợp — chưa có đơn nào để so sánh với mô hình chuẩn.',
+    dfgTitle: 'Actual process diagram',
     edgesTitle: 'Chuyển đổi giữa các bước',
     from: 'Từ',
     to: 'Đến',
@@ -72,10 +73,10 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     percentage: 'Tỷ lệ',
     bottlenecksTitle: 'Nút thắt (thời gian chờ)',
     transition: 'Chuyển đổi',
-    median: 'Trung vị (giây)',
-    mean: 'Trung bình (giây)',
-    min: 'Nhỏ nhất (giây)',
-    max: 'Lớn nhất (giây)',
+    median: 'Trung vị',
+    mean: 'Trung bình',
+    min: 'Nhỏ nhất',
+    max: 'Lớn nhất',
     slowest: 'Chuyển đổi chậm nhất',
     noBottlenecks: 'Chưa có chuyển đổi nào để đo thời gian chờ.',
     conformanceTitle: 'Độ phù hợp quy trình chuẩn',
@@ -91,7 +92,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     yes: 'Có',
     no: 'Không',
     noDeviations: 'Không có độ lệch.',
-    noCases: 'Chưa có case nào.',
+    noCases: 'Chưa có đơn nào.',
     computedAt: 'Tính lúc',
     noWebsite: 'Chưa có website nào. Đăng ký website trước.',
     diagramTitle: 'Sơ đồ quy trình',
@@ -104,9 +105,9 @@ const STRINGS: Record<Lang, Record<string, string>> = {
       'Thanh trượt lọc mọi hoạt động và đường đi theo tần suất: 0% chỉ giữ lại hạng đầu, 100% hiện tất cả. Các bước phễu vẫn xếp theo thứ tự phễu nên trục chính luôn dễ đọc.',
     visibleCount:
       'Đang hiện {shownActivities}/{totalActivities} hoạt động, {shownEdges}/{totalEdges} đường đi',
-    clickHint: 'Bấm vào một node hoặc cạnh để xem chi tiết.',
-    selectedNode: 'Node đã chọn',
-    selectedEdge: 'Cạnh đã chọn',
+    clickHint: 'Bấm vào một bước hoặc đường nối để xem chi tiết.',
+    selectedNode: 'Bước đã chọn',
+    selectedEdge: 'Đường nối đã chọn',
     medianWait: 'Chờ trung vị',
     meanWait: 'Chờ trung bình',
     minWait: 'Chờ nhỏ nhất',
@@ -120,16 +121,16 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     medianCaseTime: 'Trung vị thời gian đơn',
     avgCompletedTime: 'TB đơn đi hết quy trình',
     completedCasesLabel: 'Đơn đi hết quy trình',
-    noCaseTimes: 'Chưa có case nào để đo thời gian.',
+    noCaseTimes: 'Chưa có đơn nào để đo thời gian.',
     repeatsTitle: 'Lặp lại theo hoạt động',
     tracesWithRepeat: 'Đơn có lặp',
     extraOccurrences: 'Lần lặp thêm',
     totalOccurrences: 'Tổng lần xuất hiện',
-    noRepeats: 'Không có hoạt động nào lặp lại trong một case.',
+    noRepeats: 'Không có hoạt động nào lặp lại trong một đơn.',
     dottedTitle: 'Biểu đồ chấm — sự kiện theo thời gian',
     dottedRepeat: 'lặp lại',
     dottedNoData: 'Chưa có sự kiện để vẽ.',
-    dottedCapped: 'Chỉ hiển thị 2000 sự kiện đầu tiên của mỗi dataset.',
+    dottedCapped: 'Chỉ hiển thị 2000 sự kiện đầu tiên của mỗi bộ dữ liệu.',
     minCount: 'Số lần tối thiểu',
     sortBy: 'Xếp theo',
     sortMedian: 'Chờ trung vị',
@@ -137,20 +138,20 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     sortTotal: 'Tổng thời gian chờ',
     reworkCases: 'Đơn có làm lại',
     repeatExtras: 'Lần lặp thêm',
-    clickCaseHint: 'Bấm vào một case để xem timeline chi tiết và tô sáng đường đi của nó trên sơ đồ.',
-    caseTimelineTitle: 'Timeline của case',
-    missingSteps: 'Các bước case này không làm',
-    noCaseEvents: 'Không tìm thấy sự kiện nào của case này.',
+    clickCaseHint: 'Bấm vào một đơn để xem dòng thời gian chi tiết và tô sáng đường đi của nó trên sơ đồ.',
+    caseTimelineTitle: 'Dòng thời gian của đơn',
+    missingSteps: 'Các bước đơn này không làm',
+    noCaseEvents: 'Không tìm thấy sự kiện nào của đơn này.',
     close: 'Đóng',
     waitSincePrevious: 'Chờ từ bước trước',
     step: 'Bước',
     compareTitle: 'So sánh trước / sau (hai bộ dữ liệu)',
-    compareDesc: 'Chọn hai dataset cùng website để so sánh các chỉ số chính.',
+    compareDesc: 'Chọn hai bộ dữ liệu cùng website để so sánh các chỉ số chính.',
     compareA: 'Bộ dữ liệu A (trước)',
     compareB: 'Bộ dữ liệu B (sau)',
     compareRun: 'So sánh',
     compareNeedTwo:
-      'Cần ít nhất 2 dataset của website này để so sánh. Nhập thêm một tệp CSV ở trang Quản lý dữ liệu.',
+      'Cần ít nhất 2 bộ dữ liệu của website này để so sánh. Nhập thêm một tệp CSV ở trang Quản lý dữ liệu.',
     compareMetric: 'Chỉ số',
     compareResult: 'Kết quả',
     compareBetter: 'Tốt hơn',
@@ -187,7 +188,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   },
   en: {
     title: 'Process Mining',
-    desc: 'Directly-follows graph (DFG), process variants, bottlenecks and conformance against the canonical funnel.',
+    desc: 'Order lifecycle from product view to delivery, refunds and support: bottlenecks, repeats, staff and conformance.',
     pickWebsite: 'Choose a website',
     dataset: 'Dataset (optional)',
     allDatasets: 'All datasets of this website',
@@ -216,10 +217,10 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     percentage: 'Percentage',
     bottlenecksTitle: 'Bottlenecks (waiting time)',
     transition: 'Transition',
-    median: 'Median (s)',
-    mean: 'Mean (s)',
-    min: 'Min (s)',
-    max: 'Max (s)',
+    median: 'Median',
+    mean: 'Mean',
+    min: 'Min',
+    max: 'Max',
     slowest: 'Slowest transition',
     noBottlenecks: 'No transitions to measure waiting time for yet.',
     conformanceTitle: 'Conformance',
@@ -228,7 +229,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     nonConformingCases: 'Non-conforming cases',
     referenceModel: 'Reference model',
     casesTitle: 'Cases',
-    caseId: 'Mã đơn/hồ sơ',
+    caseId: 'Case ID',
     fitness: 'Fitness',
     conforming: 'Conforming',
     deviations: 'Deviations',
@@ -393,6 +394,27 @@ const ACTIVITY_VI: Record<string, string> = {
   'Delivery Failed': 'Giao thất bại',
   'Refund Completed': 'Hoàn tiền',
   'Support Requested': 'Yêu cầu hỗ trợ',
+}
+
+const ROLE_LABELS: Record<Lang, Record<string, string>> = {
+  vi: {
+    warehouse: 'Kho', sales: 'Kinh doanh', delivery: 'Giao hàng', support: 'Hỗ trợ',
+    operations: 'Vận hành', finance: 'Tài chính', marketing: 'Tiếp thị', admin: 'Quản trị',
+    'chăm sóc khách hàng': 'Hỗ trợ',
+  },
+  en: {
+    kho: 'Warehouse', 'kinh doanh': 'Sales', 'giao hàng': 'Delivery', 'hỗ trợ': 'Support',
+    'vận hành': 'Operations', 'tài chính': 'Finance', 'tiếp thị': 'Marketing', 'quản trị': 'Admin',
+  },
+}
+
+const FINDING_TITLE_VI: Record<string, string> = {
+  'Scarcity message: only a few items left': 'Thông điệp khan hiếm: chỉ còn vài sản phẩm',
+  'Urgency countdown timer': 'Đồng hồ đếm ngược gây gấp gáp',
+  'Limited-availability wording': 'Cách diễn đạt số lượng có hạn',
+  'A paid add-on is pre-checked': 'Tiện ích trả phí được chọn sẵn',
+  'Marketing consent is pre-checked': 'Đồng ý nhận tiếp thị được chọn sẵn',
+  'An offer ends today, or only hours are left': 'Ưu đãi kết thúc hôm nay, hoặc chỉ còn vài giờ',
 }
 
 type ConformanceCase = {
@@ -624,14 +646,6 @@ function parseCompareSide(raw: unknown): CompareSide | null {
   }
 }
 
-function fmtDuration(seconds: number | null): string {
-  if (seconds === null || !Number.isFinite(seconds)) return '—'
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  const m = Math.floor(seconds / 60)
-  const s = Math.round(seconds % 60)
-  return `${m}m ${s}s`
-}
-
 function asRecord(v: unknown): Record<string, unknown> {
   return typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {}
 }
@@ -663,6 +677,11 @@ export function ProcessMiningPage() {
   const { t, lang } = useLang()
   const s = STRINGS[lang]
   const act = (activity: string) => (lang === 'vi' ? (ACTIVITY_VI[activity] ?? activity) : activity)
+  const fmtDuration = (seconds: number | null) => fmtDurationLang(seconds, lang)
+  const roleLabel = (role: string) => ROLE_LABELS[lang][role.trim().toLowerCase()] ?? role
+  const findingTitle = (title: string) =>
+    lang === 'vi' ? (FINDING_TITLE_VI[title] ?? title) : title
+  const fmtFitness = (v: number) => `${(v * 100).toFixed(1)}%`
   const { org, orgsLoading } = useOrg()
   const timeZone = useOrgTimezone()
   const { data: websites } = useWebsites()
@@ -1082,6 +1101,8 @@ export function ProcessMiningPage() {
     maxWait: s.maxWait,
     skippedShare: s.skippedShare,
     noDiagram: s.noDiagram,
+    diagramTitle: s.dfgTitle,
+    duration: fmtDuration,
   }
 
   // Compare metric formatting: conversion is a fraction (show %),
@@ -1090,7 +1111,7 @@ export function ProcessMiningPage() {
   const fmtMetricValue = (m: CompareMetric, v: number | null): string => {
     if (v === null) return '—'
     if (m.key === 'overall_conversion') return `${(v * 100).toFixed(1)}%`
-    if (m.key === 'overall_fitness') return v.toFixed(4)
+    if (m.key === 'overall_fitness') return fmtFitness(v)
     if (m.key === 'avg_case_seconds' || m.key === 'avg_completed_seconds' || m.key === 'slowest_median_seconds' || m.key === 'total_wait_seconds')
       return fmtDuration(v)
     if (m.key === 'variant_count' || m.key === 'rework_repeats') return String(Math.round(v))
@@ -1100,7 +1121,7 @@ export function ProcessMiningPage() {
     if (m.delta === null) return ''
     const sign = m.delta > 0 ? '+' : ''
     if (m.key === 'overall_conversion') return `Δ ${sign}${(m.delta * 100).toFixed(1)}%`
-    if (m.key === 'overall_fitness') return `Δ ${sign}${m.delta.toFixed(4)}`
+    if (m.key === 'overall_fitness') return `Δ ${sign}${(m.delta * 100).toFixed(1)}%`
     if (m.key === 'avg_case_seconds' || m.key === 'avg_completed_seconds' || m.key === 'slowest_median_seconds' || m.key === 'total_wait_seconds')
       return `Δ ${sign}${fmtDuration(Math.abs(m.delta))}`
     if (m.key === 'variant_count' || m.key === 'rework_repeats') return `Δ ${sign}${Math.round(m.delta)}`
@@ -1201,7 +1222,7 @@ export function ProcessMiningPage() {
                         {resourceRows.map((r) => (
                           <TableRow key={r.resource}>
                             <TableCell className="font-medium">{r.resource}</TableCell>
-                            <TableCell>{r.roles.join(', ') || '—'}</TableCell>
+                            <TableCell>{r.roles.map(roleLabel).join(', ') || '—'}</TableCell>
                             <TableCell>{r.events}</TableCell>
                             <TableCell>{(r.workload_share * 100).toFixed(1)}%</TableCell>
                             <TableCell>{act(r.top_activity)}</TableCell>
@@ -1242,7 +1263,7 @@ export function ProcessMiningPage() {
                   <ul className="space-y-1 text-sm">
                     {darkLinks.map((l) => (
                       <li key={l.finding_id}>
-                        {l.title} — {s.matchedStep}: {l.matched_step ? act(l.matched_step) : '—'} ·{' '}
+                        {findingTitle(l.title)} — {s.matchedStep}: {l.matched_step ? act(l.matched_step) : '—'} ·{' '}
                         {l.overlap === 'bottleneck' ? s.overlapBottleneck : l.overlap === 'drop_off' ? s.overlapDropOff : s.overlapNone}
                       </li>
                     ))}
@@ -1433,7 +1454,7 @@ export function ProcessMiningPage() {
                   <span className="font-medium">
                     {act(slowestTransition.from_activity)} → {act(slowestTransition.to_activity)}
                   </span>{' '}
-                  ({s.median}: {slowestTransition.median_seconds})
+                  ({s.median}: {fmtDuration(slowestTransition.median_seconds)})
                 </p>
               ) : null}
               <div className="flex flex-wrap gap-2">
@@ -1504,10 +1525,10 @@ export function ProcessMiningPage() {
                             {act(b.from_activity)} → {act(b.to_activity)}
                           </TableCell>
                           <TableCell>{b.count}</TableCell>
-                          <TableCell>{b.median_seconds}</TableCell>
-                          <TableCell>{b.mean_seconds}</TableCell>
-                          <TableCell>{b.min_seconds}</TableCell>
-                          <TableCell>{b.max_seconds}</TableCell>
+                          <TableCell>{fmtDuration(b.median_seconds)}</TableCell>
+                          <TableCell>{fmtDuration(b.mean_seconds)}</TableCell>
+                          <TableCell>{fmtDuration(b.min_seconds)}</TableCell>
+                          <TableCell>{fmtDuration(b.max_seconds)}</TableCell>
                           <TableCell>{fmtDuration(b.total_seconds)}</TableCell>
                           <TableCell>{b.share_of_total_wait === null ? '—' : `${(b.share_of_total_wait * 100).toFixed(1)}%`}</TableCell>
                         </TableRow>
@@ -1529,7 +1550,7 @@ export function ProcessMiningPage() {
               ) : (
                 <>
                   <div className="grid gap-4 md:grid-cols-3">
-                    <StatCard label={s.overallFitness} value={overallFitness.toFixed(4)} />
+                    <StatCard label={s.overallFitness} value={fmtFitness(overallFitness)} />
                     <StatCard label={s.conformingCases} value={String(num(conf.conforming_cases))} />
                     <StatCard label={s.nonConformingCases} value={String(num(conf.non_conforming_cases))} />
                   </div>
@@ -1573,7 +1594,7 @@ export function ProcessMiningPage() {
                           >
                             <TableCell className="font-mono text-xs">{c.case_id}</TableCell>
                             <TableCell className="max-w-md">{c.activities.map(act).join(' → ')}</TableCell>
-                            <TableCell>{c.fitness.toFixed(4)}</TableCell>
+                            <TableCell>{fmtFitness(c.fitness)}</TableCell>
                             <TableCell>
                               <Badge variant={c.conforming ? 'success' : 'destructive'}>
                                 {c.conforming ? s.yes : s.no}
@@ -1621,6 +1642,9 @@ export function ProcessMiningPage() {
                       missingSteps: s.missingSteps,
                       noEvents: s.noCaseEvents,
                       close: s.close,
+                      activityLabel: act,
+                      deviationLabel: (type: string) => deviationText[type] ?? type,
+                      duration: fmtDuration,
                     }}
                     onClose={() => setDrillCase(null)}
                   />
@@ -1739,6 +1763,8 @@ export function ProcessMiningPage() {
                     repeat: s.dottedRepeat,
                     noData: s.dottedNoData,
                     capped: s.dottedCapped,
+                    activityLabel: act,
+                    duration: fmtDuration,
                   }}
                 />
               )}

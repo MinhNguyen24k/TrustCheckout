@@ -67,6 +67,8 @@ export type DfgDiagramLabels = {
   startTraces: string
   endTraces: string
   noDiagram: string
+  diagramTitle: string
+  duration: (seconds: number | null) => string
 }
 
 const NODE_W = 176
@@ -368,7 +370,7 @@ export function DfgDiagram({
   const edgeLabel = (e: EdgeGeom) => {
     if (mode === 'wait') {
       const wait = waitByEdge[edgeKey(e.from, e.to)]
-      return wait ? `${wait.median_seconds}s` : '—'
+      return wait ? labels.duration(wait.median_seconds) : '—'
     }
     return String(e.count)
   }
@@ -455,7 +457,7 @@ export function DfgDiagram({
           width={layout.width}
           height={layout.height}
           role="img"
-          aria-label="Directly-follows graph"
+          aria-label={labels.diagramTitle}
           className="block"
         >
           <defs>
@@ -563,7 +565,7 @@ export function DfgDiagram({
                   fontSize={11}
                   style={{ fill: 'var(--muted-foreground)' }}
                 >
-                  {n.traces} traces · {n.events} events
+                  {n.traces} {labels.traces.toLowerCase()} · {n.events} {labels.events.toLowerCase()}
                 </text>
                 {skip !== undefined && skip > 0 ? (
                   <text
@@ -609,7 +611,7 @@ export function DfgDiagram({
           <p className="text-muted-foreground">
             {labels.count}: {selectedEdge.count}
             {selectedEdgeWait
-              ? ` · ${labels.medianWait}: ${selectedEdgeWait.median_seconds}s · ${labels.meanWait}: ${selectedEdgeWait.mean_seconds}s · ${labels.minWait}: ${selectedEdgeWait.min_seconds}s · ${labels.maxWait}: ${selectedEdgeWait.max_seconds}s`
+              ? ` · ${labels.medianWait}: ${labels.duration(selectedEdgeWait.median_seconds)} · ${labels.meanWait}: ${labels.duration(selectedEdgeWait.mean_seconds)} · ${labels.minWait}: ${labels.duration(selectedEdgeWait.min_seconds)} · ${labels.maxWait}: ${labels.duration(selectedEdgeWait.max_seconds)}`
               : ''}
           </p>
         </div>

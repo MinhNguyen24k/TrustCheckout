@@ -15,6 +15,8 @@ export type DottedChartLabels = {
   repeat: string
   noData: string
   capped: string
+  activityLabel: (activity: string) => string
+  duration: (seconds: number | null) => string
 }
 
 const PALETTE = [
@@ -33,13 +35,6 @@ const PALETTE = [
 const ROW_H = 24
 const LABEL_W = 110
 const CHART_W = 860
-
-function fmtSeconds(seconds: number) {
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  const m = Math.floor(seconds / 60)
-  const s = Math.round(seconds % 60)
-  return `${m}m ${s}s`
-}
 
 export function DottedChart({
   events,
@@ -118,7 +113,7 @@ export function DottedChart({
                 fontSize={10}
                 style={{ fill: 'var(--muted-foreground)' }}
               >
-                {fmtSeconds(t)}
+                {labels.duration(t)}
               </text>
             </g>
           ))}
@@ -148,13 +143,13 @@ export function DottedChart({
                   fontWeight={700}
                   fill="#dc2626"
                 >
-                  ×<title>{`${d.case_id} · ${d.activity} · ${labels.repeat}`}</title>
+                  ×<title>{`${d.case_id} · ${labels.activityLabel(d.activity)} · ${labels.repeat}`}</title>
                 </text>
               )
             }
             return (
               <circle key={i} cx={x(d.seconds)} cy={cy} r={4.5} fill={d.color}>
-                <title>{`${d.case_id} · ${d.activity} · ${fmtSeconds(d.seconds)}`}</title>
+                <title>{`${d.case_id} · ${labels.activityLabel(d.activity)} · ${labels.duration(d.seconds)}`}</title>
               </circle>
             )
           })}
@@ -167,7 +162,7 @@ export function DottedChart({
               className="inline-block h-3 w-3 rounded-full"
               style={{ background: model.colorOf.get(a) }}
             />
-            {a}
+            {labels.activityLabel(a)}
           </span>
         ))}
         <span className="font-bold text-red-600">× {labels.repeat}</span>

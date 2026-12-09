@@ -30,13 +30,9 @@ export type CaseTimelineLabels = {
   missingSteps: string
   noEvents: string
   close: string
-}
-
-function fmtWait(seconds: number) {
-  if (seconds < 60) return `${Math.round(seconds)}s`
-  const m = Math.floor(seconds / 60)
-  const s = Math.round(seconds % 60)
-  return `${m}m ${s}s`
+  activityLabel: (activity: string) => string
+  deviationLabel: (type: string) => string
+  duration: (seconds: number | null) => string
 }
 
 export function CaseTimeline({
@@ -86,7 +82,7 @@ export function CaseTimeline({
             {labels.caseId}: <span className="font-mono text-sm">{caseId}</span>
           </p>
           <p className="text-sm text-muted-foreground">
-            {labels.fitness}: {fitness.toFixed(4)}
+            {labels.fitness}: {(fitness * 100).toFixed(1)}%
           </p>
         </div>
         <button
@@ -104,8 +100,7 @@ export function CaseTimeline({
           <ul className="list-disc pl-5 text-muted-foreground">
             {missing.map((d, i) => (
               <li key={i}>
-                {d.activity}
-                {d.detail ? ` — ${d.detail}` : ''}
+                {labels.activityLabel(d.activity)}
               </li>
             ))}
           </ul>
@@ -135,11 +130,11 @@ export function CaseTimeline({
                   <span className="text-xs font-medium text-muted-foreground">
                     {labels.step} {i + 1}
                   </span>
-                  <span className="font-medium">{event.activity}</span>
+                  <span className="font-medium">{labels.activityLabel(event.activity)}</span>
                   <span className="text-xs text-muted-foreground">{fmtDate(event.timestamp, timeZone)}</span>
                   {wait !== null ? (
                     <span className="text-xs text-muted-foreground">
-                      {labels.waitSincePrevious}: {fmtWait(wait)}
+                      {labels.waitSincePrevious}: {labels.duration(wait)}
                     </span>
                   ) : null}
                 </div>
@@ -150,8 +145,7 @@ export function CaseTimeline({
                   <ul className="mt-1 space-y-0.5 text-xs">
                     {flags.map((d, j) => (
                       <li key={j} className="font-medium text-amber-700 dark:text-amber-400">
-                        {d.type} — {d.activity}
-                        {d.detail ? `: ${d.detail}` : ''}
+                        {labels.deviationLabel(d.type)} — {labels.activityLabel(d.activity)}
                       </li>
                     ))}
                   </ul>
