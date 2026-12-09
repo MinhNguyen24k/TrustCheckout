@@ -44,6 +44,7 @@ import {
 const STRINGS: Record<Lang, Record<string, string>> = {
   vi: {
     title: 'Khai phá quy trình',
+    tabOverview: 'Tổng quan', tabDiagram: 'Sơ đồ quy trình', tabBottlenecks: 'Điểm nghẽn & lặp lại', tabPeople: 'Nhân sự & bàn giao', tabConformance: 'Tuân thủ & đơn hàng', tabCompare: 'So sánh trước/sau',
     desc: 'Vòng đời đơn từ xem sản phẩm tới giao hàng, hoàn tiền và hỗ trợ: điểm nghẽn, lặp lại, nhân sự và độ phù hợp quy trình chuẩn.',
     pickWebsite: 'Chọn website',
     dataset: 'Bộ dữ liệu (không bắt buộc)',
@@ -54,7 +55,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     totalTransitions: 'Tổng số chuyển đổi',
     noData: 'Chưa có dữ liệu sự kiện cho website này. Nhập một tệp CSV ở trang Quản lý dữ liệu trước.',
     noFitness: 'Chưa tính được độ phù hợp — chưa có đơn nào để so sánh với mô hình chuẩn.',
-    dfgTitle: 'Actual process diagram',
+    dfgTitle: 'Sơ đồ quy trình thực tế',
     edgesTitle: 'Chuyển đổi giữa các bước',
     from: 'Từ',
     to: 'Đến',
@@ -188,6 +189,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   },
   en: {
     title: 'Process Mining',
+    tabOverview: 'Overview', tabDiagram: 'Process diagram', tabBottlenecks: 'Bottlenecks & repeats', tabPeople: 'Staff & handovers', tabConformance: 'Conformance & cases', tabCompare: 'Before/after comparison',
     desc: 'Order lifecycle from product view to delivery, refunds and support: bottlenecks, repeats, staff and conformance.',
     pickWebsite: 'Choose a website',
     dataset: 'Dataset (optional)',
@@ -198,7 +200,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     totalTransitions: 'Total transitions',
     noData: 'No event data for this website yet. Import a CSV file on the Data Management page first.',
     noFitness: 'Fitness could not be computed — no cases to compare against the reference model yet.',
-    dfgTitle: 'Sơ đồ quy trình thực tế',
+    dfgTitle: 'Actual process diagram',
     edgesTitle: 'Edges (from → to)',
     from: 'From',
     to: 'To',
@@ -689,6 +691,7 @@ export function ProcessMiningPage() {
   const [selected, setSelected] = useState<string | null>(null)
   const websiteId = selected ?? websites?.[0]?.id ?? null
   const [datasetId, setDatasetId] = useState<string>('')
+  const [tab, setTab] = useState<'overview' | 'diagram' | 'bottlenecks' | 'people' | 'conformance' | 'compare'>('overview')
 
   // Bottleneck filters (F) — client-side only; the backend already
   // returns count + median/mean for every transition.
@@ -1166,6 +1169,33 @@ export function ProcessMiningPage() {
         <EmptyState message={s.noData} />
       ) : (
         <>
+          <div className="mb-6 flex gap-1 overflow-x-auto border-b" role="tablist" aria-label={s.title}>
+            {([
+              ['overview', s.tabOverview],
+              ['diagram', s.tabDiagram],
+              ['bottlenecks', s.tabBottlenecks],
+              ['people', s.tabPeople],
+              ['conformance', s.tabConformance],
+              ['compare', s.tabCompare],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                role="tab"
+                aria-selected={tab === key}
+                onClick={() => setTab(key)}
+                className={`whitespace-nowrap rounded-t-md border border-b-0 px-4 py-2 text-sm font-medium transition-colors ${
+                  tab === key
+                    ? 'bg-card text-foreground shadow-[inset_0_-2px_0_var(--teal)]'
+                    : 'border-transparent text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {tab === 'overview' && (
+          <>
           <div className="mb-6 grid gap-4 md:grid-cols-4">
             <StatCard label={s.totalEvents} value={String(totals?.total_events ?? 0)} />
             <StatCard label={s.totalCases} value={String(totals?.total_cases ?? 0)} />
@@ -1207,7 +1237,30 @@ export function ProcessMiningPage() {
                 </ol>
               ) : null}
               <div>
-                <h3 className="mb-2 font-medium">{s.resourcesTitle}</h3>
+                <h3 className="mb-2 font-medium">{s.darkLinksTitle}</h3>
+                <p className="mb-2 text-xs text-muted-foreground">{s.darkLinksNote}</p>
+                {darkLinks.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">{s.noDarkLinks}</p>
+                ) : (
+                  <ul className="space-y-1 text-sm">
+                    {darkLinks.map((l) => (
+                      <li key={l.finding_id}>
+                        {findingTitle(l.title)} — {s.matchedStep}: {l.matched_step ? act(l.matched_step) : '—'} ·{' '}
+                        {l.overlap === 'bottleneck' ? s.overlapBottleneck : l.overlap === 'drop_off' ? s.overlapDropOff : s.overlapNone}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </CardContent>
+          </Card>
+          </>
+          )}
+          {tab === 'people' && (
+          <Card className="mb-6">
+            <CardHeader><CardTitle>{s.resourcesTitle}</CardTitle></CardHeader>
+            <CardContent className="space-y-4">
+              <div>
                 {resourceRows.length === 0 ? (
                   <p className="text-sm text-muted-foreground">{s.noResourceData}</p>
                 ) : (
@@ -1239,8 +1292,14 @@ export function ProcessMiningPage() {
                   </div>
                 )}
               </div>
+            </CardContent>
+          </Card>
+          )}
+          {tab === 'conformance' && (
+          <Card className="mb-6">
+            <CardHeader><CardTitle>{s.anomaliesTitle}</CardTitle></CardHeader>
+            <CardContent>
               <div>
-                <h3 className="mb-2 font-medium">{s.anomaliesTitle}</h3>
                 {anomalyRows.length === 0 ? (
                   <p className="text-sm text-muted-foreground">{s.noAnomalies}</p>
                 ) : (
@@ -1254,25 +1313,11 @@ export function ProcessMiningPage() {
                   </ul>
                 )}
               </div>
-              <div>
-                <h3 className="mb-2 font-medium">{s.darkLinksTitle}</h3>
-                <p className="mb-2 text-xs text-muted-foreground">{s.darkLinksNote}</p>
-                {darkLinks.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">{s.noDarkLinks}</p>
-                ) : (
-                  <ul className="space-y-1 text-sm">
-                    {darkLinks.map((l) => (
-                      <li key={l.finding_id}>
-                        {findingTitle(l.title)} — {s.matchedStep}: {l.matched_step ? act(l.matched_step) : '—'} ·{' '}
-                        {l.overlap === 'bottleneck' ? s.overlapBottleneck : l.overlap === 'drop_off' ? s.overlapDropOff : s.overlapNone}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
             </CardContent>
           </Card>
-
+          )}
+          {tab === 'diagram' && (
+          <>
           <Card className="mb-6">
             <CardHeader>
               <CardTitle>{s.dfgTitle}</CardTitle>
@@ -1443,6 +1488,10 @@ export function ProcessMiningPage() {
             </CardContent>
           </Card>
 
+          </>
+          )}
+          {tab === 'bottlenecks' && (
+          <>
           <Card className="mb-6">
             <CardHeader>
               <CardTitle>{s.bottlenecksTitle}</CardTitle>
@@ -1540,7 +1589,10 @@ export function ProcessMiningPage() {
             </CardContent>
           </Card>
 
-          <Card>
+          </>
+          )}
+          {tab === 'conformance' && (
+          <Card className="mb-6">
             <CardHeader>
               <CardTitle>{s.conformanceTitle}</CardTitle>
             </CardHeader>
@@ -1653,6 +1705,9 @@ export function ProcessMiningPage() {
             </CardContent>
           </Card>
 
+          )}
+          {tab === 'bottlenecks' && (
+          <>
           <Card className="mb-6">
             <CardHeader>
               <CardTitle>{s.caseTimesTitle}</CardTitle>
@@ -1746,6 +1801,9 @@ export function ProcessMiningPage() {
             </CardContent>
           </Card>
 
+          </>
+          )}
+          {tab === 'diagram' && (
           <Card className="mb-6">
             <CardHeader>
               <CardTitle>{s.dottedTitle}</CardTitle>
@@ -1771,6 +1829,8 @@ export function ProcessMiningPage() {
             </CardContent>
           </Card>
 
+          )}
+          {tab === 'compare' && (
           <Card className="mb-6">
             <CardHeader>
               <CardTitle>{s.compareTitle}</CardTitle>
@@ -1925,6 +1985,7 @@ export function ProcessMiningPage() {
               )}
             </CardContent>
           </Card>
+          )}
         </>
       )}
     </>
