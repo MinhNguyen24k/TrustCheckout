@@ -1,7 +1,13 @@
-# Batch 26.19 — Bỏ nhãn "Demo — illustrative data"
+# Batch 26.23 — Gói & thanh toán: xổ chi tiết + sửa kỳ thanh toán
 
-- Bỏ badge "Demo — dữ liệu minh họa" / "Demo — illustrative data" khỏi mọi thẻ giới thiệu trên landing (hero + showcase tính năng) và panel đăng nhập/đăng ký.
-- Tiêu đề panel hero đổi từ "TrustCheckout Demo" thành "TrustCheckout".
-- File sửa: Frontend/src/components/LandingShowcase.tsx, Frontend/src/lib/landingCopy.ts, Frontend/src/pages/auth.tsx.
-- Kiểm chứng: tsc + vite build pass, oxlint 0 errors (1 warning cũ ở ResetPasswordPage, không liên quan). Chưa kiểm tra trực tiếp trên trình duyệt.
-- Cách áp: giải nén đè lên trustcheckout-git2, git add -A, commit, push. Vercel tự deploy lại.
+Gồm cả 26.20 (gán gói cho tổ chức đã có), 26.21 (xổ chi tiết tổ chức),
+26.22 (kỳ thanh toán + ngày hết hạn ở tab Tổ chức) vì cùng file.
+
+- Tab Gói & thanh toán: mỗi dòng gói đăng ký bấm xổ ra xem người tạo,
+  mức sử dụng, thành viên và website của tổ chức.
+- Form Sửa gói đăng ký thêm chọn kỳ thanh toán hàng tháng/hàng năm;
+  đổi kỳ giữ nguyên ngày hết hạn trừ khi sửa tay.
+
+Chỉ sửa Frontend/src/pages/admin.tsx, không migration.
+Kiểm chứng: tsc + vite build pass, oxlint 0 lỗi. Chưa test live.
+Giải nén đè lên trustcheckout-git2, commit, push.

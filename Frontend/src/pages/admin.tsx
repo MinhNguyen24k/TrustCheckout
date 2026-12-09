@@ -1,4 +1,5 @@
-import { useState } from 'react'
+import { Fragment, useState } from 'react'
+import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi, api, toApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
@@ -81,6 +82,8 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     subscriptionStatus: 'Trạng thái gói',
     endAt: 'Hết hạn',
     memberList: 'Thành viên',
+    expandOrg: 'Xem chi tiết tổ chức',
+    collapseOrg: 'Thu gọn chi tiết tổ chức',
     websiteList: 'Website',
     usage: 'Mức sử dụng',
     websitesUsed: 'Website đã dùng',
@@ -168,6 +171,9 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     assignPlanNote:
       'Gán gói cho tổ chức mà không cần thanh toán. Gói đăng ký đang hoạt động (nếu có) sẽ chuyển thành đã thay thế. Gói Free là mặc định, không cần gán.',
     planAssigned: 'Đã gán gói.',
+    planAssignedToOrg: 'Đã gán gói {plan} cho tổ chức “{name}”.',
+    assignExistingOrgNote:
+      'Gán gói trực tiếp cho tổ chức đã có — dùng khi tổ chức gặp lỗi mua gói. Không cần thanh toán; gói đang hoạt động (nếu có) sẽ chuyển thành đã thay thế.',
     createOrgWithPlan: 'Tạo tổ chức & gán gói',
     createOrgWithPlanNote:
       'Tạo một tổ chức mới cho người dùng này và gán gói trả phí ngay trong một lần — không cần thanh toán. Người dùng trở thành Owner của tổ chức mới.',
@@ -243,6 +249,8 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     subscriptionStatus: 'Subscription status',
     endAt: 'Ends',
     memberList: 'Members',
+    expandOrg: 'Expand organization details',
+    collapseOrg: 'Collapse organization details',
     websiteList: 'Websites',
     usage: 'Usage',
     websitesUsed: 'Websites used',
@@ -330,6 +338,9 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     assignPlanNote:
       'Assign a plan to the organization without payment. An active subscription (if any) becomes superseded. Free is the default — no need to assign it.',
     planAssigned: 'Plan assigned.',
+    planAssignedToOrg: 'Assigned plan {plan} to organization "{name}".',
+    assignExistingOrgNote:
+      'Assign a plan directly to an existing organization — for when buying a plan failed. No payment needed; an active subscription (if any) becomes superseded.',
     createOrgWithPlan: 'Create organization & assign plan',
     createOrgWithPlanNote:
       'Create a new organization for this user and assign a paid plan in one step — no payment needed. The user becomes the Owner of the new organization.',
@@ -573,6 +584,8 @@ export function AdminPage() {
   const [editSubId, setEditSubId] = useState<string | null>(null)
   const [editSubPlan, setEditSubPlan] = useState('')
   const [editSubEndAt, setEditSubEndAt] = useState('')
+  const [editSubPeriod, setEditSubPeriod] = useState('monthly')
+  const [expandedSubOrgId, setExpandedSubOrgId] = useState<string | null>(null)
   const [subEditError, setSubEditError] = useState<string | null>(null)
   const [subEditSaved, setSubEditSaved] = useState<string | null>(null)
   const [assignPlanCode, setAssignPlanCode] = useState('')
@@ -608,6 +621,11 @@ export function AdminPage() {
     null,
   )
   const [orgWithPlanError, setOrgWithPlanError] = useState<string | null>(null)
+  // Assign plan to an existing organization from user detail (batch 26.20).
+  const [userOrgPlan, setUserOrgPlan] = useState<Record<string, string>>({})
+  const [userOrgPeriod, setUserOrgPeriod] = useState<Record<string, string>>({})
+  const [userOrgAssignError, setUserOrgAssignError] = useState<string | null>(null)
+  const [userOrgAssignSaved, setUserOrgAssignSaved] = useState<string | null>(null)
   const [orgWithPlanSaved, setOrgWithPlanSaved] = useState<string | null>(null)
 
   const overviewQuery = useQuery({
@@ -636,6 +654,11 @@ export function AdminPage() {
     queryKey: ['admin-org', selectedOrgId],
     queryFn: () => adminApi.organization(selectedOrgId!),
     enabled: isAdmin && selectedOrgId !== null,
+  })
+  const subOrgDetailQuery = useQuery({
+    queryKey: ['admin-org', expandedSubOrgId],
+    queryFn: () => adminApi.organization(expandedSubOrgId!),
+    enabled: isAdmin && expandedSubOrgId !== null,
   })
   const subsQuery = useQuery({
     queryKey: ['admin-subs', subsPage, subPlan, subStatus],
@@ -766,6 +789,29 @@ export function AdminPage() {
     },
   })
 
+  const userOrgAssignMut = useMutation({
+    mutationFn: ({ orgId, orgName, planCode, period }: { orgId: string; orgName: string; planCode: string; period: string }) =>
+      adminApi.assignSubscription(orgId, {
+        plan_code: planCode,
+        billing_period: period,
+      }).then(() => ({ orgId, orgName, planCode })),
+    onSuccess: ({ orgId, orgName, planCode }) => {
+      setUserOrgAssignError(null)
+      const plan = (plansQuery.data ?? []).find((pl) => pl.code === planCode)
+      setUserOrgAssignSaved(
+        s.planAssignedToOrg
+          .replace('{name}', orgName)
+          .replace('{plan}', plan ? `${plan.name} (${plan.code})` : planCode),
+      )
+      setUserOrgPlan((prev) => ({ ...prev, [orgId]: '' }))
+      invalidateSubs()
+    },
+    onError: (err) => {
+      setUserOrgAssignError(toApiError(err).message)
+      setUserOrgAssignSaved(null)
+    },
+  })
+
   const updateSubMut = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
       adminApi.updateSubscription(editSubId!, body),
@@ -819,6 +865,8 @@ export function AdminPage() {
     setNewOrgPeriod('monthly')
     setOrgWithPlanError(null)
     setOrgWithPlanSaved(null)
+    setUserOrgAssignError(null)
+    setUserOrgAssignSaved(null)
   }
 
   const invalidateUsers = () => {
@@ -1494,6 +1542,9 @@ export function AdminPage() {
                   <h3 className="mb-2 text-sm font-semibold">
                     {s.organizationsOfUser}
                   </h3>
+                  <p className="mb-2 text-sm text-muted-foreground">
+                    {s.assignExistingOrgNote}
+                  </p>
                   {(userDetailQuery.data.organizations ?? []).length === 0 ? (
                     <EmptyState message={s.noOrgs} />
                   ) : (
@@ -1504,6 +1555,7 @@ export function AdminPage() {
                           <TableHead>{s.role}</TableHead>
                           <TableHead>{s.plan}</TableHead>
                           <TableHead>{s.subscriptionStatus}</TableHead>
+                          <TableHead>{s.assignPlan}</TableHead>
                         </TableRow>
                       </TableHeader>
                       <TableBody>
@@ -1523,11 +1575,84 @@ export function AdminPage() {
                                 '—'
                               )}
                             </TableCell>
+                            <TableCell>
+                              <div className="flex flex-wrap items-center gap-2">
+                                <Select
+                                  value={userOrgPlan[o.organization_id] ?? ''}
+                                  onValueChange={(v) =>
+                                    setUserOrgPlan((prev) => ({
+                                      ...prev,
+                                      [o.organization_id]: v,
+                                    }))
+                                  }
+                                >
+                                  <SelectTrigger className="w-40">
+                                    <SelectValue placeholder={s.plan} />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {(plansQuery.data ?? [])
+                                      .filter((pl) => pl.code !== 'free')
+                                      .map((pl) => (
+                                        <SelectItem key={pl.code} value={pl.code}>
+                                          {pl.name} ({pl.code})
+                                        </SelectItem>
+                                      ))}
+                                  </SelectContent>
+                                </Select>
+                                <Select
+                                  value={userOrgPeriod[o.organization_id] ?? 'monthly'}
+                                  onValueChange={(v) =>
+                                    setUserOrgPeriod((prev) => ({
+                                      ...prev,
+                                      [o.organization_id]: v,
+                                    }))
+                                  }
+                                >
+                                  <SelectTrigger className="w-32">
+                                    <SelectValue placeholder={s.billingPeriod} />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    <SelectItem value="monthly">{s.monthly}</SelectItem>
+                                    <SelectItem value="yearly">{s.yearly}</SelectItem>
+                                  </SelectContent>
+                                </Select>
+                                <Button
+                                  size="sm"
+                                  disabled={
+                                    userOrgAssignMut.isPending ||
+                                    !userOrgPlan[o.organization_id]
+                                  }
+                                  onClick={() =>
+                                    userOrgAssignMut.mutate({
+                                      orgId: o.organization_id,
+                                      orgName: o.organization_name,
+                                      planCode: userOrgPlan[o.organization_id],
+                                      period:
+                                        userOrgPeriod[o.organization_id] ?? 'monthly',
+                                    })
+                                  }
+                                >
+                                  {userOrgAssignMut.isPending
+                                    ? s.saving
+                                    : s.assignPlan}
+                                </Button>
+                              </div>
+                            </TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
                     </Table>
                   )}
+                  {userOrgAssignError ? (
+                    <p className="mt-2 text-sm text-destructive">
+                      {userOrgAssignError}
+                    </p>
+                  ) : null}
+                  {userOrgAssignSaved ? (
+                    <p className="mt-2 text-sm text-green-700 dark:text-green-400">
+                      {userOrgAssignSaved}
+                    </p>
+                  ) : null}
                   <div>
                     <h3 className="mb-2 text-sm font-semibold">
                       {s.createOrgWithPlan}
@@ -1702,18 +1827,50 @@ export function AdminPage() {
                         <TableHead>{s.websitesCount}</TableHead>
                         <TableHead>{s.plan}</TableHead>
                         <TableHead>{s.subscriptionStatus}</TableHead>
+                        <TableHead>{s.billingPeriod}</TableHead>
+                        <TableHead>{s.endAt}</TableHead>
                         <TableHead>{s.createdAt}</TableHead>
                         <TableHead>{s.actions}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
                       {orgsQuery.data.items.map((o: AdminOrganization) => (
+                        <Fragment key={o.id}>
                         <TableRow
-                          key={o.id}
                           className="cursor-pointer"
-                          onClick={() => setSelectedOrgId(o.id)}
+                          onClick={() =>
+                            setSelectedOrgId(
+                              selectedOrgId === o.id ? null : o.id,
+                            )
+                          }
                         >
-                          <TableCell className="font-medium">{o.name}</TableCell>
+                          <TableCell className="font-medium">
+                            <span className="flex items-center gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={
+                                  selectedOrgId === o.id
+                                    ? s.collapseOrg
+                                    : s.expandOrg
+                                }
+                                aria-expanded={selectedOrgId === o.id}
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setSelectedOrgId(
+                                    selectedOrgId === o.id ? null : o.id,
+                                  )
+                                }}
+                              >
+                                {selectedOrgId === o.id ? (
+                                  <ChevronDown className="h-4 w-4" />
+                                ) : (
+                                  <ChevronRight className="h-4 w-4" />
+                                )}
+                              </Button>
+                              {o.name}
+                            </span>
+                          </TableCell>
                           <TableCell>{o.slug}</TableCell>
                           <TableCell>
                             {o.created_by ? (
@@ -1741,6 +1898,16 @@ export function AdminPage() {
                               '—'
                             )}
                           </TableCell>
+                          <TableCell>
+                            {o.subscription_billing_period
+                              ? o.subscription_billing_period === 'yearly'
+                                ? s.yearly
+                                : s.monthly
+                              : '—'}
+                          </TableCell>
+                          <TableCell>
+                            {fmtDate(o.subscription_end_at)}
+                          </TableCell>
                           <TableCell>{fmtDate(o.created_at)}</TableCell>
                           <TableCell>
                             <Button
@@ -1761,24 +1928,17 @@ export function AdminPage() {
                             </Button>
                           </TableCell>
                         </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                )}
-                <Pager
-                  page={orgsQuery.data.page}
-                  pages={orgsQuery.data.pages}
-                  onPage={setOrgsPage}
-                  s={s}
-                />
-              </CardContent>
-            </Card>
-            {selectedOrgId && orgDetailQuery.data ? (
-              <Card>
-                <CardHeader>
-                  <CardTitle>{orgDetailQuery.data.name}</CardTitle>
-                </CardHeader>
-                <CardContent className="space-y-4">
+                        {selectedOrgId === o.id ? (
+                          <TableRow>
+                            <TableCell colSpan={11} className="bg-muted/30">
+                              {orgDetailQuery.isLoading ? (
+                                <LoadingState />
+                              ) : orgDetailQuery.isError ? (
+                                <ErrorState
+                                  message={toApiError(orgDetailQuery.error).message}
+                                />
+                              ) : orgDetailQuery.data ? (
+                                <div className="space-y-4 py-2">
                   <p className="text-sm text-muted-foreground">
                     {s.createdBy}:{' '}
                     {orgDetailQuery.data.created_by
@@ -1814,10 +1974,12 @@ export function AdminPage() {
                         >
                           {orgDetailQuery.data.subscription_status}
                         </Badge>{' '}
-                        {orgDetailQuery.data.subscription_billing_period ===
-                        'yearly'
-                          ? s.yearly
-                          : s.monthly}
+                        {orgDetailQuery.data.subscription_billing_period
+                          ? orgDetailQuery.data.subscription_billing_period ===
+                            'yearly'
+                            ? s.yearly
+                            : s.monthly
+                          : '—'}
                         {' · '}
                         {s.endAt}: {fmtDate(orgDetailQuery.data.subscription_end_at)}
                       </p>
@@ -1964,9 +2126,24 @@ export function AdminPage() {
                       </Table>
                     )}
                   </div>
-                </CardContent>
-              </Card>
-            ) : null}
+                </div>
+                              ) : null}
+                            </TableCell>
+                          </TableRow>
+                        ) : null}
+                        </Fragment>
+                      ))}
+                    </TableBody>
+                  </Table>
+                )}
+                <Pager
+                  page={orgsQuery.data.page}
+                  pages={orgsQuery.data.pages}
+                  onPage={setOrgsPage}
+                  s={s}
+                />
+              </CardContent>
+            </Card>
           </div>
         ) : null)}
 
@@ -2046,8 +2223,48 @@ export function AdminPage() {
                     </TableHeader>
                     <TableBody>
                       {(subsQuery.data?.items ?? []).map((sub) => (
-                        <TableRow key={sub.id}>
-                          <TableCell>{sub.organization_name}</TableCell>
+                        <Fragment key={sub.id}>
+                        <TableRow
+                          className="cursor-pointer"
+                          onClick={() =>
+                            setExpandedSubOrgId(
+                              expandedSubOrgId === sub.organization_id
+                                ? null
+                                : sub.organization_id,
+                            )
+                          }
+                        >
+                          <TableCell className="font-medium">
+                            <span className="flex items-center gap-1">
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                aria-label={
+                                  expandedSubOrgId === sub.organization_id
+                                    ? s.collapseOrg
+                                    : s.expandOrg
+                                }
+                                aria-expanded={
+                                  expandedSubOrgId === sub.organization_id
+                                }
+                                onClick={(e) => {
+                                  e.stopPropagation()
+                                  setExpandedSubOrgId(
+                                    expandedSubOrgId === sub.organization_id
+                                      ? null
+                                      : sub.organization_id,
+                                  )
+                                }}
+                              >
+                                {expandedSubOrgId === sub.organization_id ? (
+                                  <ChevronDown className="h-4 w-4" />
+                                ) : (
+                                  <ChevronRight className="h-4 w-4" />
+                                )}
+                              </Button>
+                              {sub.organization_name}
+                            </span>
+                          </TableCell>
                           <TableCell>{sub.plan.code}</TableCell>
                           <TableCell>
                             {sub.billing_period === 'yearly' ? s.yearly : s.monthly}
@@ -2065,9 +2282,11 @@ export function AdminPage() {
                                 variant="outline"
                                 size="sm"
                                 disabled={sub.status !== 'active'}
-                                onClick={() => {
+                                onClick={(e) => {
+                                  e.stopPropagation()
                                   setEditSubId(sub.id)
                                   setEditSubPlan(sub.plan.code)
+                                  setEditSubPeriod(sub.billing_period)
                                   setEditSubEndAt(
                                     sub.end_at ? sub.end_at.slice(0, 16) : '',
                                   )
@@ -2081,7 +2300,8 @@ export function AdminPage() {
                                 variant="destructive"
                                 size="sm"
                                 disabled={sub.status !== 'active'}
-                                onClick={() => {
+                                onClick={(e) => {
+                                  e.stopPropagation()
                                   if (window.confirm(s.cancelSubConfirm)) {
                                     cancelSubMut.mutate(sub.id)
                                   }
@@ -2092,6 +2312,89 @@ export function AdminPage() {
                             </div>
                           </TableCell>
                         </TableRow>
+                        {expandedSubOrgId === sub.organization_id ? (
+                          <TableRow>
+                            <TableCell colSpan={7} className="bg-muted/30">
+                              {subOrgDetailQuery.isLoading ? (
+                                <LoadingState />
+                              ) : subOrgDetailQuery.isError ? (
+                                <ErrorState
+                                  message={toApiError(subOrgDetailQuery.error).message}
+                                />
+                              ) : subOrgDetailQuery.data ? (
+                                <div className="space-y-4 py-2">
+                                  <p className="text-sm text-muted-foreground">
+                                    {s.createdBy}:{' '}
+                                    {subOrgDetailQuery.data.created_by
+                                      ? `${subOrgDetailQuery.data.created_by.name} (${subOrgDetailQuery.data.created_by.email})`
+                                      : '—'}
+                                  </p>
+                                  <div>
+                                    <h3 className="mb-2 text-sm font-semibold">{s.usage}</h3>
+                                    <p className="text-sm text-muted-foreground">
+                                      {s.websitesUsed}:{' '}
+                                      {subOrgDetailQuery.data.entitlements?.websites_used ?? '—'}/
+                                      {subOrgDetailQuery.data.entitlements?.websites_limit ?? '—'}
+                                      {' · '}
+                                      {s.auditsThisMonth}:{' '}
+                                      {subOrgDetailQuery.data.entitlements?.audits_used_this_month ?? '—'}/
+                                      {subOrgDetailQuery.data.entitlements?.audits_limit ?? '—'}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <h3 className="mb-2 text-sm font-semibold">{s.memberList}</h3>
+                                    <Table>
+                                      <TableHeader>
+                                        <TableRow>
+                                          <TableHead>{s.name}</TableHead>
+                                          <TableHead>{s.email}</TableHead>
+                                          <TableHead>{s.role}</TableHead>
+                                        </TableRow>
+                                      </TableHeader>
+                                      <TableBody>
+                                        {(subOrgDetailQuery.data.member_list ?? []).map((m) => (
+                                          <TableRow key={m.user_id}>
+                                            <TableCell>{m.name}</TableCell>
+                                            <TableCell>{m.email}</TableCell>
+                                            <TableCell>{m.role}</TableCell>
+                                          </TableRow>
+                                        ))}
+                                      </TableBody>
+                                    </Table>
+                                  </div>
+                                  <div>
+                                    <h3 className="mb-2 text-sm font-semibold">{s.websiteList}</h3>
+                                    {(subOrgDetailQuery.data.website_list ?? []).length === 0 ? (
+                                      <EmptyState message={s.noData} />
+                                    ) : (
+                                      <Table>
+                                        <TableHeader>
+                                          <TableRow>
+                                            <TableHead>{s.name}</TableHead>
+                                            <TableHead>URL</TableHead>
+                                            <TableHead>{s.status}</TableHead>
+                                          </TableRow>
+                                        </TableHeader>
+                                        <TableBody>
+                                          {(subOrgDetailQuery.data.website_list ?? []).map((w) => (
+                                            <TableRow key={w.id}>
+                                              <TableCell>{w.name}</TableCell>
+                                              <TableCell className="break-all">{w.url}</TableCell>
+                                              <TableCell>
+                                                <Badge variant={statusVariant(w.status)}>{w.status}</Badge>
+                                              </TableCell>
+                                            </TableRow>
+                                          ))}
+                                        </TableBody>
+                                      </Table>
+                                    )}
+                                  </div>
+                                </div>
+                              ) : null}
+                            </TableCell>
+                          </TableRow>
+                        ) : null}
+                        </Fragment>
                       ))}
                     </TableBody>
                   </Table>
@@ -2129,6 +2432,21 @@ export function AdminPage() {
                             </Select>
                           </div>
                           <div className="space-y-1">
+                            <Label htmlFor="edit-sub-period">{s.billingPeriod}</Label>
+                            <Select
+                              value={editSubPeriod}
+                              onValueChange={setEditSubPeriod}
+                            >
+                              <SelectTrigger id="edit-sub-period">
+                                <SelectValue placeholder={s.billingPeriod} />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="monthly">{s.monthly}</SelectItem>
+                                <SelectItem value="yearly">{s.yearly}</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="space-y-1">
                             <Label htmlFor="edit-sub-end">{s.newEndAt}</Label>
                             <Input
                               id="edit-sub-end"
@@ -2143,6 +2461,7 @@ export function AdminPage() {
                             onClick={() => {
                               const body: Record<string, unknown> = {}
                               if (editSubPlan) body.plan_code = editSubPlan
+                              body.billing_period = editSubPeriod
                               if (editSubEndAt.trim()) {
                                 body.end_at = new Date(
                                   editSubEndAt,
