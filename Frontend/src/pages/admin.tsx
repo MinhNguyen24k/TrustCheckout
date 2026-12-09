@@ -94,6 +94,10 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     orgsOnFree:
       'tổ chức chưa từng đăng ký gói trả phí, đang dùng gói Free mặc định.',
     createdBy: 'Người tạo',
+    organizationsCreated: 'Tổ chức đã tạo',
+    unknownCreator: 'Không rõ người tạo',
+    expandUser: 'Xem tổ chức người dùng đã tạo',
+    collapseUser: 'Thu gọn tổ chức người dùng đã tạo',
     deleteOrg: 'Xóa tổ chức',
     deleteOrgConfirm:
       'Xóa tổ chức “{name}”? Mọi dữ liệu trong tổ chức — website, kiểm toán, phát hiện, dữ liệu, báo cáo — sẽ bị xóa vĩnh viễn, không thể hoàn tác. Tổ chức còn lịch sử thanh toán đã trả thì không xóa được.',
@@ -261,6 +265,10 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     orgsOnFree:
       'organizations never had a paid subscription (currently on implicit Free).',
     createdBy: 'Created by',
+    organizationsCreated: 'Organizations created',
+    unknownCreator: 'Unknown creator',
+    expandUser: 'Expand organizations created by user',
+    collapseUser: 'Collapse organizations created by user',
     deleteOrg: 'Delete organization',
     deleteOrgConfirm:
       'Delete organization "{name}"? Everything inside it — websites, audits, findings, datasets, reports — will be permanently deleted and cannot be undone. Organizations with paid billing history cannot be deleted.',
@@ -586,6 +594,8 @@ export function AdminPage() {
   const [editSubEndAt, setEditSubEndAt] = useState('')
   const [editSubPeriod, setEditSubPeriod] = useState('monthly')
   const [expandedSubOrgId, setExpandedSubOrgId] = useState<string | null>(null)
+  const [expandedCreatorId, setExpandedCreatorId] = useState<string | null>(null)
+  const [expandedSubCreatorId, setExpandedSubCreatorId] = useState<string | null>(null)
   const [subEditError, setSubEditError] = useState<string | null>(null)
   const [subEditSaved, setSubEditSaved] = useState<string | null>(null)
   const [assignPlanCode, setAssignPlanCode] = useState('')
@@ -647,8 +657,8 @@ export function AdminPage() {
   const orgsQuery = useQuery({
     queryKey: ['admin-orgs', orgsPage],
     queryFn: () =>
-      adminApi.organizations({ page: String(orgsPage), page_size: '20' }),
-    enabled: isAdmin && tab === 'orgs',
+      adminApi.organizations({ page: String(orgsPage), page_size: '100' }),
+    enabled: isAdmin && (tab === 'orgs' || tab === 'billing'),
   })
   const orgDetailQuery = useQuery({
     queryKey: ['admin-org', selectedOrgId],
@@ -665,7 +675,7 @@ export function AdminPage() {
     queryFn: () =>
       adminApi.subscriptions({
         page: String(subsPage),
-        page_size: '20',
+        page_size: '100',
         ...(subPlan !== 'all' ? { plan_code: subPlan } : {}),
         ...(subStatus !== 'all' ? { status: subStatus } : {}),
       }),
@@ -707,6 +717,28 @@ export function AdminPage() {
       adminApi.activity({ page: String(activityPage), page_size: '20' }),
     enabled: isAdmin && tab === 'health',
   })
+
+  // Batch 26.24: group organizations / subscriptions by creator user.
+  const orgGroups = (() => {
+    const map = new Map<string, { key: string; name: string; email: string; orgs: AdminOrganization[] }>()
+    for (const o of orgsQuery.data?.items ?? []) {
+      const key = o.created_by?.id ?? 'unknown'
+      if (!map.has(key)) map.set(key, { key, name: o.created_by?.name ?? s.unknownCreator, email: o.created_by?.email ?? '', orgs: [] })
+      map.get(key)!.orgs.push(o)
+    }
+    return [...map.values()]
+  })()
+  const orgCreator = new Map((orgsQuery.data?.items ?? []).map((o) => [o.id, o.created_by ?? null]))
+  const subGroups = (() => {
+    const map = new Map<string, { key: string; name: string; email: string; subs: NonNullable<typeof subsQuery.data>['items'] }>()
+    for (const sub of subsQuery.data?.items ?? []) {
+      const creator = orgCreator.get(sub.organization_id)
+      const key = creator?.id ?? 'unknown'
+      if (!map.has(key)) map.set(key, { key, name: creator?.name ?? s.unknownCreator, email: creator?.email ?? '', subs: [] })
+      map.get(key)!.subs.push(sub)
+    }
+    return [...map.values()]
+  })()
 
   const updatePlan = useMutation({
     mutationFn: (body: Record<string, unknown>) =>
@@ -1420,10 +1452,11 @@ export function AdminPage() {
                             <TableCell>{u.is_active ? '✓' : '—'}</TableCell>
                             <TableCell>{fmtDate(u.created_at)}</TableCell>
                             <TableCell onClick={(e) => e.stopPropagation()}>
-                              <div className="flex flex-wrap gap-1">
+                              <div className="flex flex-nowrap gap-1">
                                 <Button
                                   variant="outline"
                                   size="sm"
+                                  className="w-20 shrink-0 whitespace-nowrap"
                                   disabled={isSelf}
                                   title={isSelf ? s.selfAction : undefined}
                                   onClick={() =>
@@ -1438,6 +1471,7 @@ export function AdminPage() {
                                 <Button
                                   variant="outline"
                                   size="sm"
+                                  className="w-48 shrink-0 whitespace-nowrap"
                                   disabled={isSelf}
                                   title={isSelf ? s.selfAction : undefined}
                                   onClick={() =>
@@ -1454,6 +1488,7 @@ export function AdminPage() {
                                 <Button
                                   variant="destructive"
                                   size="sm"
+                                  className="w-32 shrink-0 whitespace-nowrap"
                                   disabled={isSelf}
                                   title={isSelf ? s.selfAction : undefined}
                                   onClick={() => {
@@ -1539,6 +1574,13 @@ export function AdminPage() {
                       {updateUserMut.isPending ? s.saving : s.saveUser}
                     </Button>
                   </div>
+                  <div
+                    className={
+                      (userDetailQuery.data.organizations ?? []).length > 0
+                        ? 'rounded-lg border-2 border-primary bg-primary/5 p-4'
+                        : 'rounded-lg border border-border p-4'
+                    }
+                  >
                   <h3 className="mb-2 text-sm font-semibold">
                     {s.organizationsOfUser}
                   </h3>
@@ -1653,7 +1695,14 @@ export function AdminPage() {
                       {userOrgAssignSaved}
                     </p>
                   ) : null}
-                  <div>
+                  </div>
+                  <div
+                    className={
+                      (userDetailQuery.data.organizations ?? []).length === 0
+                        ? 'rounded-lg border-2 border-primary bg-primary/5 p-4'
+                        : 'rounded-lg border border-border p-4'
+                    }
+                  >
                     <h3 className="mb-2 text-sm font-semibold">
                       {s.createOrgWithPlan}
                     </h3>
@@ -1820,21 +1869,44 @@ export function AdminPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>{s.organizations}</TableHead>
-                        <TableHead>{s.slug}</TableHead>
                         <TableHead>{s.createdBy}</TableHead>
-                        <TableHead>{s.members}</TableHead>
-                        <TableHead>{s.websitesCount}</TableHead>
-                        <TableHead>{s.plan}</TableHead>
-                        <TableHead>{s.subscriptionStatus}</TableHead>
-                        <TableHead>{s.billingPeriod}</TableHead>
-                        <TableHead>{s.endAt}</TableHead>
-                        <TableHead>{s.createdAt}</TableHead>
-                        <TableHead>{s.actions}</TableHead>
+                        <TableHead>{s.organizationsCreated}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {orgsQuery.data.items.map((o: AdminOrganization) => (
+                      {orgGroups.map((g) => (
+                        <Fragment key={g.key}>
+                        <TableRow className="cursor-pointer" onClick={() => setExpandedCreatorId(expandedCreatorId === g.key ? null : g.key)}>
+                          <TableCell className="font-medium">
+                            <span className="flex items-center gap-1">
+                              <Button variant="ghost" size="sm" aria-label={expandedCreatorId === g.key ? s.collapseUser : s.expandUser} aria-expanded={expandedCreatorId === g.key} onClick={(e) => { e.stopPropagation(); setExpandedCreatorId(expandedCreatorId === g.key ? null : g.key) }}>
+                                {expandedCreatorId === g.key ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                              </Button>
+                              <span>{g.name}{g.email ? <span className="block text-xs font-normal text-muted-foreground">{g.email}</span> : null}</span>
+                            </span>
+                          </TableCell>
+                          <TableCell>{g.orgs.length}</TableCell>
+                        </TableRow>
+                        {expandedCreatorId === g.key ? (
+                          <TableRow>
+                            <TableCell colSpan={2} className="bg-muted/20">
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>{s.organizations}</TableHead>
+                                    <TableHead>{s.slug}</TableHead>
+                                    <TableHead>{s.members}</TableHead>
+                                    <TableHead>{s.websitesCount}</TableHead>
+                                    <TableHead>{s.plan}</TableHead>
+                                    <TableHead>{s.subscriptionStatus}</TableHead>
+                                    <TableHead>{s.billingPeriod}</TableHead>
+                                    <TableHead>{s.endAt}</TableHead>
+                                    <TableHead>{s.createdAt}</TableHead>
+                                    <TableHead>{s.actions}</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                      {g.orgs.map((o: AdminOrganization) => (
                         <Fragment key={o.id}>
                         <TableRow
                           className="cursor-pointer"
@@ -1872,18 +1944,6 @@ export function AdminPage() {
                             </span>
                           </TableCell>
                           <TableCell>{o.slug}</TableCell>
-                          <TableCell>
-                            {o.created_by ? (
-                              <>
-                                <div className="font-medium">{o.created_by.name}</div>
-                                <div className="text-xs text-muted-foreground">
-                                  {o.created_by.email}
-                                </div>
-                              </>
-                            ) : (
-                              '—'
-                            )}
-                          </TableCell>
                           <TableCell>{o.members}</TableCell>
                           <TableCell>{o.websites}</TableCell>
                           <TableCell>{o.plan_code}</TableCell>
@@ -1913,6 +1973,7 @@ export function AdminPage() {
                             <Button
                               variant="destructive"
                               size="sm"
+                              className="w-36 shrink-0 whitespace-nowrap"
                               onClick={(e) => {
                                 e.stopPropagation()
                                 if (
@@ -1930,7 +1991,7 @@ export function AdminPage() {
                         </TableRow>
                         {selectedOrgId === o.id ? (
                           <TableRow>
-                            <TableCell colSpan={11} className="bg-muted/30">
+                            <TableCell colSpan={10} className="bg-muted/30">
                               {orgDetailQuery.isLoading ? (
                                 <LoadingState />
                               ) : orgDetailQuery.isError ? (
@@ -2133,6 +2194,13 @@ export function AdminPage() {
                         ) : null}
                         </Fragment>
                       ))}
+                                </TableBody>
+                              </Table>
+                            </TableCell>
+                          </TableRow>
+                        ) : null}
+                        </Fragment>
+                      ))}
                     </TableBody>
                   </Table>
                 )}
@@ -2212,17 +2280,41 @@ export function AdminPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead>{s.organizations}</TableHead>
-                        <TableHead>{s.plan}</TableHead>
-                        <TableHead>{s.billingPeriod}</TableHead>
-                        <TableHead>{s.status}</TableHead>
-                        <TableHead>{s.createdAt}</TableHead>
-                        <TableHead>{s.endAt}</TableHead>
-                        <TableHead>{s.actions}</TableHead>
+                        <TableHead>{s.createdBy}</TableHead>
+                        <TableHead>{s.subscription}</TableHead>
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {(subsQuery.data?.items ?? []).map((sub) => (
+                      {subGroups.map((g) => (
+                        <Fragment key={g.key}>
+                        <TableRow className="cursor-pointer" onClick={() => setExpandedSubCreatorId(expandedSubCreatorId === g.key ? null : g.key)}>
+                          <TableCell className="font-medium">
+                            <span className="flex items-center gap-1">
+                              <Button variant="ghost" size="sm" aria-label={expandedSubCreatorId === g.key ? s.collapseUser : s.expandUser} aria-expanded={expandedSubCreatorId === g.key} onClick={(e) => { e.stopPropagation(); setExpandedSubCreatorId(expandedSubCreatorId === g.key ? null : g.key) }}>
+                                {expandedSubCreatorId === g.key ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                              </Button>
+                              <span>{g.name}{g.email ? <span className="block text-xs font-normal text-muted-foreground">{g.email}</span> : null}</span>
+                            </span>
+                          </TableCell>
+                          <TableCell>{g.subs.length}</TableCell>
+                        </TableRow>
+                        {expandedSubCreatorId === g.key ? (
+                          <TableRow>
+                            <TableCell colSpan={2} className="bg-muted/20">
+                              <Table>
+                                <TableHeader>
+                                  <TableRow>
+                                    <TableHead>{s.organizations}</TableHead>
+                                    <TableHead>{s.plan}</TableHead>
+                                    <TableHead>{s.billingPeriod}</TableHead>
+                                    <TableHead>{s.status}</TableHead>
+                                    <TableHead>{s.createdAt}</TableHead>
+                                    <TableHead>{s.endAt}</TableHead>
+                                    <TableHead>{s.actions}</TableHead>
+                                  </TableRow>
+                                </TableHeader>
+                                <TableBody>
+                      {g.subs.map((sub) => (
                         <Fragment key={sub.id}>
                         <TableRow
                           className="cursor-pointer"
@@ -2277,10 +2369,11 @@ export function AdminPage() {
                           <TableCell>{fmtDate(sub.created_at)}</TableCell>
                           <TableCell>{fmtDate(sub.end_at)}</TableCell>
                           <TableCell>
-                            <div className="flex flex-wrap gap-1">
+                            <div className="flex flex-nowrap gap-1">
                               <Button
                                 variant="outline"
                                 size="sm"
+                                className="w-40 shrink-0 whitespace-nowrap"
                                 disabled={sub.status !== 'active'}
                                 onClick={(e) => {
                                   e.stopPropagation()
@@ -2299,6 +2392,7 @@ export function AdminPage() {
                               <Button
                                 variant="destructive"
                                 size="sm"
+                                className="w-40 shrink-0 whitespace-nowrap"
                                 disabled={sub.status !== 'active'}
                                 onClick={(e) => {
                                   e.stopPropagation()
@@ -2391,6 +2485,13 @@ export function AdminPage() {
                                   </div>
                                 </div>
                               ) : null}
+                            </TableCell>
+                          </TableRow>
+                        ) : null}
+                        </Fragment>
+                      ))}
+                                </TableBody>
+                              </Table>
                             </TableCell>
                           </TableRow>
                         ) : null}
@@ -2771,10 +2872,11 @@ export function AdminPage() {
                             : p.max_organizations}
                         </TableCell>
                         <TableCell>
-                          <div className="flex flex-wrap gap-1">
+                          <div className="flex flex-nowrap gap-1">
                             <Button
                               variant="outline"
                               size="sm"
+                              className="w-24 shrink-0 whitespace-nowrap"
                               onClick={() => pickPlan(p)}
                             >
                               {s.editPlan}
@@ -2782,6 +2884,7 @@ export function AdminPage() {
                             <Button
                               variant="destructive"
                               size="sm"
+                              className="w-28 shrink-0 whitespace-nowrap"
                               disabled={p.is_sample}
                               title={p.is_sample ? s.seededPlanNote : undefined}
                               onClick={() => {

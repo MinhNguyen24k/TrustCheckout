@@ -1,13 +1,14 @@
-# Batch 26.23 — Gói & thanh toán: xổ chi tiết + sửa kỳ thanh toán
+# Batch 26.26 — Làm nổi bật khung tổ chức trong chi tiết người dùng
 
-Gồm cả 26.20 (gán gói cho tổ chức đã có), 26.21 (xổ chi tiết tổ chức),
-26.22 (kỳ thanh toán + ngày hết hạn ở tab Tổ chức) vì cùng file.
+Gộp cả batch 26.20–26.25 (cùng file admin.tsx), chỉ cần dùng bản này.
 
-- Tab Gói & thanh toán: mỗi dòng gói đăng ký bấm xổ ra xem người tạo,
-  mức sử dụng, thành viên và website của tổ chức.
-- Form Sửa gói đăng ký thêm chọn kỳ thanh toán hàng tháng/hàng năm;
-  đổi kỳ giữ nguyên ngày hết hạn trừ khi sửa tay.
+- Người dùng đã có tổ chức: khung "Tổ chức của người dùng" được viền
+  nhấn màu chính + nền nhạt để admin gán gói ngay tại đó.
+- Chưa có tổ chức nào: khung "Tạo tổ chức & gán gói" được nhấn tương tự.
+- Chỉ đổi trình bày, không đổi logic, không migration, không sửa backend.
 
-Chỉ sửa Frontend/src/pages/admin.tsx, không migration.
-Kiểm chứng: tsc + vite build pass, oxlint 0 lỗi. Chưa test live.
-Giải nén đè lên trustcheckout-git2, commit, push.
+Kiểm chứng: tsc pass, vite build pass, oxlint 0 warnings/0 errors.
+Chưa kiểm chứng trực tiếp trên trình duyệt/live.
+
+Giải nén đè lên thư mục repo, kiểm tra git status không có .env/database,
+rồi commit và push.
