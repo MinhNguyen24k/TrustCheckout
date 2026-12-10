@@ -747,6 +747,11 @@ export interface ProcessPremiumOverview {
   premium_enabled: boolean
   features: ProcessPremiumFeatures
   website_verified: boolean
+  data_status?: {
+    event_count: number
+    case_count: number
+    latest_event_at: string | null
+  }
   tracking_key: {
     key_prefix: string | null
     last_used_at: string | null

@@ -47,7 +47,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   vi: {
     title: 'Khai phá quy trình',
     tabOverview: 'Tổng quan', tabDiagram: 'Sơ đồ quy trình', tabBottlenecks: 'Điểm nghẽn & lặp lại', tabPeople: 'Nhân sự & bàn giao', tabConformance: 'Tuân thủ & đơn hàng', tabCompare: 'So sánh trước/sau', tabPremium: 'Cao cấp', tabPremiumLocked: 'Cao cấp (chưa kích hoạt)',
-    desc: 'Vòng đời đơn từ xem sản phẩm tới giao hàng, hoàn tiền và hỗ trợ: điểm nghẽn, lặp lại, nhân sự và độ phù hợp quy trình chuẩn.',
+    desc: 'Phần thường: xem dữ liệu đã nhập (CSV) — sơ đồ, điểm nghẽn, nhân sự, tuân thủ. Tab Cao cấp: dữ liệu tự chảy về từ website của bạn, cảnh báo bất thường và việc cần làm ngay.',
     pickWebsite: 'Chọn website',
     dataset: 'Bộ dữ liệu (không bắt buộc)',
     allDatasets: 'Tất cả bộ dữ liệu của website',
@@ -168,7 +168,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     mSlowest: 'Chờ trung vị lớn nhất',
     mVariants: 'Số biến thể',
     variantsNote: 'Ít biến thể hơn nghĩa là quy trình chuẩn hoá hơn.',
-    insightsTitle: 'Kết luận và khuyến nghị',
+    insightsTitle: 'Tóm tắt từ dữ liệu đã nhập',
+    insightsNote: 'Chỉ dựa trên dữ liệu đã nhập ở trên. Cảnh báo tự động và tác động dark pattern nằm ở tab Cao cấp.',
     verdictGood: 'Tốt', verdictWatch: 'Cần chú ý', verdictPoor: 'Chưa tốt', verdictNoData: 'Chưa đủ dữ liệu',
     resourcesTitle: 'Nhân sự và bàn giao', noResourceData: 'Chưa có cột người thực hiện trong dữ liệu nên chưa phân tích được tải nhân sự.',
     resource: 'Người thực hiện', role: 'Vai trò', workload: 'Tỉ trọng việc', overloaded: 'Quá tải',
@@ -192,7 +193,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   en: {
     title: 'Process Mining',
     tabOverview: 'Overview', tabDiagram: 'Process diagram', tabBottlenecks: 'Bottlenecks & repeats', tabPeople: 'Staff & handovers', tabConformance: 'Conformance & cases', tabCompare: 'Before/after comparison', tabPremium: 'Premium', tabPremiumLocked: 'Premium (not activated)',
-    desc: 'Order lifecycle from product view to delivery, refunds and support: bottlenecks, repeats, staff and conformance.',
+    desc: 'Standard tabs review imported (CSV) data — diagram, bottlenecks, staff, conformance. The Premium tab collects data automatically from your website, alerts on anomalies and gives next actions.',
     pickWebsite: 'Choose a website',
     dataset: 'Dataset (optional)',
     allDatasets: 'All datasets of this website',
@@ -313,7 +314,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     mSlowest: 'Slowest median wait',
     mVariants: 'Variant count',
     variantsNote: 'Fewer variants means a more standardised process.',
-    insightsTitle: 'Conclusion and recommendations',
+    insightsTitle: 'Summary of the imported data',
+    insightsNote: 'Based only on the imported data above. Automatic alerts and dark-pattern impact live in the Premium tab.',
     verdictGood: 'Good', verdictWatch: 'Needs attention', verdictPoor: 'Poor', verdictNoData: 'Not enough data',
     resourcesTitle: 'Staff workload and handovers', noResourceData: 'No resource column in the data, so staff workload cannot be analysed yet.',
     resource: 'Resource', role: 'Role', workload: 'Workload share', overloaded: 'Overloaded',
@@ -1014,7 +1016,7 @@ export function ProcessMiningPage() {
   const recommendations = (Array.isArray(insights.recommendations)
     ? (insights.recommendations as Record<string, unknown>[])
     : []
-  ).map((r) => ({
+  ).filter((r) => str(r.code, '') !== 'review_dark_pattern_overlap').map((r) => ({
     code: str(r.code, ''),
     priority: str(r.priority, ''),
     params: asRecord(r.params),
@@ -1057,16 +1059,6 @@ export function ProcessMiningPage() {
     event_count: num(a.event_count),
     deviation_count: num(a.deviation_count),
     reasons: Array.isArray(a.reasons) ? (a.reasons as string[]) : [],
-  }))
-  const darkLinks = (Array.isArray(insights.dark_pattern_links)
-    ? (insights.dark_pattern_links as Record<string, unknown>[])
-    : []
-  ).map((l) => ({
-    finding_id: str(l.finding_id),
-    title: str(l.title),
-    page_url: str(l.page_url),
-    matched_step: typeof l.matched_step === 'string' ? l.matched_step : null,
-    overlap: typeof l.overlap === 'string' ? l.overlap : null,
   }))
   const reasonText: Record<string, string> = {
     long_duration: s.reasonLong,
@@ -1253,6 +1245,7 @@ export function ProcessMiningPage() {
           <Card className="mb-6">
             <CardHeader>
               <CardTitle>{s.insightsTitle}</CardTitle>
+              <p className="text-xs text-muted-foreground">{s.insightsNote}</p>
             </CardHeader>
             <CardContent className="space-y-4">
               <Badge variant={verdict === 'good' ? 'success' : verdict === 'poor' ? 'destructive' : 'outline'}>
@@ -1277,22 +1270,6 @@ export function ProcessMiningPage() {
                   ))}
                 </ol>
               ) : null}
-              <div>
-                <h3 className="mb-2 font-medium">{s.darkLinksTitle}</h3>
-                <p className="mb-2 text-xs text-muted-foreground">{s.darkLinksNote}</p>
-                {darkLinks.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">{s.noDarkLinks}</p>
-                ) : (
-                  <ul className="space-y-1 text-sm">
-                    {darkLinks.map((l) => (
-                      <li key={l.finding_id}>
-                        {findingTitle(l.title)} — {s.matchedStep}: {l.matched_step ? act(l.matched_step) : '—'} ·{' '}
-                        {l.overlap === 'bottleneck' ? s.overlapBottleneck : l.overlap === 'drop_off' ? s.overlapDropOff : s.overlapNone}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </div>
             </CardContent>
           </Card>
           </>

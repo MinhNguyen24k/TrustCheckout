@@ -103,6 +103,21 @@ SEGMENT_DIMENSIONS: dict[str, tuple[str, ...]] = {
 REVENUE_ATTRIBUTE_KEYS = ("revenue", "amount", "value")
 ORDER_COMPLETED = "Order Completed"
 REFUND_COMPLETED = "Refund Completed"
+# Fulfilment/support events belong to the order lifecycle, not the
+# customer journey. Including them in 30-minute journey
+# sessionization split one order spanning days into many fragments
+# and wrongly listed delivered orders as dropped sessions.
+POST_PURCHASE_ACTIVITIES = frozenset(
+    {
+        "Order Confirmed",
+        "Order Packed",
+        "Order Shipped",
+        "Order Delivered",
+        "Delivery Failed",
+        REFUND_COMPLETED,
+        "Support Requested",
+    }
+)
 
 
 def features_for_enabled(enabled: bool) -> dict[str, bool]:
@@ -241,12 +256,29 @@ async def premium_overview(
             select(func.max(Event.timestamp)).where(Event.dataset_id == dataset.id)
         )
         last_event_at = row.scalar_one_or_none()
+    status_row = (
+        await db.execute(
+            select(
+                func.count(Event.id),
+                func.count(func.distinct(Event.case_id)),
+                func.max(Event.timestamp),
+            ).where(
+                Event.organization_id == organization_id,
+                Event.website_id == website_id,
+            )
+        )
+    ).one()
     return {
         "organization_id": str(organization_id),
         "website_id": str(website_id),
         "premium_enabled": enabled,
         "features": features_for_enabled(enabled),
         "website_verified": website.status == WebsiteStatus.VERIFIED,
+        "data_status": {
+            "event_count": int(status_row[0] or 0),
+            "case_count": int(status_row[1] or 0),
+            "latest_event_at": status_row[2],
+        },
         "tracking_key": {
             "key_prefix": key.key_prefix if key else None,
             "last_used_at": key.last_used_at if key else None,
@@ -401,10 +433,15 @@ async def ingest_tracking_events(
 ) -> dict:
     """Store snippet events into the website's automatic dataset.
 
-    Checks, in order: key exists and is active (401), website is
-    verified (403), the organization's plan has premium on (403),
-    and every present Origin / Referer / page_url host matches
-    the website domain or a subdomain (403). Activities are
+    Checks, in order: key exists and is active (401), the
+    organization's plan has premium on (403), every present
+    Origin / Referer host matches the website domain or a
+    subdomain, and every event carries a page_url on that domain
+    (403). Website ownership verification is deliberately not
+    required; the secret key plus domain checks limit accidental
+    or casual fake data, although a leaked snippet key can still
+    be abused with spoofed headers, so keys can be rotated or
+    revoked. Activities are
     normalised with the same ``normalize_activity`` as CSV
     import; ``event_id`` duplicates (already stored for this
     website, or repeated in the batch) are counted, not stored.
@@ -428,11 +465,6 @@ async def ingest_tracking_events(
     website = await db.get(Website, key.website_id)
     if website is None or website.organization_id != key.organization_id:
         raise HTTPException(status_code=401, detail="Invalid or revoked tracking key")
-    if website.status != WebsiteStatus.VERIFIED:
-        raise HTTPException(
-            status_code=403,
-            detail="Website is not verified; automatic collection requires a verified website",
-        )
     await require_premium(db, key.organization_id)
     for header_value in (origin, referer):
         if not _host_matches(_url_host(header_value), website.domain):
@@ -441,7 +473,8 @@ async def ingest_tracking_events(
                 detail="Origin/Referer host does not match the website domain",
             )
     for event in events:
-        if not _host_matches(_url_host(event.page_url), website.domain):
+        page_host = _url_host(event.page_url)
+        if not page_host or not _host_matches(page_host, website.domain):
             raise HTTPException(
                 status_code=403,
                 detail="page_url host does not match the website domain",
@@ -577,7 +610,11 @@ def _alert_candidates(events: list[Event], configs: list[ProcessStepConfig]) -> 
             )
 
     completed_cases = {t.case_id for t in traces if ORDER_COMPLETED in t.activities}
-    refund_cases = {t.case_id for t in traces if REFUND_COMPLETED in t.activities}
+    # Only refunds belonging to completed orders enter the rate;
+    # a refund-only record must not inflate it.
+    refund_cases = completed_cases & {
+        t.case_id for t in traces if REFUND_COMPLETED in t.activities
+    }
     if len(completed_cases) >= ALERT_THRESHOLDS["refund_min_completed_cases"]:
         refund_rate = len(refund_cases) / len(completed_cases)
         if refund_rate >= ALERT_THRESHOLDS["refund_rate_min"]:
@@ -599,25 +636,34 @@ def _alert_candidates(events: list[Event], configs: list[ProcessStepConfig]) -> 
                 }
             )
 
-    reached = {step: sum(1 for t in traces if step in t.activities) for step in FUNNEL_STEPS}
-    for current, following in zip(FUNNEL_STEPS, FUNNEL_STEPS[1:]):
-        base = reached[current]
+    # Ordered purchase sessions, matching Customer Journey: merely
+    # containing a later step out of order is not funnel progress.
+    journey_events = [e for e in events if e.activity not in POST_PURCHASE_ACTIVITIES]
+    sessions = sessionize(journey_events, 30)
+    reached = [
+        sum(1 for session in sessions if session.funnel_steps_reached() > index)
+        for index in range(len(FUNNEL_STEPS))
+    ]
+    for index, (current, following) in enumerate(zip(FUNNEL_STEPS, FUNNEL_STEPS[1:])):
+        base = reached[index]
         if base < ALERT_THRESHOLDS["step_dropoff_min_cases"]:
             continue
-        drop_rate = 1 - reached[following] / base
+        drop_rate = 1 - reached[index + 1] / base
         if drop_rate >= ALERT_THRESHOLDS["step_dropoff_rate_min"]:
             candidates.append(
                 {
                     "type": "step_dropoff",
                     "severity": "high" if drop_rate >= 0.75 else "medium",
-                    "title": (f"{drop_rate:.0%} of cases drop between {current} and {following}"),
+                    "title": (
+                        f"{drop_rate:.0%} of sessions drop between {current} and {following}"
+                    ),
                     "detail": {
                         "from_activity": current,
                         "to_activity": following,
-                        "cases_reached_from": base,
-                        "cases_reached_to": reached[following],
+                        "sessions_reached_from": base,
+                        "sessions_reached_to": reached[index + 1],
                         "drop_rate": drop_rate,
-                        "basis": "cases containing each step (presence, not ordered funnel)",
+                        "basis": "ordered purchase sessions (30-minute gap)",
                         "threshold_rate_min": ALERT_THRESHOLDS["step_dropoff_rate_min"],
                         "threshold_min_cases": ALERT_THRESHOLDS["step_dropoff_min_cases"],
                     },
@@ -648,6 +694,23 @@ async def evaluate_alerts(
         )
     )
     existing_keys = {row[0] for row in existing_rows.all()}
+
+    # An open alert whose condition no longer holds is stale;
+    # resolve it so the one-action conclusion never counts it.
+    current_conditions = {
+        f"{candidate['type']}:{candidate['suffix']}" for candidate in candidates
+    }
+    open_rows = await db.execute(
+        select(ProcessAlert).where(
+            ProcessAlert.organization_id == organization_id,
+            ProcessAlert.website_id == website_id,
+            ProcessAlert.status == "open",
+        )
+    )
+    for alert in open_rows.scalars().all():
+        condition = alert.dedupe_key.split(":", 1)[1] if ":" in alert.dedupe_key else ""
+        if condition not in current_conditions:
+            alert.status = "resolved"
 
     created: list[ProcessAlert] = []
     for candidate in candidates:
@@ -799,8 +862,15 @@ async def journey_segments(
     await website_service.get_website(db, organization_id, website_id)
     await require_premium(db, organization_id)
     events = await _website_events(db, organization_id, website_id)
-    sessions = sessionize(events, 30)
-    completed = sum(1 for s in sessions if s.completed)
+    journey_events = [e for e in events if e.activity not in POST_PURCHASE_ACTIVITIES]
+    sessions = sessionize(journey_events, 30)
+
+    def is_completed(session) -> bool:
+        # An order that completed is not a dropped session even if
+        # the source data skipped an earlier funnel step.
+        return any(event.activity == ORDER_COMPLETED for event in session.events)
+
+    completed = sum(1 for s in sessions if is_completed(s))
 
     segments: list[dict] = []
     for dimension, keys in SEGMENT_DIMENSIONS.items():
@@ -814,7 +884,7 @@ async def journey_segments(
         if not known:
             continue  # no data for this dimension — do not invent a breakdown
         for value, group in sorted(groups.items(), key=lambda kv: (-len(kv[1]), kv[0])):
-            done = sum(1 for s in group if s.completed)
+            done = sum(1 for s in group if is_completed(s))
             segments.append(
                 {
                     "dimension": dimension,
@@ -825,7 +895,7 @@ async def journey_segments(
                 }
             )
 
-    dropped = [s for s in sessions if not s.completed]
+    dropped = [s for s in sessions if not is_completed(s)]
     dropped.sort(key=lambda s: (_as_utc(s.ended_at), s.case_id), reverse=True)
     dropped_rows = [
         {
@@ -857,7 +927,9 @@ async def journey_segments(
         "segments": segments,
         "dropped_sessions": dropped_rows,
         "note": (
-            "Sessions use a 30-minute inactivity gap. Dropped-session "
+            "Sessions use a 30-minute inactivity gap over customer-journey "
+            "events only; post-purchase fulfilment/support events are excluded. "
+            "Dropped-session "
             "timelines replay the stored events in order; this is not "
             "a video or screen recording. Segments only include "
             "dimensions present in event attributes."
@@ -925,7 +997,10 @@ async def simulate(
     fraction = wait_reduction_percent / 100
     wait_saved = total_wait * fraction
     repeat_saved = repeat_wait * (1 - fraction) if remove_repeats else 0.0
-    estimated_saved = wait_saved + repeat_saved
+    # The result is scoped to this transition's observed wait, so
+    # repeat waits from other transitions cannot make the saving
+    # exceed that wait or imply a negative remaining wait.
+    estimated_saved = min(wait_saved + repeat_saved, float(total_wait))
 
     configs = await _step_configs(db, organization_id, website_id)
     config = next((c for c in configs if c.activity == target), None)
@@ -1152,9 +1227,11 @@ def _revenue_value(attributes: dict) -> float | None:
         if value is None:
             continue
         try:
-            return float(str(value).replace(",", ""))
+            parsed = float(str(value).replace(",", ""))
         except (TypeError, ValueError):
             continue
+        if parsed >= 0:
+            return parsed
     return None
 
 
@@ -1176,13 +1253,16 @@ async def dark_pattern_impact(
     events = await _website_events(db, organization_id, website_id)
     traces = build_traces(events, None)
 
-    revenue_values = [
-        value
-        for event in events
-        if event.activity == ORDER_COMPLETED
-        for value in [_revenue_value(event.attributes or {})]
-        if value is not None
-    ]
+    # One revenue value per completed case: duplicate completion
+    # events must not weight one order several times.
+    revenue_by_case: dict[str, float] = {}
+    for event in events:
+        if event.activity != ORDER_COMPLETED or event.case_id in revenue_by_case:
+            continue
+        value = _revenue_value(event.attributes or {})
+        if value is not None:
+            revenue_by_case[event.case_id] = value
+    revenue_values = list(revenue_by_case.values())
     average_order_value = statistics.mean(revenue_values) if revenue_values else None
 
     findings = list(
@@ -1208,9 +1288,18 @@ async def dark_pattern_impact(
             reached = 0
             dropped = 0
         else:
-            reached_traces = [t for t in traces if step in t.activities]
-            reached = len(reached_traces)
-            dropped = sum(1 for t in reached_traces if ORDER_COMPLETED not in t.activities)
+            reached = 0
+            dropped = 0
+            for trace in traces:
+                activities = [event.activity for event in trace.events]
+                if step not in activities:
+                    continue
+                reached += 1
+                first_step = activities.index(step)
+                # Completion before reaching the step does not count
+                # as progressing beyond it.
+                if ORDER_COMPLETED not in activities[first_step:]:
+                    dropped += 1
         items.append(
             {
                 "finding_id": str(finding.id),

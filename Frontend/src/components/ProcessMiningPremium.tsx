@@ -1,13 +1,15 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Check, Copy, Lock } from 'lucide-react'
+import { Check, ChevronDown, Copy, Lock } from 'lucide-react'
 import { orgApi, processMiningApi } from '@/lib/api'
 import { useLang, type Lang } from '@/lib/i18n'
 import { fmtDuration } from '@/lib/duration'
 import type { ProcessPremiumFeature } from '@/lib/processMiningLevel'
 import type {
+  DarkPatternImpactResult,
   ProcessAlert,
+  ProcessAlertsEvaluateResult,
   ProcessRemediationResult,
   ProcessSimulationResult,
   TrackingKeyCreated,
@@ -44,9 +46,48 @@ import {
 
 const STRINGS: Record<Lang, Record<string, string>> = {
   vi: {
-    currentPremium: 'Tính năng cao cấp Khai phá quy trình',
+    currentPremium: 'Cao cấp',
+    dataReady: 'Dữ liệu: {events} sự kiện · {cases} đơn/phiên gốc · mới nhất {latest}',
+    dataEmpty: 'Dữ liệu: chưa có sự kiện',
+    trackingOn: 'Thu tự động: đang bật',
+    trackingOff: 'Thu tự động: chưa bật',
+    keyConclusion: 'Kết luận quan trọng nhất',
+    coreDifference: 'Khác phần thường xem dữ liệu đã nhập: Cao cấp tự thu dữ liệu mới, cảnh báo bất thường và lượng hóa tác động dark pattern.',
+    extraTools: 'Công cụ bổ sung (chỉ mở khi cần)',
+    nextActions: 'Việc cần làm tiếp theo',
+    evidence: 'Bằng chứng',
+    showDetails: 'Xem chi tiết',
+    hideDetails: 'Ẩn chi tiết',
+    missingData: 'Thiếu dữ liệu để kết luận phần này.',
     premiumNote:
-      'Mọi phân tích Khai phá quy trình hiện có (tổng quan, sơ đồ, điểm nghẽn, nhân sự, tuân thủ, so sánh trước/sau) dùng được ở mọi gói. Kích hoạt tính năng cao cấp sẽ mở thêm toàn bộ tính năng mới bên dưới.',
+      'Chỉ cần một thao tác: bấm Phân tích ngay, hệ thống tự kiểm tra cảnh báo, hành trình khách, mô phỏng cải tiến mặc định và tác động dark pattern từ dữ liệu đã có. Không cần cấu hình gì thêm.',
+    analyzeNow: 'Phân tích ngay',
+    analyzing: 'Đang phân tích…',
+    analyzeAgain: 'Phân tích lại',
+    analyzeHow:
+      'Hệ thống dùng dữ liệu sự kiện hiện có của website (từ CSV đã nhập hoặc mã thu dữ liệu). Bạn không phải điền biểu mẫu: cảnh báo được rà soát theo ngưỡng mặc định, hành trình được tính từ phiên mua hàng, mô phỏng thử giảm 20% thời gian chờ ở chuyển đổi nghẽn nhất, và dark pattern đã xác nhận được đối chiếu với bước khách rớt.',
+    noDataTitle: 'Chưa có dữ liệu để phân tích',
+    noDataBody:
+      'Chỉ cần chọn một trong hai cách: nhập một file CSV sự kiện ở Quản lý dữ liệu, hoặc tạo mã thu dữ liệu và gắn vào website để sự kiện tự chảy về. Sau đó quay lại đây và bấm Phân tích ngay.',
+    importCsv: 'Nhập CSV ở Quản lý dữ liệu',
+    createTracking: 'Tạo mã thu dữ liệu',
+    resultTitle: 'Kết luận từ dữ liệu hiện có',
+    resultAlerts: 'Cảnh báo cần chú ý',
+    resultAlertsNone: 'Không có cảnh báo nào vượt ngưỡng mặc định. Quy trình chưa thấy điểm nghẽn, hoàn tiền hay rớt khách bất thường theo các ngưỡng này.',
+    resultAlertsSome: 'Có {count} cảnh báo đang mở. Quan trọng nhất: {title}. Bước tiếp theo: mở Tùy chọn nâng cao → Khắc phục & giao việc nếu muốn giao người xử lý.',
+    resultJourney: 'Hành trình khách',
+    resultJourneyBody: '{sessions} phiên mua hàng, {completed} phiên hoàn tất, tỷ lệ chuyển đổi {rate}. Bước tiếp theo: xem phiên rớt trong Tùy chọn nâng cao nếu muốn biết khách dừng ở đâu.',
+    resultJourneyNone: 'Chưa tính được phiên mua hàng từ dữ liệu hiện có.',
+    resultSimulation: 'Mô phỏng cải tiến mặc định',
+    resultSimulationBody: 'Nếu giảm 20% thời gian chờ ở {from} → {to}, ước tính tiết kiệm {saved} trên tổng chờ hiện tại {current}. Đây là ước tính từ dữ liệu thật, không phải cam kết.',
+    resultSimulationNone: 'Chưa có chuyển đổi nào để mô phỏng.',
+    resultDark: 'Tác động dark pattern',
+    resultDarkNone: 'Chưa có dark pattern đã xác nhận trùng bước rớt khách, nên chưa kết luận được tác động.',
+    resultDarkSome: '{title} trùng bước {step}: {dropped}/{reached} đơn rớt sau bước này ({rate}). Đây là trùng vị trí quan sát được, không khẳng định dark pattern gây ra việc rớt khách.',
+    analyzePartial: 'Một phần phân tích chưa tải được; các kết luận còn lại vẫn dựa trên dữ liệu thật. Bấm Phân tích lại để thử lại.',
+    advancedTitle: 'Tùy chọn nâng cao (không bắt buộc)',
+    advancedNote:
+      'Chỉ mở khi cần chỉnh SLA, chi phí, người chịu trách nhiệm, giao việc khắc phục hoặc xem chi tiết từng mục. Bỏ qua phần này vẫn phân tích được đầy đủ.',
     unlocked: 'Đã kích hoạt',
     locked: 'Chưa kích hoạt',
     upgrade: 'Nâng cấp gói',
@@ -69,11 +110,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     featDarkImpact: 'Tác động dark pattern',
     featDarkImpactDesc: 'Nối dark pattern đã xác nhận với bước rớt khách và doanh thu có thể mất (ước tính).',
     trackingTitle: 'Thu dữ liệu tự động',
-    websiteVerified: 'Website đã xác nhận',
-    websiteNotVerified: 'Website chưa xác nhận',
-    verifyFirst:
-      'Hãy xác nhận quyền sở hữu website trước khi tạo khóa thu dữ liệu: vào trang Website và hoàn tất xác nhận, rồi quay lại đây.',
-    goWebsites: 'Đi tới trang Website',
+    trackingNote:
+      'Gắn đoạn mã vào website của chính bạn — gắn được mã đã chứng minh bạn có quyền quản trị website, không cần xác thực riêng. Hệ thống chỉ nhận sự kiện có khóa đúng và tên miền khớp website đã khai báo. Nếu khóa bị lộ, hãy tạo khóa mới hoặc thu hồi khóa cũ.',
     keyPrefix: 'Khóa hiện tại',
     noKey: 'Chưa có khóa thu dữ liệu.',
     lastUsed: 'Khóa dùng lần cuối',
@@ -115,7 +153,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     alertGeneric: 'Cảnh báo quy trình',
     journeyTitle: 'Hành trình theo nhóm & phiên rớt',
     journeyNote:
-      'Phiên được tách khi không hoạt động quá 30 phút. Dòng thời gian phiên rớt là phát lại các sự kiện đã lưu theo thứ tự, không phải video hay bản ghi màn hình. Chỉ hiện nhóm có dữ liệu thuộc tính trong sự kiện.',
+      'Phiên được tách khi không hoạt động quá 30 phút và chỉ tính sự kiện hành trình mua hàng; các bước xác nhận, đóng gói, giao hàng, hoàn tiền, hỗ trợ sau mua không tạo phiên rớt. Dòng thời gian phiên rớt là phát lại các sự kiện đã lưu theo thứ tự, không phải video hay bản ghi màn hình. Chỉ hiện nhóm có dữ liệu thuộc tính trong sự kiện.',
     totalSessions: 'Tổng số phiên',
     completedSessions: 'Phiên hoàn tất',
     conversionRate: 'Tỷ lệ chuyển đổi',
@@ -196,9 +234,48 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     noDarkItems: 'Chưa có phát hiện dark pattern đã xác nhận nào cho website này.',
   },
   en: {
-    currentPremium: 'Process Mining premium features',
+    currentPremium: 'Premium',
+    dataReady: 'Data: {events} events · {cases} cases · latest {latest}',
+    dataEmpty: 'Data: no events yet',
+    trackingOn: 'Automatic collection: on',
+    trackingOff: 'Automatic collection: off',
+    keyConclusion: 'Most important conclusion',
+    coreDifference: 'Unlike the standard view of imported data, Premium collects new data automatically, alerts on anomalies and quantifies dark-pattern impact.',
+    extraTools: 'Extra tools (open only when needed)',
+    nextActions: 'Next actions',
+    evidence: 'Evidence',
+    showDetails: 'View details',
+    hideDetails: 'Hide details',
+    missingData: 'Not enough data to conclude this part.',
     premiumNote:
-      'Every existing Process Mining analysis (overview, diagram, bottlenecks, staff, conformance, before/after comparison) is available on every plan. Activating premium unlocks all the new features below.',
+      'One action is enough: click Analyze now and the system checks alerts, the customer journey, a default improvement simulation and dark-pattern impact from the data already available. No extra configuration is needed.',
+    analyzeNow: 'Analyze now',
+    analyzing: 'Analyzing…',
+    analyzeAgain: 'Analyze again',
+    analyzeHow:
+      'The system uses this website’s existing event data (from an imported CSV or the tracking snippet). You fill in no forms: alerts are checked against the default thresholds, the journey is computed from purchase sessions, the simulation tries cutting waiting time by 20% on the most congested transition, and confirmed dark patterns are matched against the drop-off step.',
+    noDataTitle: 'No data to analyze yet',
+    noDataBody:
+      'Pick just one of two ways: import an event CSV in Data Management, or create a tracking key and add the snippet to your website so events flow in automatically. Then come back here and click Analyze now.',
+    importCsv: 'Import a CSV in Data Management',
+    createTracking: 'Create a tracking key',
+    resultTitle: 'Conclusion from the current data',
+    resultAlerts: 'Alerts needing attention',
+    resultAlertsNone: 'No alert crosses the default thresholds. No unusual bottleneck, refund or drop-off signal was found under these thresholds.',
+    resultAlertsSome: '{count} alert(s) are open. Most important: {title}. Next step: open Advanced options → Remediation & assignment if you want to assign an owner.',
+    resultJourney: 'Customer journey',
+    resultJourneyBody: '{sessions} purchase sessions, {completed} completed, conversion rate {rate}. Next step: review dropped sessions under Advanced options to see where customers stop.',
+    resultJourneyNone: 'Purchase sessions cannot be computed from the current data yet.',
+    resultSimulation: 'Default improvement simulation',
+    resultSimulationBody: 'Cutting waiting time by 20% on {from} → {to} would save an estimated {saved} of the current {current} total wait. This is an estimate from real data, not a guarantee.',
+    resultSimulationNone: 'There is no transition to simulate yet.',
+    resultDark: 'Dark-pattern impact',
+    resultDarkNone: 'No confirmed dark pattern matches a drop-off step yet, so no impact can be concluded.',
+    resultDarkSome: '{title} matches the {step} step: {dropped}/{reached} cases drop after it ({rate}). This is observed co-location; it does not claim the pattern caused the drop-off.',
+    analyzePartial: 'Part of the analysis could not be loaded; the remaining conclusions still come from real data. Click Analyze again to retry.',
+    advancedTitle: 'Advanced options (optional)',
+    advancedNote:
+      'Open this only to adjust SLA, cost, owners, assign remediation work, or view each section in detail. Skipping it still gives the full analysis.',
     unlocked: 'Activated',
     locked: 'Not activated',
     upgrade: 'Upgrade plan',
@@ -221,11 +298,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     featDarkImpact: 'Dark-pattern impact',
     featDarkImpactDesc: 'Link confirmed dark patterns to the drop-off step and revenue at risk (estimate).',
     trackingTitle: 'Automatic data collection',
-    websiteVerified: 'Website verified',
-    websiteNotVerified: 'Website not verified',
-    verifyFirst:
-      'Verify website ownership before creating a tracking key: finish verification on the Websites page, then come back here.',
-    goWebsites: 'Go to Websites page',
+    trackingNote:
+      'Add the snippet to your own website — being able to add it already proves you administer the site, so no separate verification is needed. Only events with the correct key and a domain matching the declared website are accepted. If the key leaks, rotate or revoke it.',
     keyPrefix: 'Current key',
     noKey: 'No tracking key yet.',
     lastUsed: 'Key last used',
@@ -267,7 +341,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     alertGeneric: 'Process alert',
     journeyTitle: 'Journey segments & dropped sessions',
     journeyNote:
-      'Sessions split after 30 minutes of inactivity. A dropped-session timeline replays the stored events in order; it is not a video or screen recording. Only dimensions present in event attributes are shown.',
+      'Sessions split after 30 minutes of inactivity and only include customer-journey events; post-purchase confirmation, packing, delivery, refund and support steps do not create dropped sessions. A dropped-session timeline replays the stored events in order; it is not a video or screen recording. Only dimensions present in event attributes are shown.',
     totalSessions: 'Total sessions',
     completedSessions: 'Completed sessions',
     conversionRate: 'Conversion rate',
@@ -349,15 +423,6 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   },
 }
 
-const FEATURE_ORDER: ProcessPremiumFeature[] = [
-  'tracking',
-  'alerts',
-  'journey_segments',
-  'step_config',
-  'simulation',
-  'remediation',
-  'dark_pattern_impact',
-]
 
 const DEFAULT_STEPS = [
   'Product Viewed',
@@ -370,6 +435,36 @@ const DEFAULT_STEPS = [
   'Order Shipped',
   'Order Delivered',
 ]
+
+const BRANCH_STEPS = [
+  'Payment Failed',
+  'Delivery Failed',
+  'Support Requested',
+  'Refund Completed',
+]
+
+const ACTIVITY_ORDER = [...DEFAULT_STEPS, ...BRANCH_STEPS]
+
+function sortActivities(activities: string[]): string[] {
+  return [...activities].sort((a, b) => {
+    const ai = ACTIVITY_ORDER.indexOf(a)
+    const bi = ACTIVITY_ORDER.indexOf(b)
+    if (ai === -1 && bi === -1) return 0
+    if (ai === -1) return 1
+    if (bi === -1) return -1
+    return ai - bi
+  })
+}
+
+function defaultStepActivities(activities: string[]): string[] {
+  if (activities.length === 0) return DEFAULT_STEPS
+  const present = new Set(activities)
+  const standard = DEFAULT_STEPS.filter((activity) => present.has(activity))
+  const custom = activities.filter(
+    (activity) => !ACTIVITY_ORDER.includes(activity),
+  )
+  return standard.length > 0 ? [...standard, ...custom] : activities
+}
 
 type StepRow = {
   activity: string
@@ -407,30 +502,12 @@ export function ProcessMiningPremium({
   const queryClient = useQueryClient()
   const pct = (v: number | null | undefined) =>
     v === null || v === undefined ? '—' : `${(v * 100).toFixed(1)}%`
-  const featureName: Record<ProcessPremiumFeature, string> = {
-    tracking: s.featTracking,
-    alerts: s.featAlerts,
-    journey_segments: s.featJourney,
-    step_config: s.featStepConfig,
-    simulation: s.featSimulation,
-    remediation: s.featRemediation,
-    dark_pattern_impact: s.featDarkImpact,
-  }
-  const featureDesc: Record<ProcessPremiumFeature, string> = {
-    tracking: s.featTrackingDesc,
-    alerts: s.featAlertsDesc,
-    journey_segments: s.featJourneyDesc,
-    step_config: s.featStepConfigDesc,
-    simulation: s.featSimulationDesc,
-    remediation: s.featRemediationDesc,
-    dark_pattern_impact: s.featDarkImpactDesc,
-  }
-
   const overviewQ = useQuery({
     queryKey: ['pm-premium-overview', orgId, websiteId],
     queryFn: () => processMiningApi.premiumOverview(orgId, websiteId),
   })
   const overview = overviewQ.data
+  const [openSection, setOpenSection] = useState<ProcessPremiumFeature | null>(null)
   const features = overview?.features
   const invalidateOverview = () =>
     queryClient.invalidateQueries({ queryKey: ['pm-premium-overview', orgId, websiteId] })
@@ -471,7 +548,7 @@ export function ProcessMiningPremium({
   const alertsQ = useQuery({
     queryKey: ['pm-premium-alerts', orgId, websiteId],
     queryFn: () => processMiningApi.listAlerts(orgId, websiteId),
-    enabled: features?.alerts === true,
+    enabled: features?.alerts === true && openSection === 'alerts',
   })
   const [evaluatedCount, setEvaluatedCount] = useState<number | null>(null)
   const evaluateMut = useMutation({
@@ -530,7 +607,7 @@ export function ProcessMiningPremium({
   const journeyQ = useQuery({
     queryKey: ['pm-premium-journey', orgId, websiteId],
     queryFn: () => processMiningApi.journeySegments(orgId, websiteId),
-    enabled: features?.journey_segments === true,
+    enabled: features?.journey_segments === true && openSection === 'journey_segments',
   })
   const [openSession, setOpenSession] = useState<string | null>(null)
   const dimensionLabel = (dim: string) =>
@@ -548,7 +625,7 @@ export function ProcessMiningPremium({
   const membersQ = useQuery({
     queryKey: ['org-members', orgId],
     queryFn: () => orgApi.members(orgId),
-    enabled: features?.step_config === true,
+    enabled: features?.step_config === true && (openSection === 'step_config' || openSection === 'remediation'),
   })
   const members = membersQ.data?.items ?? []
   const initialRows: StepRow[] = (() => {
@@ -564,7 +641,7 @@ export function ProcessMiningPremium({
           isStandard: c.is_standard,
         }))
     }
-    const steps = activities.length > 0 ? activities : DEFAULT_STEPS
+    const steps = defaultStepActivities(activities)
     return steps.map((activity) => ({
       activity,
       sla: '',
@@ -624,7 +701,7 @@ export function ProcessMiningPremium({
   }
 
   /* ---- simulation ---- */
-  const stepOptions = activities.length > 0 ? activities : DEFAULT_STEPS
+  const stepOptions = sortActivities(activities.length > 0 ? activities : DEFAULT_STEPS)
   const [simTransition, setSimTransition] = useState<string>('')
   const [simFrom, setSimFrom] = useState<string>(stepOptions[0] ?? '')
   const [simTo, setSimTo] = useState<string>(stepOptions[1] ?? '')
@@ -688,8 +765,40 @@ export function ProcessMiningPremium({
   const darkQ = useQuery({
     queryKey: ['pm-premium-dark-impact', orgId, websiteId],
     queryFn: () => processMiningApi.darkPatternImpact(orgId, websiteId),
-    enabled: features?.dark_pattern_impact === true,
+    enabled: features?.dark_pattern_impact === true && openSection === 'dark_pattern_impact',
   })
+
+  /* ---- one-action analysis (batch 26.50) ----
+   * One click runs every premium check with sensible defaults;
+   * configuration lives in the collapsed advanced options. */
+  const [showAdvanced, setShowAdvanced] = useState(false)
+  const [analyzing, setAnalyzing] = useState(false)
+  const [analysis, setAnalysis] = useState<{
+    alerts: ProcessAlertsEvaluateResult | null
+    dark: DarkPatternImpactResult | null
+    partial: boolean
+  } | null>(null)
+  const hasEventData = transitions.length > 0 || activities.length > 0
+  const runOneActionAnalysis = async () => {
+    setAnalyzing(true)
+    const [alertsR, darkR] = await Promise.allSettled([
+      processMiningApi.evaluateAlerts(orgId, websiteId),
+      processMiningApi.darkPatternImpact(orgId, websiteId),
+    ])
+    setAnalysis({
+      alerts: alertsR.status === 'fulfilled' ? alertsR.value : null,
+      dark: darkR.status === 'fulfilled' ? darkR.value : null,
+      partial: [alertsR, darkR].some((r) => r.status === 'rejected'),
+    })
+    if (alertsR.status === 'fulfilled') {
+      queryClient.setQueryData(['pm-premium-alerts', orgId, websiteId], {
+        alerts: alertsR.value.alerts,
+        thresholds: alertsR.value.thresholds,
+      })
+      void invalidateOverview()
+    }
+    setAnalyzing(false)
+  }
 
   if (overviewQ.isLoading) {
     return <p className="text-sm text-muted-foreground">{s.loading}</p>
@@ -712,23 +821,30 @@ export function ProcessMiningPremium({
     feature: ProcessPremiumFeature,
     title: string,
     body: React.ReactNode,
-  ) => (
-    <Card className="mb-6">
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
-          {title}
-          {features[feature] ? (
-            <Badge variant="success">{s.unlocked}</Badge>
-          ) : (
-            <Badge variant="outline">{s.locked}</Badge>
-          )}
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
-        {features[feature] ? body : lockedCard()}
-      </CardContent>
-    </Card>
-  )
+  ) => {
+    const open = openSection === feature
+    return (
+      <Card className="mb-3">
+        <button
+          type="button"
+          className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left"
+          aria-expanded={open}
+          onClick={() => setOpenSection(open ? null : feature)}
+        >
+          <span className="font-semibold">{title}</span>
+          <ChevronDown
+            className={`h-5 w-5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
+            aria-hidden
+          />
+        </button>
+        {open ? (
+          <CardContent className="space-y-4 border-t pt-4">
+            {features[feature] ? body : lockedCard()}
+          </CardContent>
+        ) : null}
+      </Card>
+    )
+  }
 
   const thresholds = alertsQ.data?.thresholds ?? {}
   const thresholdPct = (key: string, fallback: number) =>
@@ -742,57 +858,174 @@ export function ProcessMiningPremium({
       null)
     : null
 
+
+  const dataStatus = overview.data_status
+  const eventCount = dataStatus?.event_count ?? (hasEventData ? transitions.length : 0)
+  const openAlerts = [...(analysis?.alerts?.alerts ?? [])]
+    .filter((a) => a.status === 'open')
+    .sort((a, b) => {
+      const rank = (sev: string) => (sev === 'high' ? 0 : sev === 'medium' ? 1 : 2)
+      return rank(a.severity) - rank(b.severity)
+    })
+  const darkItem = analysis?.dark?.items.find((item) => item.cases_dropped_after_step > 0)
+  const nextActions: { title: string; evidence: string }[] = []
+  if (analysis && openAlerts.length > 0) {
+    nextActions.push({
+      title: lang === 'vi' ? 'Xử lý cảnh báo quan trọng nhất trước' : 'Handle the most important alert first',
+      evidence: `${openAlerts.length} · ${alertTitle(openAlerts[0])}`,
+    })
+  }
+  if (analysis && darkItem) {
+    nextActions.push({
+      title:
+        lang === 'vi'
+          ? `Rà soát “${findingTitle(darkItem.title)}” ở bước ${darkItem.matched_step ? act(darkItem.matched_step) : '—'}`
+          : `Review “${findingTitle(darkItem.title)}” at ${darkItem.matched_step ? act(darkItem.matched_step) : '—'}`,
+      evidence:
+        lang === 'vi'
+          ? `${darkItem.cases_dropped_after_step}/${darkItem.cases_reached_step} đơn rớt sau bước (${pct(darkItem.drop_rate_after_step)}); trùng vị trí, chưa chứng minh nguyên nhân${darkItem.revenue_at_risk_estimate === null ? '; chưa có dữ liệu doanh thu để ước tính tiền có thể mất' : `; doanh thu có thể mất ước tính ${fmtVnd(Math.round(darkItem.revenue_at_risk_estimate))}`}`
+          : `${darkItem.cases_dropped_after_step}/${darkItem.cases_reached_step} cases drop after the step (${pct(darkItem.drop_rate_after_step)}); co-location only, not proven causation${darkItem.revenue_at_risk_estimate === null ? '; no revenue data to estimate money at risk' : `; estimated revenue at risk ${fmtVnd(Math.round(darkItem.revenue_at_risk_estimate))}`}`,
+    })
+  }
+  if (analysis && nextActions.length < 3) {
+    nextActions.push({
+      title:
+        lang === 'vi'
+          ? overview.tracking_key.key_prefix
+            ? 'Tiếp tục thu dữ liệu mới và theo dõi cảnh báo'
+            : 'Bật thu dữ liệu tự động để không phải nhập CSV lặp lại'
+          : overview.tracking_key.key_prefix
+            ? 'Keep collecting new data and watch for alerts'
+            : 'Turn on automatic collection instead of repeatedly importing CSV files',
+      evidence:
+        lang === 'vi'
+          ? `${eventCount} sự kiện hiện có; thu tự động ${overview.tracking_key.key_prefix ? 'đang bật' : 'chưa bật'}`
+          : `${eventCount} existing events; automatic collection ${overview.tracking_key.key_prefix ? 'on' : 'off'}`,
+    })
+  }
+  const keyConclusion = !analysis
+    ? null
+    : openAlerts.length > 0
+      ? alertTitle(openAlerts[0])
+      : darkItem
+        ? lang === 'vi'
+          ? `Dark pattern đã xác nhận trùng bước có khách rớt: ${findingTitle(darkItem.title)}.`
+          : `A confirmed dark pattern coincides with a drop-off step: ${findingTitle(darkItem.title)}.`
+        : analysis.alerts && analysis.dark
+          ? lang === 'vi'
+            ? 'Chưa thấy bất thường vượt ngưỡng hoặc dark pattern trùng bước rớt trong dữ liệu hiện có.'
+            : 'No threshold-crossing anomaly or dark pattern at a drop-off step in the current data.'
+          : s.missingData
+
   return (
     <>
-      <Card className="mb-6">
+      <Card className="mb-3">
         <CardHeader>
-          <CardTitle>
-            {s.currentPremium}:{' '}
-            {overview.premium_enabled ? s.unlocked : s.locked}
+          <CardTitle className="flex flex-wrap items-center gap-2">
+            {s.currentPremium}
+            <Badge variant={overview.premium_enabled ? 'success' : 'outline'}>
+              {overview.premium_enabled ? s.unlocked : s.locked}
+            </Badge>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">{s.premiumNote}</p>
-          <ul className="grid gap-3 md:grid-cols-2">
-            {FEATURE_ORDER.map((feature) => (
-              <li key={feature} className="rounded-md border p-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{featureName[feature]}</span>
-                  {features[feature] ? (
-                    <Badge variant="success">{s.unlocked}</Badge>
-                  ) : (
-                    <Badge variant="outline">{s.locked}</Badge>
-                  )}
+          <p className="text-sm text-muted-foreground">
+            {eventCount > 0
+              ? s.dataReady
+                  .replace('{events}', String(eventCount))
+                  .replace('{cases}', String(dataStatus?.case_count ?? '—'))
+                  .replace(
+                    '{latest}',
+                    dataStatus?.latest_event_at
+                      ? fmtDate(dataStatus.latest_event_at, timeZone)
+                      : '—',
+                  )
+              : s.dataEmpty}
+            {' · '}
+            {overview.tracking_key.key_prefix ? s.trackingOn : s.trackingOff}
+          </p>
+          <p className="text-sm text-muted-foreground">{s.coreDifference}</p>
+          {!overview.premium_enabled ? (
+            lockedCard()
+          ) : !hasEventData && eventCount === 0 ? (
+            <div className="flex flex-wrap gap-2">
+              <Button asChild>
+                <Link to="/app/data">{s.importCsv}</Link>
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  setShowAdvanced(true)
+                  setOpenSection('tracking')
+                }}
+              >
+                {s.createTracking}
+              </Button>
+            </div>
+          ) : (
+            <>
+              <Button
+                type="button"
+                disabled={analyzing}
+                onClick={() => void runOneActionAnalysis()}
+              >
+                {analyzing ? s.analyzing : analysis ? s.analyzeAgain : s.analyzeNow}
+              </Button>
+              {analysis ? (
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">
+                      {s.keyConclusion}
+                    </p>
+                    <p className="text-base font-semibold">{keyConclusion}</p>
+                    {analysis.partial ? (
+                      <p className="mt-1 text-sm text-destructive">{s.analyzePartial}</p>
+                    ) : null}
+                  </div>
+                  {nextActions.length > 0 ? (
+                    <div>
+                      <p className="mb-2 font-medium">{s.nextActions}</p>
+                      <ol className="list-decimal space-y-2 pl-5">
+                        {nextActions.slice(0, 3).map((action) => (
+                          <li key={action.title}>
+                            <span className="font-medium">{action.title}</span>
+                            <span className="block text-sm text-muted-foreground">
+                              {s.evidence}: {action.evidence}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  ) : null}
                 </div>
-                <p className="mt-1 text-sm text-muted-foreground">{featureDesc[feature]}</p>
-                {!features[feature] ? (
-                  <Button asChild variant="outline" size="sm" className="mt-2">
-                    <Link to="/app/billing">{s.upgrade}</Link>
-                  </Button>
-                ) : null}
-              </li>
-            ))}
-          </ul>
+              ) : null}
+            </>
+          )}
+          <Button
+            type="button"
+            variant="ghost"
+            className="px-0"
+            aria-expanded={showAdvanced}
+            onClick={() => setShowAdvanced(!showAdvanced)}
+          >
+            {showAdvanced ? s.hideDetails : s.showDetails}
+            <ChevronDown
+              className={`ml-1 h-4 w-4 transition-transform ${showAdvanced ? 'rotate-180' : ''}`}
+              aria-hidden
+            />
+          </Button>
         </CardContent>
       </Card>
+
+      {showAdvanced ? (
+        <>
 
       {section(
         'tracking',
         s.trackingTitle,
         <>
-          <p className="flex flex-wrap items-center gap-2 text-sm">
-            <Badge variant={overview.website_verified ? 'success' : 'warning'}>
-              {overview.website_verified ? s.websiteVerified : s.websiteNotVerified}
-            </Badge>
-          </p>
-          {!overview.website_verified ? (
-            <div className="space-y-2">
-              <p className="text-sm text-muted-foreground">{s.verifyFirst}</p>
-              <Button asChild variant="outline">
-                <Link to="/app/websites">{s.goWebsites}</Link>
-              </Button>
-            </div>
-          ) : null}
+          <p className="text-sm text-muted-foreground">{s.trackingNote}</p>
           <dl className="grid gap-2 text-sm md:grid-cols-3">
             <div>
               <dt className="text-muted-foreground">{s.keyPrefix}</dt>
@@ -822,7 +1055,7 @@ export function ProcessMiningPremium({
           <div className="flex flex-wrap gap-2">
             <Button
               type="button"
-              disabled={!overview.website_verified || createKeyMut.isPending}
+              disabled={createKeyMut.isPending}
               onClick={() => {
                 if (
                   overview.tracking_key.key_prefix &&
@@ -947,7 +1180,7 @@ export function ProcessMiningPremium({
                   </TableRow>
                 </TableHeader>
                 <TableBody>
-                  {alerts.map((a) => (
+                  {alerts.slice(0, 10).map((a) => (
                     <TableRow key={a.id}>
                       <TableCell className="font-medium">{alertTitle(a)}</TableCell>
                       <TableCell>
@@ -975,6 +1208,78 @@ export function ProcessMiningPremium({
           )}
         </>,
       )}
+
+      {section(
+        'dark_pattern_impact',
+        s.darkTitle,
+        darkQ.isLoading ? (
+          <p className="text-sm text-muted-foreground">{s.loading}</p>
+        ) : darkQ.isError || !darkQ.data ? (
+          <ErrorState message={s.loadFailed} onRetry={() => void darkQ.refetch()} />
+        ) : (
+          <>
+            <p className="text-sm text-muted-foreground">{s.darkNote}</p>
+            <dl className="grid gap-2 text-sm md:grid-cols-2">
+              <div>
+                <dt className="text-muted-foreground">{s.avgOrderValue}</dt>
+                <dd className="font-medium">
+                  {darkQ.data.average_order_value === null
+                    ? s.noRevenueData
+                    : fmtVnd(Math.round(darkQ.data.average_order_value))}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">{s.completedWithRevenue}</dt>
+                <dd className="font-medium">
+                  {darkQ.data.completed_cases_with_revenue}
+                </dd>
+              </div>
+            </dl>
+            {darkQ.data.items.length === 0 ? (
+              <EmptyState message={s.noDarkItems} />
+            ) : (
+              <div className="overflow-x-auto">
+                <Table>
+                  <TableHeader>
+                    <TableRow>
+                      <TableHead>{s.finding}</TableHead>
+                      <TableHead>{s.matchedStep}</TableHead>
+                      <TableHead>{s.reachedStep}</TableHead>
+                      <TableHead>{s.droppedAfter}</TableHead>
+                      <TableHead>{s.dropRate}</TableHead>
+                      <TableHead>{s.revenueAtRisk}</TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {darkQ.data.items.slice(0, 10).map((item) => (
+                      <TableRow key={item.finding_id}>
+                        <TableCell className="font-medium">
+                          {findingTitle(item.title)}
+                        </TableCell>
+                        <TableCell>
+                          {item.matched_step ? act(item.matched_step) : '—'}
+                        </TableCell>
+                        <TableCell>{item.cases_reached_step}</TableCell>
+                        <TableCell>{item.cases_dropped_after_step}</TableCell>
+                        <TableCell>{pct(item.drop_rate_after_step)}</TableCell>
+                        <TableCell>
+                          {item.revenue_at_risk_estimate === null
+                            ? '—'
+                            : fmtVnd(Math.round(item.revenue_at_risk_estimate))}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </TableBody>
+                </Table>
+              </div>
+            )}
+            {darkQ.data.average_order_value === null &&
+            darkQ.data.items.length > 0 ? (
+              <p className="text-sm text-muted-foreground">{s.noRevenueData}</p>
+            ) : null}
+          </>
+        ),
+      )}      <p className="mb-3 mt-5 font-medium">{s.extraTools}</p>
 
       {section(
         'journey_segments',
@@ -1019,7 +1324,7 @@ export function ProcessMiningPremium({
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {journeyQ.data.segments.map((seg) => (
+                    {journeyQ.data.segments.slice(0, 12).map((seg) => (
                       <TableRow key={`${seg.dimension}-${seg.value}`}>
                         <TableCell>{dimensionLabel(seg.dimension)}</TableCell>
                         <TableCell className="font-medium">
@@ -1040,7 +1345,7 @@ export function ProcessMiningPremium({
                 <p className="text-sm text-muted-foreground">{s.noDropped}</p>
               ) : (
                 <ul className="space-y-2">
-                  {journeyQ.data.dropped_sessions.map((session) => {
+                  {journeyQ.data.dropped_sessions.slice(0, 5).map((session) => {
                     const key = `${session.case_id}-${session.session_index}`
                     const open = openSession === key
                     return (
@@ -1093,137 +1398,6 @@ export function ProcessMiningPremium({
             </div>
           </>
         ),
-      )}
-
-      {section(
-        'step_config',
-        s.stepConfigTitle,
-        <>
-          <p className="text-sm text-muted-foreground">{s.stepConfigNote}</p>
-          <div className="space-y-2">
-            {rows.map((row, i) => (
-              <div
-                key={i}
-                className="grid items-end gap-2 md:grid-cols-[2fr_1fr_1fr_1.5fr_auto_auto]"
-              >
-                <div className="space-y-1">
-                  <Label htmlFor={`pm-step-activity-${i}`}>{s.activity}</Label>
-                  <Input
-                    id={`pm-step-activity-${i}`}
-                    value={row.activity}
-                    onChange={(e) =>
-                      setEditedRows(
-                        rows.map((r, j) =>
-                          j === i ? { ...r, activity: e.target.value } : r,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor={`pm-step-sla-${i}`}>{s.slaMinutes}</Label>
-                  <Input
-                    id={`pm-step-sla-${i}`}
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={row.sla}
-                    onChange={(e) =>
-                      setEditedRows(
-                        rows.map((r, j) => (j === i ? { ...r, sla: e.target.value } : r)),
-                      )
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor={`pm-step-cost-${i}`}>{s.costPerCase}</Label>
-                  <Input
-                    id={`pm-step-cost-${i}`}
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={row.cost}
-                    onChange={(e) =>
-                      setEditedRows(
-                        rows.map((r, j) =>
-                          j === i ? { ...r, cost: e.target.value } : r,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor={`pm-step-owner-${i}`}>{s.owner}</Label>
-                  <select
-                    id={`pm-step-owner-${i}`}
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                    value={row.owner}
-                    onChange={(e) =>
-                      setEditedRows(
-                        rows.map((r, j) =>
-                          j === i ? { ...r, owner: e.target.value } : r,
-                        ),
-                      )
-                    }
-                  >
-                    <option value="">{s.noOwner}</option>
-                    {members.map((m) => (
-                      <option key={m.user_id} value={m.user_id}>
-                        {m.name ? `${m.name} (${m.email})` : m.email}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <label className="flex items-center gap-2 pb-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={row.isStandard}
-                    onChange={(e) =>
-                      setEditedRows(
-                        rows.map((r, j) =>
-                          j === i ? { ...r, isStandard: e.target.checked } : r,
-                        ),
-                      )
-                    }
-                  />
-                  {s.isStandard}
-                </label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="mb-0.5"
-                  onClick={() => setEditedRows(rows.filter((_, j) => j !== i))}
-                >
-                  {s.removeStep}
-                </Button>
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                setEditedRows([
-                  ...rows,
-                  { activity: '', sla: '', cost: '', owner: '', isStandard: true },
-                ])
-              }
-            >
-              {s.addStep}
-            </Button>
-            <Button
-              type="button"
-              disabled={saveStepsMut.isPending}
-              onClick={saveSteps}
-            >
-              {s.saveSteps}
-            </Button>
-          </div>
-          {stepsError ? <p className="text-sm text-destructive">{stepsError}</p> : null}
-          {stepsSaved ? <p className="text-sm">{s.stepsSaved}</p> : null}
-        </>,
       )}
 
       {section(
@@ -1411,76 +1585,139 @@ export function ProcessMiningPremium({
       )}
 
       {section(
-        'dark_pattern_impact',
-        s.darkTitle,
-        darkQ.isLoading ? (
-          <p className="text-sm text-muted-foreground">{s.loading}</p>
-        ) : darkQ.isError || !darkQ.data ? (
-          <ErrorState message={s.loadFailed} onRetry={() => void darkQ.refetch()} />
-        ) : (
-          <>
-            <p className="text-sm text-muted-foreground">{s.darkNote}</p>
-            <dl className="grid gap-2 text-sm md:grid-cols-2">
-              <div>
-                <dt className="text-muted-foreground">{s.avgOrderValue}</dt>
-                <dd className="font-medium">
-                  {darkQ.data.average_order_value === null
-                    ? s.noRevenueData
-                    : fmtVnd(Math.round(darkQ.data.average_order_value))}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">{s.completedWithRevenue}</dt>
-                <dd className="font-medium">
-                  {darkQ.data.completed_cases_with_revenue}
-                </dd>
-              </div>
-            </dl>
-            {darkQ.data.items.length === 0 ? (
-              <EmptyState message={s.noDarkItems} />
-            ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{s.finding}</TableHead>
-                      <TableHead>{s.matchedStep}</TableHead>
-                      <TableHead>{s.reachedStep}</TableHead>
-                      <TableHead>{s.droppedAfter}</TableHead>
-                      <TableHead>{s.dropRate}</TableHead>
-                      <TableHead>{s.revenueAtRisk}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {darkQ.data.items.map((item) => (
-                      <TableRow key={item.finding_id}>
-                        <TableCell className="font-medium">
-                          {findingTitle(item.title)}
-                        </TableCell>
-                        <TableCell>
-                          {item.matched_step ? act(item.matched_step) : '—'}
-                        </TableCell>
-                        <TableCell>{item.cases_reached_step}</TableCell>
-                        <TableCell>{item.cases_dropped_after_step}</TableCell>
-                        <TableCell>{pct(item.drop_rate_after_step)}</TableCell>
-                        <TableCell>
-                          {item.revenue_at_risk_estimate === null
-                            ? '—'
-                            : fmtVnd(Math.round(item.revenue_at_risk_estimate))}
-                        </TableCell>
-                      </TableRow>
+        'step_config',
+        s.stepConfigTitle,
+        <>
+          <p className="text-sm text-muted-foreground">{s.stepConfigNote}</p>
+          <div className="space-y-2">
+            {rows.map((row, i) => (
+              <div
+                key={i}
+                className="grid items-end gap-2 md:grid-cols-[2fr_1fr_1fr_1.5fr_auto_auto]"
+              >
+                <div className="space-y-1">
+                  <Label htmlFor={`pm-step-activity-${i}`}>{s.activity}</Label>
+                  <Input
+                    id={`pm-step-activity-${i}`}
+                    value={act(row.activity)}
+                    onChange={(e) =>
+                      setEditedRows(
+                        rows.map((r, j) =>
+                          j === i ? { ...r, activity: e.target.value } : r,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor={`pm-step-sla-${i}`}>{s.slaMinutes}</Label>
+                  <Input
+                    id={`pm-step-sla-${i}`}
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={row.sla}
+                    onChange={(e) =>
+                      setEditedRows(
+                        rows.map((r, j) => (j === i ? { ...r, sla: e.target.value } : r)),
+                      )
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor={`pm-step-cost-${i}`}>{s.costPerCase}</Label>
+                  <Input
+                    id={`pm-step-cost-${i}`}
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={row.cost}
+                    onChange={(e) =>
+                      setEditedRows(
+                        rows.map((r, j) =>
+                          j === i ? { ...r, cost: e.target.value } : r,
+                        ),
+                      )
+                    }
+                  />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor={`pm-step-owner-${i}`}>{s.owner}</Label>
+                  <select
+                    id={`pm-step-owner-${i}`}
+                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                    value={row.owner}
+                    onChange={(e) =>
+                      setEditedRows(
+                        rows.map((r, j) =>
+                          j === i ? { ...r, owner: e.target.value } : r,
+                        ),
+                      )
+                    }
+                  >
+                    <option value="">{s.noOwner}</option>
+                    {members.map((m) => (
+                      <option key={m.user_id} value={m.user_id}>
+                        {m.name ? `${m.name} (${m.email})` : m.email}
+                      </option>
                     ))}
-                  </TableBody>
-                </Table>
+                  </select>
+                </div>
+                <label className="flex items-center gap-2 pb-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={row.isStandard}
+                    onChange={(e) =>
+                      setEditedRows(
+                        rows.map((r, j) =>
+                          j === i ? { ...r, isStandard: e.target.checked } : r,
+                        ),
+                      )
+                    }
+                  />
+                  {s.isStandard}
+                </label>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  className="mb-0.5"
+                  onClick={() => setEditedRows(rows.filter((_, j) => j !== i))}
+                >
+                  {s.removeStep}
+                </Button>
               </div>
-            )}
-            {darkQ.data.average_order_value === null &&
-            darkQ.data.items.length > 0 ? (
-              <p className="text-sm text-muted-foreground">{s.noRevenueData}</p>
-            ) : null}
-          </>
-        ),
+            ))}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() =>
+                setEditedRows([
+                  ...rows,
+                  { activity: '', sla: '', cost: '', owner: '', isStandard: true },
+                ])
+              }
+            >
+              {s.addStep}
+            </Button>
+            <Button
+              type="button"
+              disabled={saveStepsMut.isPending}
+              onClick={saveSteps}
+            >
+              {s.saveSteps}
+            </Button>
+          </div>
+          {stepsError ? <p className="text-sm text-destructive">{stepsError}</p> : null}
+          {stepsSaved ? <p className="text-sm">{s.stepsSaved}</p> : null}
+        </>,
       )}
+
+
+        </>
+      ) : null}
     </>
   )
 }

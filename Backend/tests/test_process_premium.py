@@ -139,6 +139,11 @@ def test_overview_and_premium_switch_gates(client, tmp_path):
     }
     assert body["recent_alerts"] == []
     assert body["step_configs"] == []
+    assert body["data_status"] == {
+        "event_count": 0,
+        "case_count": 0,
+        "latest_event_at": None,
+    }
     # Every premium feature is really blocked while premium is off.
     assert client.post(f"{base}/tracking-key").status_code == 403
     assert client.get(f"{base}/alerts").status_code == 403
@@ -280,7 +285,7 @@ def test_tracking_key_lifecycle_and_ingest(client, tmp_path):
     assert client.delete(f"{base}/tracking-key").json() == {"revoked": False}
 
 
-def test_ingest_blocked_unverified_and_below_level(client, tmp_path):
+def test_ingest_unverified_allowed_but_premium_off_blocked(client, tmp_path):
     org, website, _ = _setup(client, tmp_path, premium_enabled=True, verified=False)
     base = _base(org, website)
     assert client.get(f"{base}/overview").json()["website_verified"] is False
@@ -292,9 +297,14 @@ def test_ingest_blocked_unverified_and_below_level(client, tmp_path):
         "page_url": "https://shop.example.com/",
         "attributes": {},
     }
-    assert _ingest(client, key, [event]).status_code == 403
+    # Ownership verification is not required: the secret key and
+    # matching page domain are enough to start collecting.
+    assert _ingest(client, key, [event]).status_code == 200
+    # Missing page_url cannot prove the event came from the
+    # declared domain, so it is rejected.
+    no_page = {**event, "event_id": "u2", "page_url": None}
+    assert _ingest(client, key, [no_page]).status_code == 403
 
-    _mark_verified(tmp_path, website["id"])
     set_free_plan_process_mining_premium(tmp_path, False)
     # Premium switched off: ingest is blocked, but the key can
     # still be revoked.
@@ -319,6 +329,9 @@ def test_alerts_evaluate_dedupe_and_notification(client, tmp_path):
         if index < 5:
             rows.append({"case_id": case, "activity": "Order Completed", "minutes": index + 603})
     rows.append({"case_id": "a00", "activity": "Refund Completed", "minutes": 700})
+    # A refund-only record is not a completed order and must not
+    # inflate the refund rate.
+    rows.append({"case_id": "refund-only", "activity": "Refund Completed", "minutes": 701})
     _seed_events(tmp_path, org, website, rows)
 
     put = client.put(
@@ -418,18 +431,34 @@ def test_journey_segments_and_dropped_timeline(client, tmp_path):
     )
     rows += _funnel_rows("d1", FULL_FUNNEL, 120, attributes={"device": "desktop"})
     rows += _funnel_rows("d2", ["Product Viewed"], 180, attributes={"device": "desktop"})
+    # Post-purchase fulfilment days later must not split m1 into
+    # extra journey sessions or list the delivered order as dropped.
+    rows += _funnel_rows(
+        "m1",
+        ["Order Confirmed", "Order Packed", "Order Shipped", "Order Delivered"],
+        10_000,
+        attributes={"device": "mobile"},
+    )
+    # A completed order is not dropped even if source data skipped
+    # intermediate funnel steps.
+    rows += _funnel_rows(
+        "m3",
+        ["Product Viewed", "Order Completed"],
+        240,
+        attributes={"device": "mobile"},
+    )
     _seed_events(tmp_path, org, website, rows)
 
     response = client.get(f"{base}/journey-segments")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["total_sessions"] == 4
-    assert body["completed_sessions"] == 2
-    assert body["conversion_rate"] == pytest.approx(0.5)
+    assert body["total_sessions"] == 5
+    assert body["completed_sessions"] == 3
+    assert body["conversion_rate"] == pytest.approx(0.6)
     device = {s["value"]: s for s in body["segments"] if s["dimension"] == "device"}
-    assert device["mobile"]["sessions"] == 2
-    assert device["mobile"]["completed_sessions"] == 1
-    assert device["mobile"]["conversion_rate"] == pytest.approx(0.5)
+    assert device["mobile"]["sessions"] == 3
+    assert device["mobile"]["completed_sessions"] == 2
+    assert device["mobile"]["conversion_rate"] == pytest.approx(2 / 3)
     assert device["desktop"]["conversion_rate"] == pytest.approx(0.5)
     # Dimensions with no attribute data are not invented.
     assert {s["dimension"] for s in body["segments"]} == {"device", "source"}
@@ -586,6 +615,16 @@ def test_dark_pattern_impact_and_revenue_null(client, tmp_path):
     # without checkout (amount 100k); c3-c5 reach checkout, drop.
     rows += _funnel_rows("c1", FULL_FUNNEL, 0)
     rows[-1]["attributes"] = {"revenue": 200000}
+    # Duplicate completion for the same case must not weight its
+    # revenue twice in the average order value.
+    rows.append(
+        {
+            "case_id": "c1",
+            "activity": "Order Completed",
+            "minutes": 10,
+            "attributes": {"revenue": 999999},
+        }
+    )
     rows += [
         {"case_id": "c2", "activity": "Product Viewed", "minutes": 60},
         {

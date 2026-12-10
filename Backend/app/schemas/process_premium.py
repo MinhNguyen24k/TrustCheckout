@@ -51,12 +51,21 @@ class ProcessAlertResponse(BaseModel):
     created_at: datetime | None = None
 
 
+class PremiumDataStatusResponse(BaseModel):
+    event_count: int = 0
+    case_count: int = 0
+    latest_event_at: datetime | None = None
+
+
 class PremiumOverviewResponse(BaseModel):
     organization_id: str
     website_id: str
     premium_enabled: bool
     features: PremiumFeaturesResponse
     website_verified: bool
+    data_status: PremiumDataStatusResponse = Field(
+        default_factory=PremiumDataStatusResponse
+    )
     tracking_key: TrackingKeyInfoResponse
     recent_alerts: list[ProcessAlertResponse]
     step_configs: list[StepConfigResponse]
