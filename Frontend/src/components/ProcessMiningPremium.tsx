@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { ArrowDown, Check, ChevronDown, Copy, Lock } from 'lucide-react'
+import { Check, ChevronDown, Copy, Lock } from 'lucide-react'
 import { orgApi, processMiningApi } from '@/lib/api'
 import { useLang, type Lang } from '@/lib/i18n'
 import { fmtDuration } from '@/lib/duration'
@@ -11,6 +11,7 @@ import type {
   TrackingKeyCreated,
 } from '@/lib/types'
 import { EmptyState, ErrorState, fmtDate, fmtVnd } from '@/components/common'
+import { ProcessComparisonFlow } from '@/components/ProcessComparisonFlow'
 import { Badge } from '@/components/ui/misc'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -158,16 +159,21 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     noEventsBody: 'Chưa có sự kiện thực tế. Gắn mã thu dữ liệu ở phần Chuẩn bị phía trên hoặc nhập CSV sự kiện ở Quản lý dữ liệu.',
     badgeNotInActual: "Chưa thấy trong dữ liệu thực tế",
     badgeUnexpected: "Ngoài quy trình chuẩn",
-    badgeDarkIssue: "Có dark pattern trùng bước rớt",
     badgeBackward: "Đi ngược",
     badgeRepeat: "Lặp bước",
     badgeNonStandardTransition: "Ngoài chuẩn",
     badgeBottleneck: "Điểm nghẽn",
     casesReachedShort: "{count} đơn tới bước",
-    droppedAfterShort: "rớt sau bước {count} ({rate})",
-    medianWaitInto: "Chờ trung vị vào bước: {duration}",
-    transitionsTitle: "Chuyển đổi thực tế giữa các bước",
-    transitionMeta: "{count} lần · chờ trung vị {median} · chiếm {share} tổng thời gian chờ",
+    droppedAfterShort: "không tiếp tục sau bước {count} ({rate})",
+    flowLegend: "Chú giải: viền đỏ = dark pattern; viền cam = ngoài chuẩn hoặc vượt SLA; cạnh đỏ đậm = điểm nghẽn; cạnh đứt nét cam = đi ngược/lặp; cạnh đứt nét = ngoài chuẩn. Nhãn trên cạnh là số lần chuyển và chờ trung vị.",
+    flowClickHint: "Bấm vào hộp bước hoặc cạnh để xem chi tiết.",
+    flowSelectedStep: "Bước đã chọn",
+    flowSelectedTransition: "Chuyển đổi đã chọn",
+    flowTransitionCount: "Số lần chuyển",
+    flowMedianWait: "Chờ trung vị",
+    flowShareWait: "Tỷ trọng trong tổng chờ",
+    flowDarkShort: "Dark pattern",
+    flowSlaShort: "Vượt SLA",
     issuesStateTitle: 'Khác biệt & vấn đề phát hiện',
     issuesStateNote: 'Nguyên nhân là giả thuyết dựa trên bằng chứng, chưa phải kết luận chắc chắn. Giải pháp tương ứng nằm ở tab Giải pháp.',
     noIssues: "Không có vấn đề nào được phát hiện từ dữ liệu hiện có.",
@@ -204,7 +210,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     issue_backward_or_repeat: "Khách đi ngược hoặc lặp bước: {from} → {to}",
     issue_sla_breach: "Bước “{step}” vượt SLA chờ",
     issue_bottleneck: "Điểm nghẽn chờ lâu: {from} → {to}",
-    issue_dark_pattern_drop: "Dark pattern trùng bước khách rớt: “{step}”",
+    issue_dark_pattern_drop: "Dark pattern trùng bước khách không tiếp tục: “{step}”",
     issue_dark_pattern_unmapped: "Dark pattern chưa gắn được bước quy trình",
     issue_generic: "Vấn đề quy trình cần rà soát",
     cause_standard_unrealistic: "Quy trình chuẩn đặt kỳ vọng chưa thực tế so với cách khách/nhân viên thật sự vận hành.",
@@ -221,7 +227,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     action_fix_navigation: "Sửa điều hướng/luồng thao tác để khách không phải quay lại bước trước.",
     action_automate_handoff: "Tự động hóa bàn giao giữa hai bước để giảm chờ.",
     action_increase_capacity: "Tăng năng lực xử lý tại bước nghẽn (nhân sự hoặc hệ thống).",
-    action_remove_dark_pattern: "Gỡ hoặc sửa dark pattern tại bước này rồi đo lại tỷ lệ rớt.",
+    action_remove_dark_pattern: "Gỡ hoặc sửa dark pattern tại bước này rồi đo lại tỷ lệ không tiếp tục sau bước.",
     action_clarify_information: "Làm rõ thông tin/giá/phí tại bước này trước khi khách quyết định.",
     action_review_step: "Rà soát lại bước này cùng người chịu trách nhiệm để xác nhận nguyên nhân.",
     action_map_dark_pattern_step: "Gắn phát hiện dark pattern vào đúng bước quy trình để đo tác động.",
@@ -238,8 +244,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     ev_breach_cases: "Số đơn vượt SLA",
     ev_breach_rate: "Tỷ lệ vượt SLA",
     ev_cases_reached: "Đơn tới bước",
-    ev_cases_dropped_after: "Đơn rớt sau bước",
-    ev_drop_rate_after: "Tỷ lệ rớt sau bước",
+    ev_cases_dropped_after: "Số hồ sơ không tiếp tục sau bước",
+    ev_drop_rate_after: "Tỷ lệ không tiếp tục sau bước",
     ev_revenue_at_risk_estimate: "Doanh thu có thể mất (ước tính)",
     ev_average_order_value: "Giá trị đơn trung bình",
     ev_finding_count: "Số phát hiện dark pattern",
@@ -253,7 +259,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     standardDeclared: 'Đã khai báo {count} bước chuẩn. Mở Sửa quy trình chuẩn để xem hoặc thay đổi.',
     standardNotDeclared: 'Chưa khai báo quy trình chuẩn đã lưu. Các bước gợi ý trong biểu mẫu chỉ có hiệu lực sau khi bấm Lưu.',
     currentTitle: 'Thực trạng hiện tại',
-    currentNote: 'Đối chiếu quy trình chuẩn đã khai báo với dữ liệu sự kiện thật: khác biệt, chỉ số, dark pattern tại bước rớt, bằng chứng và nguyên nhân có thể.',
+    currentNote: 'Đối chiếu quy trình chuẩn đã khai báo với dữ liệu sự kiện thật: khác biệt, chỉ số, dark pattern tại bước khách không tiếp tục, bằng chứng và nguyên nhân có thể.',
     solutionsTitle: 'Giải pháp',
     solutionsNote: 'Mỗi giải pháp ứng với một vấn đề ở tab Thực trạng hiện tại, kèm tác động dự kiến theo kịch bản, ưu tiên, người chịu trách nhiệm và cách đo lại kết quả.',
     noSolutions: 'Chưa có vấn đề nào cần giải pháp trong dữ liệu hiện có.',
@@ -266,9 +272,9 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     measure_unexpected_step: 'Sau khi sửa, đo lại số và tỷ lệ đơn đi qua bước ngoài chuẩn này cùng tỷ lệ hoàn tất đơn.',
     measure_backward_or_repeat: 'Sau khi sửa, đo lại số lần đi ngược/lặp bước này và thời gian hoàn tất đơn trung vị.',
     measure_sla_breach: 'Sau khi sửa, đo lại thời gian chờ trung vị vào bước so với SLA và tỷ lệ đơn vượt SLA.',
-    measure_bottleneck: 'Sau khi sửa, đo lại thời gian chờ trung vị và tỷ trọng trong tổng thời gian chờ của chuyển đổi này, cùng tỷ lệ rớt sau bước.',
-    measure_dark_pattern_drop: 'Sau khi gỡ/sửa dark pattern và xác nhận hoặc bác bỏ phát hiện, đo lại tỷ lệ rớt sau bước, tỷ lệ chuyển đổi và doanh thu giữ lại.',
-    measure_dark_pattern_unmapped: 'Sau khi gắn phát hiện vào đúng bước, đo lại tỷ lệ rớt sau bước đó và số phát hiện chưa gắn được bước.',
+    measure_bottleneck: 'Sau khi sửa, đo lại thời gian chờ trung vị và tỷ trọng trong tổng thời gian chờ của chuyển đổi này, cùng tỷ lệ không tiếp tục sau bước.',
+    measure_dark_pattern_drop: 'Sau khi gỡ/sửa dark pattern và xác nhận hoặc bác bỏ phát hiện, đo lại tỷ lệ không tiếp tục sau bước, tỷ lệ chuyển đổi và doanh thu giữ lại.',
+    measure_dark_pattern_unmapped: 'Sau khi gắn phát hiện vào đúng bước, đo lại tỷ lệ không tiếp tục sau bước đó và số phát hiện chưa gắn được bước.',
     measure_generic: 'Sau khi sửa, đo lại chỉ số bằng chứng của vấn đề này và tỷ lệ hoàn tất đơn trong cùng kỳ so sánh.',
   },
   en: {
@@ -389,16 +395,21 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     noEventsBody: 'No actual events yet. Add the tracking snippet in the preparation area above or import an event CSV in Data Management.',
     badgeNotInActual: "Not seen in actual data",
     badgeUnexpected: "Outside the standard process",
-    badgeDarkIssue: "Dark pattern at a drop-off step",
     badgeBackward: "Backward",
     badgeRepeat: "Repeat",
     badgeNonStandardTransition: "Outside standard",
     badgeBottleneck: "Bottleneck",
     casesReachedShort: "{count} cases reach this step",
     droppedAfterShort: "{count} drop after ({rate})",
-    medianWaitInto: "Median wait into step: {duration}",
-    transitionsTitle: "Actual transitions between steps",
-    transitionMeta: "{count} times · median wait {median} · {share} of total waiting time",
+    flowLegend: "Legend: red border = dark pattern; amber border = outside standard or SLA breach; thick red edge = bottleneck; dashed amber edge = backward/repeat; dashed edge = outside standard. Edge labels show transition count and median wait.",
+    flowClickHint: "Click a step box or an edge to see details.",
+    flowSelectedStep: "Selected step",
+    flowSelectedTransition: "Selected transition",
+    flowTransitionCount: "Transition count",
+    flowMedianWait: "Median wait",
+    flowShareWait: "Share of total wait",
+    flowDarkShort: "Dark pattern",
+    flowSlaShort: "SLA breach",
     issuesStateTitle: 'Differences & issues found',
     issuesStateNote: 'Causes are hypotheses based on the evidence, not certain conclusions. The matching solutions are in the Solutions tab.',
     noIssues: "No issues were found in the current data.",
@@ -1317,19 +1328,6 @@ export function ProcessMiningPremium({
 
 
   const comparison = comparisonQ.data
-  const actualActivities = new Set(
-    comparison?.actual_steps.map((step) => step.activity) ?? [],
-  )
-  const darkIssueActivities = new Set(
-    (comparison?.issues ?? [])
-      .filter((issue) => issue.type === 'dark_pattern_drop' && issue.activity)
-      .map((issue) => issue.activity as string),
-  )
-  const bottleneckTransitions = new Set(
-    (comparison?.issues ?? [])
-      .filter((issue) => issue.type === 'bottleneck')
-      .map((issue) => `${issue.from_activity}→${issue.to_activity}`),
-  )
   const topIssue = comparison?.issues[0] ?? null
   const conclusion = !comparison
     ? null
@@ -2030,195 +2028,46 @@ export function ProcessMiningPremium({
                   </div>
                 ))}
               </dl>
-              <div className="grid gap-4 lg:grid-cols-2">
-                <div className="min-w-0">
-                  <h3 className="mb-2 font-medium">{s.standardFlowTitle}</h3>
-                  {!comparison.has_standard_process ? (
-                    <EmptyState message={s.noStandardBody} />
-                  ) : (
-                    <ol className="space-y-1">
-                      {[...comparison.standard_steps]
-                        .sort((a, b) => a.sort_order - b.sort_order)
-                        .map((step, i, arr) => (
-                          <li key={step.activity}>
-                            <div
-                              className={`rounded-md border p-3 ${
-                                comparison.has_event_data &&
-                                !actualActivities.has(step.activity)
-                                  ? 'border-amber-500/60 bg-amber-500/5'
-                                  : ''
-                              }`}
-                            >
-                              <p className="flex flex-wrap items-center gap-2 font-medium">
-                                {i + 1}. {act(step.activity)}
-                                {comparison.has_event_data &&
-                                !actualActivities.has(step.activity) ? (
-                                  <Badge variant="warning">
-                                    {s.badgeNotInActual}
-                                  </Badge>
-                                ) : null}
-                              </p>
-                              <p className="mt-1 text-sm text-muted-foreground">
-                                {s.slaMinutes}:{' '}
-                                {step.sla_minutes === null
-                                  ? '—'
-                                  : fmtDuration(step.sla_minutes * 60, lang)}
-                                {' · '}
-                                {s.costPerCase}:{' '}
-                                {step.cost_per_case === null
-                                  ? '—'
-                                  : fmtVnd(Math.round(step.cost_per_case))}
-                                {' · '}
-                                {s.owner}:{' '}
-                                {ownerName(step.owner_user_id) ?? s.noOwner}
-                              </p>
-                            </div>
-                            {i < arr.length - 1 ? (
-                              <ArrowDown
-                                className="mx-auto my-0.5 h-4 w-4 text-muted-foreground"
-                                aria-hidden
-                              />
-                            ) : null}
-                          </li>
-                        ))}
-                    </ol>
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <h3 className="mb-2 font-medium">{s.actualFlowTitle}</h3>
-                  {!comparison.has_event_data ? (
-                    <EmptyState message={s.noEventsBody} />
-                  ) : (
-                    <>
-                      <ol className="space-y-1">
-                        {comparison.actual_steps.map((step, i, arr) => (
-                          <li key={step.activity}>
-                            <div
-                              className={`rounded-md border p-3 ${
-                                darkIssueActivities.has(step.activity)
-                                  ? 'border-destructive/60 bg-destructive/5'
-                                  : !step.is_standard
-                                    ? 'border-amber-500/60 bg-amber-500/5'
-                                    : ''
-                              }`}
-                            >
-                              <p className="flex flex-wrap items-center gap-2 font-medium">
-                                {act(step.activity)}
-                                {!step.is_standard ? (
-                                  <Badge variant="warning">
-                                    {s.badgeUnexpected}
-                                  </Badge>
-                                ) : null}
-                                {darkIssueActivities.has(step.activity) ? (
-                                  <Badge variant="destructive">
-                                    {s.badgeDarkIssue}
-                                  </Badge>
-                                ) : null}
-                              </p>
-                              <p className="mt-1 text-sm text-muted-foreground">
-                                {s.casesReachedShort.replace(
-                                  '{count}',
-                                  String(step.cases_reached),
-                                )}
-                                {' · '}
-                                {s.droppedAfterShort
-                                  .replace(
-                                    '{count}',
-                                    String(step.cases_dropped_after),
-                                  )
-                                  .replace('{rate}', pct(step.drop_rate_after))}
-                                {step.median_wait_into_seconds !== null
-                                  ? ` · ${s.medianWaitInto.replace(
-                                      '{duration}',
-                                      fmtDuration(
-                                        step.median_wait_into_seconds,
-                                        lang,
-                                      ),
-                                    )}`
-                                  : ''}
-                              </p>
-                            </div>
-                            {i < arr.length - 1 ? (
-                              <ArrowDown
-                                className="mx-auto my-0.5 h-4 w-4 text-muted-foreground"
-                                aria-hidden
-                              />
-                            ) : null}
-                          </li>
-                        ))}
-                      </ol>
-                      {comparison.transitions.length > 0 ? (
-                        <div className="mt-4">
-                          <h4 className="mb-2 text-sm font-medium">
-                            {s.transitionsTitle}
-                          </h4>
-                          <ul className="space-y-2">
-                            {comparison.transitions.map((tr) => {
-                              const isBottleneck = bottleneckTransitions.has(
-                                `${tr.from_activity}→${tr.to_activity}`,
-                              )
-                              return (
-                                <li
-                                  key={`${tr.from_activity}→${tr.to_activity}`}
-                                  className={`rounded-md border p-3 text-sm ${
-                                    tr.is_backward || tr.is_repeat
-                                      ? 'border-amber-500/60 bg-amber-500/5'
-                                      : isBottleneck
-                                        ? 'border-destructive/60 bg-destructive/5'
-                                        : ''
-                                  }`}
-                                >
-                                  <p className="flex flex-wrap items-center gap-2 font-medium">
-                                    {act(tr.from_activity)} →{' '}
-                                    {act(tr.to_activity)}
-                                    {isBottleneck ? (
-                                      <Badge variant="destructive">
-                                        {s.badgeBottleneck}
-                                      </Badge>
-                                    ) : null}
-                                    {tr.is_backward ? (
-                                      <Badge variant="warning">
-                                        {s.badgeBackward}
-                                      </Badge>
-                                    ) : null}
-                                    {tr.is_repeat ? (
-                                      <Badge variant="warning">
-                                        {s.badgeRepeat}
-                                      </Badge>
-                                    ) : null}
-                                    {!tr.is_standard_transition &&
-                                    !tr.is_backward &&
-                                    !tr.is_repeat ? (
-                                      <Badge variant="outline">
-                                        {s.badgeNonStandardTransition}
-                                      </Badge>
-                                    ) : null}
-                                  </p>
-                                  <p className="mt-1 text-muted-foreground">
-                                    {s.transitionMeta
-                                      .replace('{count}', String(tr.count))
-                                      .replace(
-                                        '{median}',
-                                        fmtDuration(
-                                          tr.median_wait_seconds,
-                                          lang,
-                                        ),
-                                      )
-                                      .replace(
-                                        '{share}',
-                                        pct(tr.share_of_total_wait),
-                                      )}
-                                  </p>
-                                </li>
-                              )
-                            })}
-                          </ul>
-                        </div>
-                      ) : null}
-                    </>
-                  )}
-                </div>
-              </div>
+              <ProcessComparisonFlow
+                standardSteps={comparison.standard_steps}
+                actualSteps={comparison.actual_steps}
+                transitions={comparison.transitions}
+                issues={comparison.issues}
+                hasStandard={comparison.has_standard_process}
+                hasEvents={comparison.has_event_data}
+                act={act}
+                ownerName={ownerName}
+                fmtDuration={(seconds) => fmtDuration(seconds, lang)}
+                fmtVnd={fmtVnd}
+                pct={pct}
+                labels={{
+                  standardTitle: s.standardFlowTitle,
+                  actualTitle: s.actualFlowTitle,
+                  noStandard: s.noStandardBody,
+                  noEvents: s.noEventsBody,
+                  notInActual: s.badgeNotInActual,
+                  unexpected: s.badgeUnexpected,
+                  darkPattern: s.flowDarkShort,
+                  slaBreach: s.flowSlaShort,
+                  bottleneck: s.badgeBottleneck,
+                  backward: s.badgeBackward,
+                  repeat: s.badgeRepeat,
+                  nonStandard: s.badgeNonStandardTransition,
+                  sla: s.slaMinutes,
+                  cost: s.costPerCase,
+                  owner: s.owner,
+                  noOwner: s.noOwner,
+                  reached: s.casesReachedShort,
+                  notContinue: s.droppedAfterShort,
+                  clickHint: s.flowClickHint,
+                  selectedStep: s.flowSelectedStep,
+                  selectedTransition: s.flowSelectedTransition,
+                  transitionCount: s.flowTransitionCount,
+                  medianWait: s.flowMedianWait,
+                  shareWait: s.flowShareWait,
+                  legend: s.flowLegend,
+                }}
+              />
               <div>
                 <h3 className="font-medium">{s.issuesStateTitle}</h3>
                 <p className="mb-3 mt-1 text-sm text-muted-foreground">

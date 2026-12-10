@@ -775,11 +775,14 @@ def _executive_text(
         reached = facts["top_abandonment_reached"]
         rate = _fmt_pct(facts["top_abandonment_rate"])
         if vi:
-            sentence = f"Tỉ lệ chuyển đổi tổng thể là {conv}; bước bỏ dở nhiều nhất là {step}"
+            sentence = (
+                f"Tỉ lệ chuyển đổi tổng thể là {conv}; "
+                f"bước khách không tiếp tục nhiều nhất là {step}"
+            )
             if dropped is not None and reached:
                 sentence += f" ({dropped} trong {reached} phiên)"
             elif rate:
-                sentence += f" ({rate} phiên bỏ dở)"
+                sentence += f" ({rate} phiên không tiếp tục)"
             sentence += "."
         else:
             sentence = f"Overall conversion is {conv}; the step with the most drop-off is {step}"
@@ -1032,11 +1035,11 @@ def _narrative_issues(facts: dict, sections: dict, lang: str) -> list[dict]:
         reached = facts.get("top_abandonment_reached")
         rate = _fmt_pct(facts.get("top_abandonment_rate"))
         if vi:
-            text = f"Bước bỏ dở nhiều nhất là {step}"
+            text = f"Bước khách không tiếp tục nhiều nhất là {step}"
             if dropped is not None and reached:
-                text += f" ({dropped} trong {reached} phiên bỏ dở)"
+                text += f" ({dropped} trong {reached} phiên không tiếp tục)"
             elif rate:
-                text += f" ({rate} phiên bỏ dở)"
+                text += f" ({rate} phiên không tiếp tục)"
             text += "."
         else:
             text = f"The step with the most drop-off is {step}"
@@ -1260,7 +1263,7 @@ def _unified_meaning_text(
         if vi:
             signal = f"Về hành trình mua hàng, {conv} phiên hoàn tất đơn"
             if step:
-                signal += f"; điểm rớt lớn nhất là {step}"
+                signal += f"; bước khách không tiếp tục nhiều nhất là {step}"
                 if dropped is not None and reached:
                     signal += f" ({dropped}/{reached} phiên)"
             signals.append(signal + ".")

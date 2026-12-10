@@ -87,7 +87,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
       'Điểm bằng 0 vì trong dữ liệu đã đo chưa thấy tín hiệu rủi ro nào.',
     plainNextLabel: 'Nên làm tiếp theo:',
     plainNextAbandon:
-      'Xem lại bước “{step}” trước tiên — đây là bước nhiều người bỏ đi nhất.',
+      'Xem lại bước “{step}” trước tiên — đây là bước nhiều khách không tiếp tục nhất.',
     plainNextSlowest:
       'Chuyển đổi chậm nhất là “{from} → {to}” (trung vị {dur}) — nên xem lại bước này.',
     plainNextNone: 'Chưa có gợi ý cụ thể nào từ dữ liệu hiện tại.',
@@ -123,7 +123,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     totalSessions: 'Tổng số phiên',
     completedSessions: 'Phiên hoàn thành',
     overallConversion: 'Tỉ lệ chuyển đổi tổng thể',
-    topAbandonment: 'Bước bỏ đi nhiều nhất',
+    topAbandonment: 'Bước khách không tiếp tục nhiều nhất',
     totalTraces: 'Tổng số chuỗi hành trình',
     overallFitness: 'Độ phù hợp tổng thể',
     conformingCases: 'Trường hợp phù hợp',
@@ -152,7 +152,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     explainE:
       'E {value}/100 — độ tin cậy {level}. Mức chắc chắn của bằng chứng phát hiện; càng cao, kết quả càng đáng tin (đây là độ tin cậy, không phải rủi ro).',
     explainConversion:
-      'Tỷ lệ chuyển đổi {value} — mức {level}. Tỷ lệ phiên đi hết tới bước đặt hàng; càng cao càng tốt, thấp nghĩa là nhiều khách bỏ đi giữa chừng.',
+      'Tỷ lệ chuyển đổi {value} — mức {level}. Tỷ lệ phiên đi hết tới bước đặt hàng; càng cao càng tốt, thấp nghĩa là nhiều khách không tiếp tục giữa chừng.',
     explainFitness:
       'Độ phù hợp quy trình {value} — mức {level}. Tỷ lệ hành trình đi đúng quy trình chuẩn (1 là hoàn toàn đúng); càng cao càng tốt.',
     levelLow: 'thấp',

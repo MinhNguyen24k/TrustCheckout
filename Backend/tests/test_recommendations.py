@@ -449,14 +449,15 @@ def test_list_and_get_lang_vi_renders_vietnamese(client, monkeypatch):
     assert vi.status_code == 200, vi.text
     vi_items = _by_source_key(vi.json()["items"])
     assert vi_items["journey:Payment Initiated"]["title"] == (
-        "Giảm tỉ lệ bỏ dở tại Khởi tạo thanh toán (Bắt đầu thanh toán → Khởi tạo thanh toán)"
+        "Giảm tỷ lệ không tiếp tục tại Khởi tạo thanh toán "
+        "(Bắt đầu thanh toán → Khởi tạo thanh toán)"
     )
     assert vi_items["journey:Payment Initiated"]["problem_description"] == (
         "2 trong 5 phiên (40% trong số các phiên đã tới Bắt đầu thanh toán) "
         "đã không tới Khởi tạo thanh toán."
     )
     assert vi_items["journey:Added to Cart"]["title"] == (
-        "Giảm tỉ lệ bỏ dở tại Thêm vào giỏ hàng (Xem sản phẩm → Thêm vào giỏ hàng)"
+        "Giảm tỷ lệ không tiếp tục tại Thêm vào giỏ hàng (Xem sản phẩm → Thêm vào giỏ hàng)"
     )
     bottleneck = next(item for item in vi.json()["items"] if item["source_type"] == "bottleneck")
     assert bottleneck["title"] == (
@@ -493,7 +494,8 @@ def test_list_and_get_lang_vi_renders_vietnamese(client, monkeypatch):
     one_vi = client.get(f"{base}/{journey_pi['id']}", params={"lang": "vi"})
     assert one_vi.status_code == 200, one_vi.text
     assert one_vi.json()["title"] == (
-        "Giảm tỉ lệ bỏ dở tại Khởi tạo thanh toán (Bắt đầu thanh toán → Khởi tạo thanh toán)"
+        "Giảm tỷ lệ không tiếp tục tại Khởi tạo thanh toán "
+        "(Bắt đầu thanh toán → Khởi tạo thanh toán)"
     )
     one_en = client.get(f"{base}/{journey_pi['id']}")
     assert one_en.json()["title"] == journey_pi["title"]
@@ -506,7 +508,8 @@ def test_generate_lang_vi_localises_created_items(client, monkeypatch):
     assert response.status_code == 201, response.text
     created = _by_source_key(response.json()["created"])
     assert created["journey:Payment Initiated"]["title"] == (
-        "Giảm tỉ lệ bỏ dở tại Khởi tạo thanh toán (Bắt đầu thanh toán → Khởi tạo thanh toán)"
+        "Giảm tỷ lệ không tiếp tục tại Khởi tạo thanh toán "
+        "(Bắt đầu thanh toán → Khởi tạo thanh toán)"
     )
 
 

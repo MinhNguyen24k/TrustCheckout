@@ -142,7 +142,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     sevMed: 'Trung bình',
     sevLow: 'Thấp',
     funnelSteps: ['Xem sản phẩm', 'Thêm vào giỏ hàng', 'Bắt đầu thanh toán', 'Khởi tạo thanh toán', 'Hoàn tất đơn hàng'],
-    funnelTopDrop: 'Điểm rơi lớn nhất: Thêm vào giỏ hàng',
+    funnelTopDrop: 'Bước khách không tiếp tục nhiều nhất: Thêm vào giỏ hàng',
     riskComponents: ['Nghiêm trọng', 'Hiển thị', 'Mất kiểm soát', 'Bằng chứng'],
     demoCategories: ['Khan hiếm', 'Lén lút', 'Chi phí ẩn', 'Chọn trước'],
     demoConfirmed: [
@@ -227,7 +227,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
             p: 'Xem sản phẩm → Thêm vào giỏ → Bắt đầu thanh toán → Khởi tạo thanh toán → Hoàn tất đơn hàng, kèm tỉ lệ từng bước.',
           },
           {
-            h: 'Điểm rơi lớn nhất',
+            h: 'Bước khách không tiếp tục nhiều nhất',
             p: 'Bước nào mất nhiều phiên nhất được chỉ rõ, để bạn sửa đúng chỗ.',
           },
           {
@@ -292,7 +292,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
         tab: 'Khuyến nghị',
         h: 'Khuyến nghị (BPS)',
         lead:
-          'Từ điểm rơi và điểm nghẽn, hệ thống xếp hạng việc nên sửa trước bằng điểm BPS — kèm hành động cụ thể và vòng đời phê duyệt.',
+          'Từ bước khách không tiếp tục và điểm nghẽn, hệ thống xếp hạng việc nên sửa trước bằng điểm BPS — kèm hành động cụ thể và vòng đời phê duyệt.',
         feats: [
           {
             h: 'Công thức BPS-1.0',

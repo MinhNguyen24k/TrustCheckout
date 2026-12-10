@@ -147,7 +147,8 @@ def test_vi_journey_payment_initiated_exact_text():
     )
     texts = localise_recommendation_texts(rec, "vi")
     assert texts["title"] == (
-        "Giảm tỉ lệ bỏ dở tại Khởi tạo thanh toán (Bắt đầu thanh toán → Khởi tạo thanh toán)"
+        "Giảm tỷ lệ không tiếp tục tại Khởi tạo thanh toán "
+        "(Bắt đầu thanh toán → Khởi tạo thanh toán)"
     )
     assert texts["problem_description"] == (
         "2 trong 5 phiên (40% trong số các phiên đã tới Bắt đầu thanh toán) "
@@ -159,7 +160,7 @@ def test_vi_journey_payment_initiated_exact_text():
         "và sửa chỗ vướng nhất, rồi đo lại phễu."
     )
     assert texts["expected_outcome"] == (
-        "Tỉ lệ bỏ dở tại Khởi tạo thanh toán giảm và ít phiên bị mất hơn ở đây."
+        "Tỷ lệ không tiếp tục tại Khởi tạo thanh toán giảm và ít phiên không tiếp tục hơn ở đây."
     )
 
 
@@ -193,7 +194,7 @@ def test_vi_journey_without_dropoff_rate_and_overall():
     )
     texts = localise_recommendation_texts(rec, "vi")
     assert texts["title"] == (
-        "Giảm tỉ lệ bỏ dở tại Thêm vào giỏ hàng (Xem sản phẩm → Thêm vào giỏ hàng)"
+        "Giảm tỷ lệ không tiếp tục tại Thêm vào giỏ hàng (Xem sản phẩm → Thêm vào giỏ hàng)"
     )
     assert texts["problem_description"] == "3 phiên đã không tới Thêm vào giỏ hàng."
     assert "Tỉ lệ chuyển đổi chung" not in texts["expected_outcome"]
@@ -214,7 +215,10 @@ def test_vi_journey_unknown_activity_falls_back_to_english_name():
         },
     )
     texts = localise_recommendation_texts(rec, "vi")
-    assert texts["title"] == "Giảm tỉ lệ bỏ dở tại Custom Step (Xem sản phẩm → Custom Step)"
+    assert texts["title"] == (
+        "Giảm tỷ lệ không tiếp tục tại Custom Step "
+        "(Xem sản phẩm → Custom Step)"
+    )
     assert (
         "1 trong 4 phiên (25% trong số các phiên đã tới Xem sản phẩm)"
         in texts["problem_description"]
@@ -378,7 +382,7 @@ def test_recommendation_response_lang_vi_only_changes_texts():
     rec.priority = "medium"
     rec.formula_version = "BPS-1.0"
     body = recommendation_response(rec, "vi")
-    assert body["title"].startswith("Giảm tỉ lệ bỏ dở tại Khởi tạo thanh toán")
+    assert body["title"].startswith("Giảm tỷ lệ không tiếp tục tại Khởi tạo thanh toán")
     assert body["bps_score"] == 31.0938
     assert body["priority"] == "medium"
     assert body["components"]["impact"] == 40.0

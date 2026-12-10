@@ -552,7 +552,7 @@ async def _answer_funnel(
         answer = (
             f"Funnel của website {website.name} ({totals['total_sessions']} phiên): {steps}. "
             f"Tỷ lệ hoàn tất tổng thể: {overall:.1%}. "
-            f"Bước mất nhiều khách nhất: {top if top else 'không có bước nào bị rớt'}."
+            f"Bước khách không tiếp tục nhiều nhất: {top if top else 'chưa xác định được'}."
         )
     else:
         answer = (
@@ -574,7 +574,8 @@ async def _answer_recommendations(db: AsyncSession, org: Organization, lang: str
     if not recs:
         answer = (
             "Tổ chức của bạn chưa có khuyến nghị nào. Khuyến nghị được sinh ra từ "
-            "phát hiện dark pattern đã xác nhận, bước funnel bị rớt và điểm nghẽn."
+            "phát hiện dark pattern đã xác nhận, bước khách không tiếp tục "
+            "trong phễu và điểm nghẽn."
             if lang == "vi"
             else "Your organization has no recommendations yet. Recommendations are "
             "generated from confirmed dark-pattern findings, funnel drop-off steps "

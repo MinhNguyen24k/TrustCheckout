@@ -449,9 +449,9 @@ def _journey_texts_vi(evidence: dict) -> dict[str, str] | None:
         )
     else:
         problem = f"{dropoff} phiên đã không tới {step_vi}."
-    outcome = f"Tỉ lệ bỏ dở tại {step_vi} giảm và ít phiên bị mất hơn ở đây."
+    outcome = f"Tỷ lệ không tiếp tục tại {step_vi} giảm và ít phiên không tiếp tục hơn ở đây."
     return {
-        "title": f"Giảm tỉ lệ bỏ dở tại {step_vi} ({prev_vi} → {step_vi})",
+        "title": f"Giảm tỷ lệ không tiếp tục tại {step_vi} ({prev_vi} → {step_vi})",
         "problem_description": problem,
         "suggested_action": (
             f"Kiểm tra bước {prev_vi} → {step_vi} "

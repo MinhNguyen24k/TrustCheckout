@@ -97,7 +97,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
       'Nội dung chỉ sửa được khi còn ở trạng thái bản nháp; giao việc và hạn hoàn thành sửa được cho tới khi kết thúc.',
     plainTitle: 'Giải thích đơn giản',
     plainOverallJourney:
-      'Khuyến nghị này đề nghị giảm số phiên bỏ dở ở bước “{step}” (từ “{from}”). Mức ưu tiên {priority} — điểm BPS {score} trên 100.',
+      'Khuyến nghị này đề nghị giảm số phiên không tiếp tục ở bước “{step}” (từ “{from}”). Mức ưu tiên {priority} — điểm BPS {score} trên 100.',
     plainOverallBottleneck:
       'Khuyến nghị này đề nghị tìm hiểu vì sao khách chờ lâu ở chuyển đổi “{from} → {to}”. Mức ưu tiên {priority} — điểm BPS {score} trên 100.',
     plainOverallFinding:
@@ -107,7 +107,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     plainNoScore: 'Khuyến nghị này chưa tính được điểm BPS vì thiếu dữ liệu đầu vào.',
     plainNoEvidence: 'Khuyến nghị này không có bằng chứng nào được ghi lại.',
     plainJourneyNumbers:
-      '{dropoff} trong {before} phiên bỏ dở ở bước này ({pct}% số phiên tới được bước trước).',
+      '{dropoff} trong {before} phiên không tiếp tục ở bước này ({pct}% số phiên tới được bước trước).',
     plainJourneyConversion: 'Tổng cộng chỉ {pct}% phiên đi hết tới bước đặt hàng.',
     plainBottleneckNumbers:
       'Chuyển đổi này xuất hiện trong {traces} trong {total} trường hợp; thời gian chờ trung vị là {dur} (trung bình {mean}).',
@@ -154,8 +154,8 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     evTo: 'Tới bước',
     evReachedBefore: 'Phiên tới bước trước',
     evReached: 'Phiên tới bước này',
-    evDropoff: 'Phiên bỏ dở',
-    evDropoffRate: 'Tỉ lệ bỏ dở',
+    evDropoff: 'Phiên không tiếp tục',
+    evDropoffRate: 'Tỷ lệ không tiếp tục',
     evTotalSessions: 'Tổng số phiên',
     evOverallConversion: 'Tỉ lệ chuyển đổi tổng thể',
     evDataset: 'Bộ dữ liệu',

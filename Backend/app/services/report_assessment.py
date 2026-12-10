@@ -178,7 +178,7 @@ def _journey(section: dict | None) -> dict:
             {
                 "conclusion": "Chưa có dữ liệu hành trình (báo cáo toàn tổ chức hoặc chưa nhập"
                 "sự kiện).",
-                "problems": ["Không đo được khách rớt ở bước nào."],
+                "problems": ["Không xác định được bước khách không tiếp tục."],
                 "steps": [
                     "Chọn một website và nhập dữ liệu sự kiện (CSV) hoặc kết nối nguồn sự kiện.",
                     "Tạo lại báo cáo để xem phễu mua hàng.",
@@ -232,8 +232,8 @@ def _journey(section: dict | None) -> dict:
         sev,
         {
             "conclusion": f"{completed}/{sessions} phiên hoàn tất đơn ({pct}%)."
-            + (f" Khách rớt nhiều nhất ở bước {top_vi}." if top else ""),
-            "problems": [f"Bước rớt nhiều nhất: {top_vi}."] if top else [],
+            + (f" Khách không tiếp tục nhiều nhất ở bước {top_vi}." if top else ""),
+            "problems": [f"Bước khách không tiếp tục nhiều nhất: {top_vi}."] if top else [],
             "steps": (
                 [
                     f"Kiểm tra bước {top_vi}: tốc độ tải, form, chi phí chưa rõ, lỗi thanh toán.",
@@ -410,7 +410,7 @@ def _risk(section: dict) -> dict:
             else [],
             "steps": [
                 "Xử lý các phát hiện đã xác nhận trước (phần Phát hiện dark pattern).",
-                "Cải thiện bước rớt nhiều nhất trong hành trình khách hàng.",
+                "Cải thiện bước khách không tiếp tục nhiều nhất trong hành trình khách hàng.",
                 "Quét lại và tính lại điểm để kiểm chứng mức giảm.",
             ],
         },
