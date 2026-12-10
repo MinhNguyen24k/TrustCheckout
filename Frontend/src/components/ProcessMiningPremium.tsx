@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useId, useRef, useState, type KeyboardEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { ArrowDown, Check, ChevronDown, Copy, Lock } from 'lucide-react'
@@ -32,8 +32,9 @@ import {
  * locked states and never calls the (403) premium endpoints; only
  * the overview is fetched on every plan. Layout (Alan, batch
  * 26.59): one compact preparation card (tracking snippet +
- * standard-process declaration) and exactly two analysis sections
- * — Current state and Solutions. Journey/dark-impact/simulation/
+ * standard-process declaration) and exactly two analysis tabs
+ * — Current state and Solutions (batch 26.60: horizontal tabs,
+ * only the selected tab renders). Journey/dark-impact/simulation/
  * remediation logic stays behind those two sections, with no
  * separate accordion or section of its own.
  */
@@ -135,13 +136,13 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     comparisonLoading: "Đang tải kết quả so sánh…",
     comparisonFailed: "Không tải được kết quả so sánh quy trình.",
     conclusionTitle: "Kết luận quan trọng nhất",
-    conclusionTopIssue: 'Vấn đề ưu tiên cao nhất: {title}. Xem bằng chứng và nguyên nhân có thể ở danh sách vấn đề bên dưới, giải pháp tương ứng ở mục Giải pháp.',
+    conclusionTopIssue: 'Vấn đề ưu tiên cao nhất: {title}. Xem bằng chứng và nguyên nhân có thể trong danh sách vấn đề của tab này, giải pháp tương ứng ở tab Giải pháp.',
     conclusionNoIssue: "Chưa thấy khác biệt đáng kể giữa quy trình chuẩn và thực tế trong dữ liệu hiện có.",
     conclusionMissingStandard: 'Chưa khai báo quy trình chuẩn ở phần Chuẩn bị phía trên nên chưa so sánh được. Hãy khai báo hoặc nhập CSV rồi bấm Làm mới phân tích.',
     conclusionMissingEvents: 'Chưa có dữ liệu sự kiện thực tế nên chưa so sánh được. Hãy gắn mã thu dữ liệu ở phần Chuẩn bị phía trên hoặc nhập CSV sự kiện ở Quản lý dữ liệu.',
     conclusionMissingBoth: 'Chưa có quy trình chuẩn và chưa có dữ liệu sự kiện. Bổ sung cả hai ở phần Chuẩn bị phía trên trước.',
     alertCountLine: "Cảnh báo quy trình đang mở: {count}.",
-    alertEvalFailed: "Chưa đánh giá được cảnh báo (có thể do quyền của tài khoản); kết quả so sánh bên dưới vẫn dùng dữ liệu thật.",
+    alertEvalFailed: "Chưa đánh giá được cảnh báo (có thể do quyền của tài khoản); kết quả so sánh trong tab này vẫn dùng dữ liệu thật.",
     summaryCases: "Đơn/phiên gốc",
     summaryEvents: "Sự kiện",
     summaryStandardSteps: "Bước chuẩn",
@@ -168,7 +169,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     transitionsTitle: "Chuyển đổi thực tế giữa các bước",
     transitionMeta: "{count} lần · chờ trung vị {median} · chiếm {share} tổng thời gian chờ",
     issuesStateTitle: 'Khác biệt & vấn đề phát hiện',
-    issuesStateNote: 'Nguyên nhân là giả thuyết dựa trên bằng chứng, chưa phải kết luận chắc chắn. Giải pháp tương ứng nằm ở mục Giải pháp bên dưới.',
+    issuesStateNote: 'Nguyên nhân là giả thuyết dựa trên bằng chứng, chưa phải kết luận chắc chắn. Giải pháp tương ứng nằm ở tab Giải pháp.',
     noIssues: "Không có vấn đề nào được phát hiện từ dữ liệu hiện có.",
     severityCritical: "Mức độ: Rất nghiêm trọng",
     severityHigh: "Mức độ: Nghiêm trọng",
@@ -243,7 +244,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     ev_average_order_value: "Giá trị đơn trung bình",
     ev_finding_count: "Số phát hiện dark pattern",
     prepTitle: 'Chuẩn bị dữ liệu',
-    prepNote: 'Chỉ cần hai đầu vào: kết nối website để thu dữ liệu thật và khai báo quy trình chuẩn. Phân tích nằm ở hai mục Thực trạng hiện tại và Giải pháp bên dưới.',
+    prepNote: 'Chỉ cần hai đầu vào: kết nối website để thu dữ liệu thật và khai báo quy trình chuẩn. Phân tích nằm ở hai tab Thực trạng hiện tại và Giải pháp.',
+    analysisTabsLabel: 'Phân tích quy trình',
     prepTrackingTitle: 'Kết nối website (mã thu dữ liệu)',
     prepStandardTitle: 'Quy trình chuẩn (khai báo hoặc nhập CSV)',
     editStandard: 'Sửa quy trình chuẩn',
@@ -253,13 +255,13 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     currentTitle: 'Thực trạng hiện tại',
     currentNote: 'Đối chiếu quy trình chuẩn đã khai báo với dữ liệu sự kiện thật: khác biệt, chỉ số, dark pattern tại bước rớt, bằng chứng và nguyên nhân có thể.',
     solutionsTitle: 'Giải pháp',
-    solutionsNote: 'Mỗi giải pháp ứng với một vấn đề ở mục Thực trạng hiện tại, kèm tác động dự kiến theo kịch bản, ưu tiên, người chịu trách nhiệm và cách đo lại kết quả.',
+    solutionsNote: 'Mỗi giải pháp ứng với một vấn đề ở tab Thực trạng hiện tại, kèm tác động dự kiến theo kịch bản, ưu tiên, người chịu trách nhiệm và cách đo lại kết quả.',
     noSolutions: 'Chưa có vấn đề nào cần giải pháp trong dữ liệu hiện có.',
     solutionsMissing: 'Chưa đề xuất được giải pháp vì chưa đủ quy trình chuẩn hoặc dữ liệu sự kiện thực tế. Bổ sung ở phần Chuẩn bị dữ liệu phía trên.',
     refreshAnalysis: 'Làm mới phân tích',
     measureTitle: 'Đo lại kết quả',
     evidenceBasis: 'Căn cứ bằng chứng: {basis}',
-    noTaskNote: 'Hệ thống chưa tạo được việc riêng cho vấn đề này; người chịu trách nhiệm thực hiện giải pháp trên và đo lại theo kế hoạch dưới đây.',
+    noTaskNote: 'Hệ thống chưa tạo được việc riêng cho vấn đề này; người chịu trách nhiệm thực hiện giải pháp này và đo lại theo kế hoạch sau đây.',
     measure_skipped_standard_step: 'Sau khi sửa, đo lại tỷ lệ đơn bỏ qua bước này, tỷ lệ hoàn tất đơn và doanh thu trên mỗi đơn trong cùng kỳ so sánh.',
     measure_unexpected_step: 'Sau khi sửa, đo lại số và tỷ lệ đơn đi qua bước ngoài chuẩn này cùng tỷ lệ hoàn tất đơn.',
     measure_backward_or_repeat: 'Sau khi sửa, đo lại số lần đi ngược/lặp bước này và thời gian hoàn tất đơn trung vị.',
@@ -365,13 +367,13 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     comparisonLoading: "Loading the comparison…",
     comparisonFailed: "Could not load the process comparison.",
     conclusionTitle: "Most important conclusion",
-    conclusionTopIssue: 'Highest-priority issue: {title}. See the evidence and possible causes in the issue list below, and the matching solution under Solutions.',
+    conclusionTopIssue: 'Highest-priority issue: {title}. See the evidence and possible causes in this tab’s issue list, and the matching solution in the Solutions tab.',
     conclusionNoIssue: "No significant difference between the standard and actual process in the current data.",
     conclusionMissingStandard: 'No standard process declared in the preparation area above yet, so there is nothing to compare. Declare it or import a CSV, then click Refresh analysis.',
     conclusionMissingEvents: 'No actual event data yet, so there is nothing to compare. Add the tracking snippet in the preparation area above or import an event CSV in Data Management.',
     conclusionMissingBoth: 'No standard process and no event data yet. Add both in the preparation area above first.',
     alertCountLine: "Open process alerts: {count}.",
-    alertEvalFailed: "Alerts could not be evaluated (possibly due to account permissions); the comparison below still uses real data.",
+    alertEvalFailed: "Alerts could not be evaluated (possibly due to account permissions); the comparison in this tab still uses real data.",
     summaryCases: "Cases",
     summaryEvents: "Events",
     summaryStandardSteps: "Standard steps",
@@ -398,7 +400,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     transitionsTitle: "Actual transitions between steps",
     transitionMeta: "{count} times · median wait {median} · {share} of total waiting time",
     issuesStateTitle: 'Differences & issues found',
-    issuesStateNote: 'Causes are hypotheses based on the evidence, not certain conclusions. The matching solutions are in the Solutions section below.',
+    issuesStateNote: 'Causes are hypotheses based on the evidence, not certain conclusions. The matching solutions are in the Solutions tab.',
     noIssues: "No issues were found in the current data.",
     severityCritical: "Severity: Critical",
     severityHigh: "Severity: High",
@@ -473,7 +475,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     ev_average_order_value: "Average order value",
     ev_finding_count: "Dark-pattern findings",
     prepTitle: 'Prepare your data',
-    prepNote: 'Only two inputs are needed: connect the website to collect real data, and declare the standard process. The analysis is in the two sections below: Current state and Solutions.',
+    prepNote: 'Only two inputs are needed: connect the website to collect real data, and declare the standard process. The analysis is in the Current state and Solutions tabs.',
+    analysisTabsLabel: 'Process analysis',
     prepTrackingTitle: 'Connect the website (tracking snippet)',
     prepStandardTitle: 'Standard process (declare or import CSV)',
     editStandard: 'Edit standard process',
@@ -483,13 +486,13 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     currentTitle: 'Current state',
     currentNote: 'The declared standard process compared with real event data: differences, metrics, dark patterns at drop-off steps, evidence and possible causes.',
     solutionsTitle: 'Solutions',
-    solutionsNote: 'Each solution matches one issue in Current state, with scenario-based predicted impact, priority, owner and how to measure the result.',
+    solutionsNote: 'Each solution matches one issue in the Current state tab, with scenario-based predicted impact, priority, owner and how to measure the result.',
     noSolutions: 'No issues need a solution in the current data.',
     solutionsMissing: 'No solutions can be proposed yet because the standard process or actual event data is missing. Add them in the preparation area above.',
     refreshAnalysis: 'Refresh analysis',
     measureTitle: 'Measure the result',
     evidenceBasis: 'Evidence basis: {basis}',
-    noTaskNote: 'The system cannot create a separate task for this issue yet; the owner carries out the solution above and re-measures using the plan below.',
+    noTaskNote: 'The system cannot create a separate task for this issue yet; the owner carries out this solution and re-measures using the following plan.',
     measure_skipped_standard_step: 'After the fix, re-measure the share of cases skipping this step, the case completion rate and revenue per case over a comparable period.',
     measure_unexpected_step: 'After the fix, re-measure how many and what share of cases pass through this non-standard step, plus the case completion rate.',
     measure_backward_or_repeat: 'After the fix, re-measure the number of backward/repeat transitions here and the median case completion time.',
@@ -633,6 +636,70 @@ export function ProcessMiningPremium({
   const features = overview?.features
   const invalidateOverview = () =>
     queryClient.invalidateQueries({ queryKey: ['pm-premium-overview', orgId, websiteId] })
+
+  /* ---- analysis tabs (batch 26.60): Current state / Solutions.
+   * Only the selected tab renders; the comparison query lives
+   * above both tabs, so switching never refetches or loses data. */
+  const [analysisTab, setAnalysisTab] = useState<'current' | 'solutions'>(
+    'current',
+  )
+  const analysisTabRefs = useRef<(HTMLButtonElement | null)[]>([])
+  const analysisIdPrefix = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const analysisTabs = [
+    { key: 'current', label: s.currentTitle },
+    { key: 'solutions', label: s.solutionsTitle },
+  ] as const
+  const onAnalysisTabKeyDown = (
+    event: KeyboardEvent<HTMLButtonElement>,
+    index: number,
+  ) => {
+    let nextIndex: number | null = null
+    if (event.key === 'ArrowRight') {
+      nextIndex = (index + 1) % analysisTabs.length
+    } else if (event.key === 'ArrowLeft') {
+      nextIndex =
+        (index - 1 + analysisTabs.length) % analysisTabs.length
+    } else if (event.key === 'Home') {
+      nextIndex = 0
+    } else if (event.key === 'End') {
+      nextIndex = analysisTabs.length - 1
+    }
+    if (nextIndex === null) return
+    event.preventDefault()
+    setAnalysisTab(analysisTabs[nextIndex].key)
+    analysisTabRefs.current[nextIndex]?.focus()
+  }
+  const analysisTabBar = (
+    <div
+      className="mb-3 flex gap-1 overflow-x-auto border-b"
+      role="tablist"
+      aria-label={s.analysisTabsLabel}
+    >
+      {analysisTabs.map((tab, index) => (
+        <button
+          key={tab.key}
+          ref={(el) => {
+            analysisTabRefs.current[index] = el
+          }}
+          type="button"
+          role="tab"
+          id={`${analysisIdPrefix}-tab-${tab.key}`}
+          aria-selected={analysisTab === tab.key}
+          aria-controls={`${analysisIdPrefix}-panel-${tab.key}`}
+          tabIndex={analysisTab === tab.key ? 0 : -1}
+          onClick={() => setAnalysisTab(tab.key)}
+          onKeyDown={(event) => onAnalysisTabKeyDown(event, index)}
+          className={`whitespace-nowrap rounded-t-md border border-b-0 px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+            analysisTab === tab.key
+              ? 'bg-card text-foreground shadow-[inset_0_-2px_0_var(--teal)]'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  )
 
   /* ---- tracking key ---- */
   const [createdKey, setCreatedKey] = useState<TrackingKeyCreated | null>(null)
@@ -1674,19 +1741,16 @@ export function ProcessMiningPremium({
             </div>
           </CardContent>
         </Card>
-        <Card className="mb-3">
+        {analysisTabBar}
+        <Card
+          className="mb-3"
+          role="tabpanel"
+          id={`${analysisIdPrefix}-panel-${analysisTab}`}
+          aria-labelledby={`${analysisIdPrefix}-tab-${analysisTab}`}
+        >
           <CardHeader>
             <CardTitle className="flex flex-wrap items-center gap-2">
-              {s.currentTitle}
-              <Badge variant="outline">{s.locked}</Badge>
-            </CardTitle>
-          </CardHeader>
-          <CardContent>{lockedSection}</CardContent>
-        </Card>
-        <Card className="mb-3">
-          <CardHeader>
-            <CardTitle className="flex flex-wrap items-center gap-2">
-              {s.solutionsTitle}
+              {analysisTab === 'current' ? s.currentTitle : s.solutionsTitle}
               <Badge variant="outline">{s.locked}</Badge>
             </CardTitle>
           </CardHeader>
@@ -1885,7 +1949,15 @@ export function ProcessMiningPremium({
         </CardContent>
       </Card>
 
-      <Card className="mb-3">
+      {analysisTabBar}
+
+      {analysisTab === 'current' ? (
+      <Card
+        className="mb-3"
+        role="tabpanel"
+        id={`${analysisIdPrefix}-panel-current`}
+        aria-labelledby={`${analysisIdPrefix}-tab-current`}
+      >
         <CardHeader>
           <div className="flex flex-wrap items-center justify-between gap-3">
             <CardTitle>{s.currentTitle}</CardTitle>
@@ -2164,8 +2236,13 @@ export function ProcessMiningPremium({
           )}
         </CardContent>
       </Card>
-
-      <Card className="mb-3">
+      ) : (
+      <Card
+        className="mb-3"
+        role="tabpanel"
+        id={`${analysisIdPrefix}-panel-solutions`}
+        aria-labelledby={`${analysisIdPrefix}-tab-solutions`}
+      >
         <CardHeader>
           <CardTitle>{s.solutionsTitle}</CardTitle>
         </CardHeader>
@@ -2192,6 +2269,7 @@ export function ProcessMiningPremium({
           )}
         </CardContent>
       </Card>
+      )}
     </>
   )
 }
