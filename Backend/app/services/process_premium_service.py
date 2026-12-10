@@ -256,6 +256,26 @@ async def _website_events(
 # ---------------------------------------------------------------------------
 
 
+def tracking_connection_status(
+    *, premium_enabled: bool, key: TrackingKey | None
+) -> str:
+    """Evidence-based website connection state (batch 26.54).
+
+    A created key only means the customer can connect; the
+    website is connected once this key has successfully sent
+    data (``last_used_at`` is set by authenticated ingest).
+    Elapsed time since then never downgrades the state: a quiet
+    website is not proof of disconnection.
+    """
+    if not premium_enabled:
+        return "premium_inactive"
+    if key is None:
+        return "no_key"
+    if key.last_used_at is None:
+        return "awaiting_connection"
+    return "connected"
+
+
 async def premium_overview(
     db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID
 ) -> dict:
@@ -297,7 +317,12 @@ async def premium_overview(
             "latest_event_at": status_row[2],
         },
         "tracking_key": {
+            "connection_status": tracking_connection_status(
+                premium_enabled=enabled, key=key
+            ),
             "key_prefix": key.key_prefix if key else None,
+            "key_created_at": key.created_at if key else None,
+            "last_received_at": key.last_used_at if key else None,
             "last_used_at": key.last_used_at if key else None,
             "last_event_at": last_event_at,
         },

@@ -49,8 +49,20 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     currentPremium: 'Cao cấp',
     dataReady: 'Dữ liệu: {events} sự kiện · {cases} đơn/phiên gốc · mới nhất {latest}',
     dataEmpty: 'Dữ liệu: chưa có sự kiện',
-    trackingOn: 'Thu tự động: đang bật',
-    trackingOff: 'Thu tự động: chưa bật',
+    connectionPremiumInactive: 'Chưa kết nối — gói chưa kích hoạt Cao cấp',
+    connectionPremiumInactiveDetail:
+      'Kích hoạt Cao cấp trong gói để tạo khóa và kết nối website.',
+    connectionNoKey: 'Chưa kết nối — chưa tạo khóa',
+    connectionNoKeyDetail:
+      'Tạo khóa thu dữ liệu rồi gắn/dán khóa vào website để bắt đầu kết nối.',
+    connectionAwaiting: 'Đã tạo khóa — đang chờ website kết nối',
+    connectionAwaitingDetail:
+      'Chưa nhận dữ liệu nào bằng khóa hiện tại. Hãy gắn/dán khóa vào website rồi mở một trang để TrustCheckout xác nhận kết nối.',
+    connectionConnected: 'Website đã kết nối',
+    connectionConnectedDetail:
+      'TrustCheckout đã nhận dữ liệu từ website; lần gần nhất lúc {time}. Chưa nhận dữ liệu mới từ thời điểm đó không có nghĩa là đã mất kết nối.',
+    connectionConnectedNoTime:
+      'TrustCheckout đã nhận dữ liệu từ website bằng khóa hiện tại.',
     keyConclusion: 'Kết luận quan trọng nhất',
     coreDifference: 'Khác phần thường xem dữ liệu đã nhập: Cao cấp tự thu dữ liệu mới, tự quét dark pattern trên website đã gắn mã, cảnh báo bất thường và lượng hóa tác động dark pattern.',
     extraTools: 'Công cụ bổ sung (chỉ mở khi cần)',
@@ -237,8 +249,20 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     currentPremium: 'Premium',
     dataReady: 'Data: {events} events · {cases} cases · latest {latest}',
     dataEmpty: 'Data: no events yet',
-    trackingOn: 'Automatic collection: on',
-    trackingOff: 'Automatic collection: off',
+    connectionPremiumInactive: 'Not connected — Premium is not activated',
+    connectionPremiumInactiveDetail:
+      'Activate Premium on the plan to create a key and connect the website.',
+    connectionNoKey: 'Not connected — no key created yet',
+    connectionNoKeyDetail:
+      'Create a tracking key, then add or paste it into the website to start connecting.',
+    connectionAwaiting: 'Key created — waiting for the website to connect',
+    connectionAwaitingDetail:
+      'No data has been received with the current key yet. Add or paste the key into the website and open a page so TrustCheckout can confirm the connection.',
+    connectionConnected: 'Website connected',
+    connectionConnectedDetail:
+      'TrustCheckout has received data from the website, most recently at {time}. Receiving no new data since then does not mean the connection is lost.',
+    connectionConnectedNoTime:
+      'TrustCheckout has received data from the website with the current key.',
     keyConclusion: 'Most important conclusion',
     coreDifference: 'Unlike the standard view of imported data, Premium collects new data automatically, scans your tagged pages for dark patterns, alerts on anomalies and quantifies dark-pattern impact.',
     extraTools: 'Extra tools (open only when needed)',
@@ -861,6 +885,36 @@ export function ProcessMiningPremium({
 
   const dataStatus = overview.data_status
   const eventCount = dataStatus?.event_count ?? (hasEventData ? transitions.length : 0)
+  const connectionStatus = overview.tracking_key.connection_status
+  const lastReceivedAt =
+    overview.tracking_key.last_received_at ?? overview.tracking_key.last_used_at
+  const connectionLabel =
+    connectionStatus === 'connected'
+      ? s.connectionConnected
+      : connectionStatus === 'awaiting_connection'
+        ? s.connectionAwaiting
+        : connectionStatus === 'no_key'
+          ? s.connectionNoKey
+          : s.connectionPremiumInactive
+  const connectionDetail =
+    connectionStatus === 'connected'
+      ? lastReceivedAt
+        ? s.connectionConnectedDetail.replace(
+            '{time}',
+            fmtDate(lastReceivedAt, timeZone),
+          )
+        : s.connectionConnectedNoTime
+      : connectionStatus === 'awaiting_connection'
+        ? s.connectionAwaitingDetail
+        : connectionStatus === 'no_key'
+          ? s.connectionNoKeyDetail
+          : s.connectionPremiumInactiveDetail
+  const connectionBadgeVariant =
+    connectionStatus === 'connected'
+      ? 'success'
+      : connectionStatus === 'awaiting_connection'
+        ? 'warning'
+        : 'outline'
   const openAlerts = [...(analysis?.alerts?.alerts ?? [])]
     .filter((a) => a.status === 'open')
     .sort((a, b) => {
@@ -891,16 +945,20 @@ export function ProcessMiningPremium({
     nextActions.push({
       title:
         lang === 'vi'
-          ? overview.tracking_key.key_prefix
+          ? connectionStatus === 'connected'
             ? 'Tiếp tục thu dữ liệu mới và theo dõi cảnh báo'
-            : 'Bật thu dữ liệu tự động để không phải nhập CSV lặp lại'
-          : overview.tracking_key.key_prefix
+            : connectionStatus === 'awaiting_connection'
+              ? 'Gắn khóa vào website để hoàn tất kết nối'
+              : 'Kết nối website để không phải nhập CSV lặp lại'
+          : connectionStatus === 'connected'
             ? 'Keep collecting new data and watch for alerts'
-            : 'Turn on automatic collection instead of repeatedly importing CSV files',
+            : connectionStatus === 'awaiting_connection'
+              ? 'Add the key to the website to finish connecting'
+              : 'Connect the website instead of repeatedly importing CSV files',
       evidence:
         lang === 'vi'
-          ? `${eventCount} sự kiện hiện có; thu tự động ${overview.tracking_key.key_prefix ? 'đang bật' : 'chưa bật'}`
-          : `${eventCount} existing events; automatic collection ${overview.tracking_key.key_prefix ? 'on' : 'off'}`,
+          ? `${eventCount} sự kiện hiện có; ${connectionLabel.toLowerCase()}`
+          : `${eventCount} existing events; ${connectionLabel.toLowerCase()}`,
     })
   }
   const keyConclusion = !analysis
@@ -926,6 +984,7 @@ export function ProcessMiningPremium({
             <Badge variant={overview.premium_enabled ? 'success' : 'outline'}>
               {overview.premium_enabled ? s.unlocked : s.locked}
             </Badge>
+            <Badge variant={connectionBadgeVariant}>{connectionLabel}</Badge>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -941,9 +1000,14 @@ export function ProcessMiningPremium({
                       : '—',
                   )
               : s.dataEmpty}
-            {' · '}
-            {overview.tracking_key.key_prefix ? s.trackingOn : s.trackingOff}
           </p>
+          <div
+            role="status"
+            className="rounded-md border bg-muted/40 px-4 py-3 text-sm"
+          >
+            <p className="font-semibold">{connectionLabel}</p>
+            <p className="mt-1 text-muted-foreground">{connectionDetail}</p>
+          </div>
           <p className="text-sm text-muted-foreground">{s.coreDifference}</p>
           {!overview.premium_enabled ? (
             lockedCard()

@@ -753,7 +753,14 @@ export interface ProcessPremiumOverview {
     latest_event_at: string | null
   }
   tracking_key: {
+    connection_status:
+      | 'premium_inactive'
+      | 'no_key'
+      | 'awaiting_connection'
+      | 'connected'
     key_prefix: string | null
+    key_created_at: string | null
+    last_received_at: string | null
     last_used_at: string | null
     last_event_at: string | null
   }

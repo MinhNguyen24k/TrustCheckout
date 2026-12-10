@@ -556,7 +556,14 @@ export const processMiningApi = {
         dark_pattern_impact: false,
       },
       website_verified: false,
-      tracking_key: { key_prefix: null, last_used_at: null, last_event_at: null },
+      tracking_key: {
+        connection_status: 'premium_inactive',
+        key_prefix: null,
+        key_created_at: null,
+        last_received_at: null,
+        last_used_at: null,
+        last_event_at: null,
+      },
       recent_alerts: [],
       step_configs: [],
     })
@@ -572,11 +579,30 @@ export const processMiningApi = {
       // `premium_enabled` trong lúc deploy lệch phiên bản.
       const premiumEnabled =
         data.premium_enabled ?? (typeof data.level === 'number' ? data.level > 1 : false)
+      const trackingKey = {
+        ...lockedOverview().tracking_key,
+        ...(data.tracking_key ?? {}),
+      }
+      // Backend cũ chưa trả connection_status trong lúc deploy
+      // lệch phiên bản: suy ra từ bằng chứng đã có, không coi
+      // việc mới tạo khóa là website đã kết nối.
+      trackingKey.connection_status =
+        data.tracking_key?.connection_status ??
+        (!premiumEnabled
+          ? 'premium_inactive'
+          : !trackingKey.key_prefix
+            ? 'no_key'
+            : trackingKey.last_received_at || trackingKey.last_used_at
+              ? 'connected'
+              : 'awaiting_connection')
+      trackingKey.last_received_at =
+        trackingKey.last_received_at ?? trackingKey.last_used_at
       return {
         ...lockedOverview(),
         ...data,
         premium_enabled: premiumEnabled,
         features: data.features ?? lockedOverview().features,
+        tracking_key: trackingKey,
       }
     } catch (err) {
       // Gói chưa kích hoạt không phải lỗi tải dữ liệu: hiện màn

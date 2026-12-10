@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -24,9 +24,25 @@ class PremiumFeaturesResponse(BaseModel):
 
 
 class TrackingKeyInfoResponse(BaseModel):
-    """Display-safe key state — never the plain key or its hash."""
+    """Display-safe key and connection state — never the plain
+    key or its hash.
 
+    ``connection_status`` is deliberately evidence-based (batch
+    26.54): creating a key is not a website connection. Only a
+    successful authenticated ingest (``last_received_at``) proves
+    the website has connected. A long gap since then is reported
+    as freshness information, never inferred as disconnection.
+    """
+
+    connection_status: Literal[
+        "premium_inactive",
+        "no_key",
+        "awaiting_connection",
+        "connected",
+    ] = "no_key"
     key_prefix: str | None = None
+    key_created_at: datetime | None = None
+    last_received_at: datetime | None = None
     last_used_at: datetime | None = None
     last_event_at: datetime | None = None
 

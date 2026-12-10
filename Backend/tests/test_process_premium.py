@@ -133,7 +133,10 @@ def test_overview_and_premium_switch_gates(client, tmp_path):
     }
     assert body["website_verified"] is True
     assert body["tracking_key"] == {
+        "connection_status": "premium_inactive",
         "key_prefix": None,
+        "key_created_at": None,
+        "last_received_at": None,
         "last_used_at": None,
         "last_event_at": None,
     }
@@ -159,6 +162,7 @@ def test_overview_and_premium_switch_gates(client, tmp_path):
     set_free_plan_process_mining_premium(tmp_path, True)
     overview = client.get(f"{base}/overview").json()
     assert overview["premium_enabled"] is True
+    assert overview["tracking_key"]["connection_status"] == "no_key"
     assert all(overview["features"].values())
     assert client.get(f"{base}/alerts").status_code == 200
     assert client.get(f"{base}/journey-segments").status_code == 200
@@ -205,6 +209,10 @@ def test_tracking_key_lifecycle_and_ingest(client, tmp_path):
 
     overview = client.get(f"{base}/overview").json()
     assert overview["tracking_key"]["key_prefix"] == key[:16]
+    # Creating a key is not a website connection yet.
+    assert overview["tracking_key"]["connection_status"] == "awaiting_connection"
+    assert overview["tracking_key"]["key_created_at"] is not None
+    assert overview["tracking_key"]["last_received_at"] is None
     assert key not in str(overview)  # plain key never shown again
 
     events = [
@@ -260,6 +268,8 @@ def test_tracking_key_lifecycle_and_ingest(client, tmp_path):
     assert again.json()["duplicates"] == 2
 
     overview = client.get(f"{base}/overview").json()
+    assert overview["tracking_key"]["connection_status"] == "connected"
+    assert overview["tracking_key"]["last_received_at"] is not None
     assert overview["tracking_key"]["last_used_at"] is not None
     assert overview["tracking_key"]["last_event_at"] is not None
 
@@ -278,6 +288,11 @@ def test_tracking_key_lifecycle_and_ingest(client, tmp_path):
     # Rotate: the old key dies, the new one works.
     rotated = client.post(f"{base}/tracking-key").json()
     assert rotated["tracking_key"] != key
+    overview = client.get(f"{base}/overview").json()
+    # Old events remain, but the new key has not connected yet.
+    assert overview["tracking_key"]["connection_status"] == "awaiting_connection"
+    assert overview["tracking_key"]["last_received_at"] is None
+    assert overview["tracking_key"]["last_event_at"] is not None
     assert _ingest(client, key, events).status_code == 401
     # Revoke: ingest stops; revoking again is a no-op.
     assert client.delete(f"{base}/tracking-key").json() == {"revoked": True}
