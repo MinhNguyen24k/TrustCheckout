@@ -87,6 +87,9 @@ class AdminPlanResponse(BaseModel):
     features: list[str]
     is_sample: bool
     is_featured: bool = False
+    # Hidden (archived) plan (batch 26.68): the admin list shows
+    # it with a "Đã ẩn" label; customer lists never receive it.
+    is_hidden: bool = False
     process_mining_premium_enabled: bool = False
 
 

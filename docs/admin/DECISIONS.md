@@ -61,8 +61,10 @@ The flag is read from the database on every request
 | `GET /admin/organizations` (+ `/{org_id}`) | Paginated orgs; detail adds members, websites and usage vs plan limits (via `billing_service.get_entitlements`) |
 | `GET /admin/subscriptions` | Filters: `plan_code`, `status` |
 | `GET /admin/payment-orders` | Filters: `plan_code`, `status`, `provider` (always `sepay`) |
-| `GET /admin/plans` | The four plans, plus the database `id` the edit form needs |
+| `GET /admin/plans` | All plans, hidden ones included (with `is_hidden`), plus the database `id` the edit form needs |
 | `POST /admin/plans` | Create a plan (batch #23, §11). Code must be unique (409); admin-created plans are not sample plans |
+| `POST /admin/plans/{plan_id}/hide` | Hide a plan (batch 26.68, §11): leaves every customer-facing plan list, cannot be bought/assigned again; existing subscriptions keep working. Free cannot be hidden (409) |
+| `POST /admin/plans/{plan_id}/unhide` | Unhide a plan (batch 26.68, §11): it is for sale and assignable again |
 | `PATCH /admin/plans/{plan_id}` | Update name / price (monthly AND yearly) / limits / description / features; prices and limits are never negative (422 otherwise). An explicit null sets a nullable limit (audits, organizations, browser scans) to unlimited (batch #23, §11) |
 | `DELETE /admin/plans/{plan_id}` | Delete a plan (batch #23, §11). Refused (409) for a seeded plan and for a plan with any subscription or payment order |
 | `POST /admin/organizations/{org_id}/subscriptions` | Assign a plan to an org without payment (batch #23, §11). The new subscription becomes the single Active one |
@@ -291,6 +293,25 @@ materialised.
   row of *any* status cannot be deleted — billing history must be
   preserved, and the foreign keys are `ondelete="RESTRICT"`. Only
   an admin-created plan nobody ever bought can be deleted.
+- `POST /api/v1/admin/plans/{id}/hide` / `.../unhide` hide or
+  unhide a plan (batch 26.68). A hidden plan disappears from the
+  public pricing page, the in-app plans page, the public and
+  authenticated plan APIs and the public chatbot's pricing
+  answer, and can no longer be bought (422) or assigned to a new
+  subscription (422, including create-organization-with-plan and
+  moving an active subscription onto it). Existing subscriptions
+  on the plan keep working until they end or are cancelled, and
+  payment orders / subscriptions keep referencing the plan row,
+  so billing history is preserved. The Free plan cannot be
+  hidden (409 — it is the implicit default). Hiding is the only
+  way to retire a plan that has subscriptions or orders (e.g.
+  the live 2,000 VND "Siêu Khuyến Mãi" test plan): the delete
+  guard above still refuses it. Both actions are written to the
+  admin action log (`admin.plan_hidden` / `admin.plan_unhidden`);
+  a request that changes nothing writes no duplicate entry. The
+  admin plans list still shows hidden plans (with a "Đã ẩn" /
+  "Hidden" label); hiding a featured plan keeps its badge, so
+  unhiding restores it.
 - `PATCH /admin/plans/{id}` now also edits the name, the features
   list and `max_browser_scans_per_month` (see §4 for the explicit
   null rule). Quota enforcement itself did not change.

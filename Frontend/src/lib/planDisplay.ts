@@ -18,10 +18,11 @@
  */
 
 const VI_DESCRIPTIONS: Record<string, string> = {
-  free: 'Dùng thử TrustCheckout miễn phí.',
+  free: 'Gói Free — dùng miễn phí.',
   starter: 'Cho shop nhỏ mới bắt đầu với phân tích độ tin cậy.',
   growth: 'Cho store đang phát triển, cần audit và phân tích liên tục.',
-  enterprise: 'Cho doanh nghiệp lớn với nhu cầu riêng (điều khoản mẫu).',
+  // Batch 26.68: no "(điều khoản mẫu)" — Alan removed the sample label.
+  enterprise: 'Cho doanh nghiệp lớn với nhu cầu riêng.',
 }
 
 /** Localised description: Vietnamese from the map, otherwise the stored text. */
@@ -38,4 +39,16 @@ const UNLIMITED_AUDITS = /^unlimited audits/i
 export function isCountFeature(feature: string): boolean {
   const f = feature.trim()
   return COUNT_WEBSITES.test(f) || COUNT_AUDITS.test(f) || UNLIMITED_AUDITS.test(f)
+}
+
+/**
+ * Localised feature bullet (batch 26.68). Stored feature strings
+ * are English and render as-is in both languages — except the
+ * Enterprise support line, which Alan asked to store in
+ * Vietnamese ("Hỗ trợ ưu tiên"), so English cards map it back to
+ * "Priority support". Unknown strings pass through unchanged.
+ */
+export function planFeatureLabel(feature: string, lang: 'vi' | 'en'): string {
+  if (lang === 'en' && feature.trim() === 'Hỗ trợ ưu tiên') return 'Priority support'
+  return feature
 }

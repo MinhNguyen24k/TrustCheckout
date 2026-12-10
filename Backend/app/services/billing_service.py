@@ -162,11 +162,11 @@ PLANS: dict[str, dict] = {
         "price_yearly_vnd": 2_990_000 * YEARLY_MONTHS_CHARGED,
         "max_browser_scans_per_month": None,
         "max_organizations": 50,
-        "description": "For larger businesses with custom needs (sample terms).",
+        "description": "For larger businesses with custom needs.",
         "features": [
             *ANALYSIS_FEATURES,
             "Custom limits on request",
-            "Priority support (sample)",
+            "Hỗ trợ ưu tiên",
         ],
     },
 }
@@ -229,18 +229,40 @@ async def get_plan(db: AsyncSession, plan_code: str) -> Plan:
     return plan
 
 
-async def list_plans(db: AsyncSession) -> list[Plan]:
+async def list_plans(db: AsyncSession, include_hidden: bool = False) -> list[Plan]:
     """All plans: the four seeded plans first (in ``PLANS`` order),
     then any admin-created plans (batch #23) oldest first. A custom
     plan must show up here, or the admin could create a plan and
-    never see it again — and customers could never buy it."""
+    never see it again — and customers could never buy it.
+
+    Batch 26.68: hidden plans are excluded by default, so every
+    customer-facing caller (public/authenticated plan APIs, the
+    pricing page, the in-app plans page) never offers them for a
+    new purchase. Only the platform-admin list passes
+    ``include_hidden=True``. Internal callers that resolve a
+    customer's CURRENT plan (``get_current_plan``,
+    ``get_entitlements``) never go through this function, so an
+    existing subscription on a hidden plan keeps working and
+    keeps displaying its plan until it ends or is cancelled."""
     plans = await ensure_plans_seeded(db)
     seeded = [plans[code] for code in PLANS]
     extra = sorted(
         (plan for code, plan in plans.items() if code not in PLANS),
         key=lambda plan: plan.created_at,
     )
-    return seeded + extra
+    all_plans = seeded + extra
+    if include_hidden:
+        return all_plans
+    return [plan for plan in all_plans if not plan.is_hidden]
+
+
+async def list_hidden_plan_codes(db: AsyncSession) -> frozenset[str]:
+    """Codes of the currently hidden plans (batch 26.68). The
+    public chatbot's pricing answer is built from the static
+    ``PLANS`` dict, not from this list, so it needs the hidden
+    codes separately to stop quoting a hidden seeded plan."""
+    plans = await ensure_plans_seeded(db)
+    return frozenset(code for code, plan in plans.items() if plan.is_hidden)
 
 
 async def get_active_subscription(
@@ -508,6 +530,10 @@ def plan_response(plan: Plan) -> dict:
         "features": list(plan.features or []),
         "is_sample": plan.is_sample,
         "is_featured": plan.is_featured,
+        # Hidden (archived) plan (batch 26.68): the admin list
+        # shows it with a "Đã ẩn" label; customer-facing lists
+        # never receive it (see ``list_plans``).
+        "is_hidden": plan.is_hidden,
         "process_mining_premium_enabled": plan.process_mining_premium_enabled,
     }
 
@@ -660,6 +686,18 @@ async def create_order(
     if plan.code == FREE_PLAN_CODE:
         raise HTTPException(
             status_code=422, detail="The Free plan needs no payment — it is the default plan"
+        )
+    # Batch 26.68: a hidden plan cannot be bought — not even as a
+    # renewal of an existing subscription on it. The existing
+    # subscription keeps working until ``end_at`` (or cancellation)
+    # and then falls back to Free. Orders created BEFORE the plan
+    # was hidden are unaffected: the SePay webhook still activates
+    # them (``process_sepay_webhook`` does not re-check this flag),
+    # because the customer already paid for that order.
+    if plan.is_hidden:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The {plan.name} plan is hidden and no longer available for purchase",
         )
     current, current_plan = None, None
     subscription = await get_active_subscription(db, organization_id)

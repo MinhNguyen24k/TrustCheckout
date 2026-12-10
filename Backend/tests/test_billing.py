@@ -103,7 +103,10 @@ def test_plan_features_do_not_imply_unenforced_gating():
     assert plans["enterprise"]["features"] == [
         *analysis,
         "Custom limits on request",
-        "Priority support (sample)",
+        # Batch 26.68: no "(sample)" label — the support line is
+        # the Vietnamese "Hỗ trợ ưu tiên" (English cards map it
+        # back to "Priority support", see planDisplay.ts).
+        "Hỗ trợ ưu tiên",
     ]
     banned = ("basic", "advanced", "everything in", "premium", "pro ")
     for code, spec in plans.items():
@@ -114,6 +117,19 @@ def test_plan_features_do_not_imply_unenforced_gating():
         # separately and admin-editable, so a number here would go
         # stale (the Free description used to say "one website").
         assert not any(ch.isdigit() for ch in spec["description"]), code
+
+
+def test_enterprise_copy_has_no_sample_label(client):
+    """Batch 26.68: the Enterprise description and support line
+    carry no "(sample ...)" label — the description is the plain
+    sentence and the support feature is "Hỗ trợ ưu tiên"."""
+    response = client.get("/api/v1/billing/public/plans")
+    assert response.status_code == 200, response.text
+    enterprise = next(p for p in response.json() if p["code"] == "enterprise")
+    assert enterprise["description"] == "For larger businesses with custom needs."
+    assert "(sample" not in enterprise["description"].lower()
+    assert "Hỗ trợ ưu tiên" in enterprise["features"]
+    assert not any("(sample" in f.lower() for f in enterprise["features"])
 
 
 def test_list_plans_requires_auth(client):
@@ -149,6 +165,11 @@ def test_public_plans_exposes_only_public_fields(client):
         "is_sample",
         # Batch 26.29: best-value badge flag is public.
         "is_featured",
+        # Batch 26.68: hidden flag is public — the public list
+        # never contains a hidden plan, so it is always False
+        # there; the same shape also carries a customer's own
+        # (possibly hidden) current plan in subscription views.
+        "is_hidden",
         # Batch 26.45: Process Mining premium switch is public.
         "process_mining_premium_enabled",
     }

@@ -47,6 +47,9 @@ class PlanResponse(BaseModel):
     features: list[str]
     is_sample: bool
     is_featured: bool = False
+    # Hidden (archived) plan (batch 26.68): never present in the
+    # customer-facing plan lists; the admin list still shows it.
+    is_hidden: bool = False
     # Process Mining premium switch (batch 26.45; gates only the
     # new premium features, never the existing views).
     process_mining_premium_enabled: bool = False

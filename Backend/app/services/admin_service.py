@@ -115,6 +115,8 @@ logger = logging.getLogger(__name__)
 ACTION_PLAN_CREATED = "admin.plan_created"
 ACTION_PLAN_UPDATED = "admin.plan_updated"
 ACTION_PLAN_DELETED = "admin.plan_deleted"
+ACTION_PLAN_HIDDEN = "admin.plan_hidden"
+ACTION_PLAN_UNHIDDEN = "admin.plan_unhidden"
 ACTION_SUBSCRIPTION_ASSIGNED = "admin.subscription_assigned"
 ACTION_SUBSCRIPTION_UPDATED = "admin.subscription_updated"
 ACTION_SUBSCRIPTION_CANCELLED = "admin.subscription_cancelled"
@@ -133,6 +135,8 @@ ACTIONS: frozenset[str] = frozenset(
         ACTION_PLAN_CREATED,
         ACTION_PLAN_UPDATED,
         ACTION_PLAN_DELETED,
+        ACTION_PLAN_HIDDEN,
+        ACTION_PLAN_UNHIDDEN,
         ACTION_SUBSCRIPTION_ASSIGNED,
         ACTION_SUBSCRIPTION_UPDATED,
         ACTION_SUBSCRIPTION_CANCELLED,
@@ -1100,6 +1104,48 @@ async def delete_plan(db: AsyncSession, plan_id: uuid.UUID, actor_id: uuid.UUID)
     return {"id": str(plan_id), "code": code, "name": name}
 
 
+async def set_plan_hidden(
+    db: AsyncSession, plan_id: uuid.UUID, actor_id: uuid.UUID, hidden: bool
+) -> Plan | None:
+    """Hide or unhide a plan (batch 26.68). Hiding removes the plan
+    from every customer-facing plan list and blocks new purchases
+    and new assignments, but touches NO subscription or payment
+    order row: existing subscriptions keep working until they end
+    or are cancelled, and billing history stays readable. The
+    delete guard is untouched — this is the only way to retire a
+    plan that has subscriptions or orders (e.g. the live 2,000 VND
+    "Siêu Khuyến Mãi" test plan). The Free plan cannot be hidden:
+    it is the implicit default for organizations with no
+    subscription. Hiding a featured plan keeps its
+    ``is_featured`` flag, so unhiding restores the badge. A
+    request that changes nothing (already hidden / already
+    visible) returns the plan without writing a duplicate log
+    entry."""
+    await billing_service.ensure_plans_seeded(db)
+    plan = await db.get(Plan, plan_id)
+    if plan is None:
+        return None
+    if hidden and plan.code == billing_service.FREE_PLAN_CODE:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot hide the Free plan: it is the default plan",
+        )
+    if plan.is_hidden == hidden:
+        return plan
+    plan.is_hidden = hidden
+    record_admin_action(
+        db,
+        actor_id,
+        ACTION_PLAN_HIDDEN if hidden else ACTION_PLAN_UNHIDDEN,
+        "plan",
+        plan.id,
+        detail={"plan_code": plan.code, "name": plan.name},
+    )
+    await db.commit()
+    await db.refresh(plan)
+    return plan
+
+
 # ---------------------------------------------------------------------------
 # Subscription management (batch #23) — platform admin only, no payment
 # ---------------------------------------------------------------------------
@@ -1144,6 +1190,15 @@ async def assign_subscription(
             detail="The Free plan needs no subscription — it is the default plan",
         )
     plan = await billing_service.get_plan(db, plan_code)
+    # Batch 26.68: a hidden plan cannot be assigned to a NEW
+    # subscription (including via create_organization_with_plan,
+    # which calls this). Existing subscriptions on the plan are
+    # untouched — only new assignments are blocked.
+    if plan.is_hidden:
+        raise HTTPException(
+            status_code=422,
+            detail=f"The {plan.name} plan is hidden and cannot be assigned",
+        )
     try:
         period = BillingPeriod(billing_period)
     except ValueError:
@@ -1284,6 +1339,15 @@ async def update_subscription(
     if patch.get("plan_code") is not None:
         new_plan = await billing_service.get_plan(db, patch["plan_code"])
         if new_plan.id != subscription.plan_id:
+            # Batch 26.68: an active subscription may not be
+            # MOVED onto a hidden plan. Keeping its current plan
+            # (e.g. only changing the end date) is allowed even
+            # when that plan is hidden.
+            if new_plan.is_hidden:
+                raise HTTPException(
+                    status_code=422,
+                    detail=f"The {new_plan.name} plan is hidden and cannot be assigned",
+                )
             changes["plan_code"] = {
                 "from": plan.code if plan else "unknown",
                 "to": new_plan.code,

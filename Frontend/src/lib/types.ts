@@ -404,6 +404,10 @@ export interface Plan {
   is_sample: boolean
   /** "Best value" badge (batch 26.29); exactly one plan. */
   is_featured: boolean
+  /** Hidden (archived) plan (batch 26.68): hidden plans never
+   *  appear in customer-facing plan lists and cannot be bought
+   *  or assigned; the admin list still shows them. */
+  is_hidden: boolean
   /** Premium switch for the NEW Process Mining features
    * (batch 26.45); existing analyses are on every plan. */
   process_mining_premium_enabled: boolean

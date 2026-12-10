@@ -184,12 +184,19 @@ def _format_vnd(price: int, lang: str) -> str:
     return f"{grouped} ₫"
 
 
-def _pricing_answer(lang: str, plan_code: str | None) -> str:
+def _pricing_answer(
+    lang: str, plan_code: str | None, hidden_codes: frozenset[str] | None = None
+) -> str:
     """Pricing comes from the live plan table (the single source of
     truth in ``billing_service.PLANS``), never from the static KB, so
     the bot can never quote a stale price. Prices are sample prices,
-    labelled as such."""
+    labelled as such. Batch 26.68: ``hidden_codes`` are the plan
+    codes the platform admin hid — a hidden plan is left out of
+    the list, and asking about one by name answers that it is no
+    longer available instead of quoting its price."""
+    hidden = hidden_codes or frozenset()
     plans = billing_service.PLANS
+
     # Batch 26.28: plan limits are organizations + browser
     # scans/month. Every organization registers at most 1 website
     # regardless of plan, and audits have no monthly limit.
@@ -218,6 +225,16 @@ def _pricing_answer(lang: str, plan_code: str | None) -> str:
 
     if plan_code is not None:
         spec = plans[plan_code]
+        if plan_code in hidden:
+            if lang == "vi":
+                return (
+                    f"Gói {spec['name']} hiện không còn bán nữa. "
+                    "Bạn có thể xem các gói đang bán trên trang giá của TrustCheckout."
+                )
+            return (
+                f"The {spec['name']} plan is no longer available. "
+                "You can see the plans currently on sale on the TrustCheckout pricing page."
+            )
         if lang == "vi":
             return (
                 f"Gói {spec['name']}: {_format_vnd(spec['price_monthly_vnd'], lang)}/tháng "
@@ -233,21 +250,27 @@ def _pricing_answer(lang: str, plan_code: str | None) -> str:
         )
     lines = []
     for code in ("free", "starter", "growth", "enterprise"):
+        if code in hidden:
+            continue
         spec = plans[code]
         lines.append(
             f"- {spec['name']}: {_format_vnd(spec['price_monthly_vnd'], lang)}/month, "
             f"{_limits(spec)}"
         )
+    if not lines:
+        if lang == "vi":
+            return "Hiện không có gói nào đang bán. Bạn liên hệ Zalo 0355359297 để được tư vấn."
+        return "No plans are currently on sale. Contact us via Zalo 0355359297."
     if lang == "vi":
         return (
-            "TrustCheckout có 4 gói (giá mẫu, tính theo tháng; mỗi tổ chức "
+            f"TrustCheckout có {len(lines)} gói (giá mẫu, tính theo tháng; mỗi tổ chức "
             "đăng ký tối đa 1 website, audit không giới hạn theo gói):\n"
             + "\n".join(lines)
             + "\nBạn mua gói qua chuyển khoản SePay; trạng thái Paid chỉ được kích hoạt khi "
             "backend xác minh webhook từ SePay. Hỏi tên một gói cụ thể để xem chi tiết."
         )
     return (
-        "TrustCheckout has 4 plans (sample prices, per month; each organization "
+        f"TrustCheckout has {len(lines)} plans (sample prices, per month; each organization "
         "registers at most 1 website and audits have no monthly limit):\n"
         + "\n".join(lines)
         + "\nYou buy a plan through SePay bank transfer; Paid status is only activated once "
@@ -255,7 +278,9 @@ def _pricing_answer(lang: str, plan_code: str | None) -> str:
     )
 
 
-def answer_public(message: str, lang: str = "vi") -> dict:
+def answer_public(
+    message: str, lang: str = "vi", hidden_codes: frozenset[str] | None = None
+) -> dict:
     """Answer a public sales question. Returns {answer, topic, matched}."""
     lang = lang if lang in ("vi", "en") else "vi"
     normalized = _strip_brand(normalize(message))
@@ -269,7 +294,7 @@ def answer_public(message: str, lang: str = "vi") -> dict:
             break
     if pricing_score > 0 or plan_code is not None:
         return {
-            "answer": _pricing_answer(lang, plan_code),
+            "answer": _pricing_answer(lang, plan_code, hidden_codes),
             "topic": "pricing",
             "matched": True,
         }
@@ -314,7 +339,9 @@ SYSTEM_PROMPT_EN = (
 )
 
 
-def build_public_context(message: str, lang: str = "vi") -> str:
+def build_public_context(
+    message: str, lang: str = "vi", hidden_codes: frozenset[str] | None = None
+) -> str:
     """Grounded context for the public bot: the most relevant KB
     entries for ``message`` (at most 3, by the same keyword scoring
     as ``answer_public``) plus the full live pricing table. No
@@ -330,11 +357,13 @@ def build_public_context(message: str, lang: str = "vi") -> str:
     if not top:
         top = _load_kb()[:3]
     sections = [f"[{entry['topic']}]\n{entry[f'answer_{lang}']}" for entry in top]
-    sections.append(f"[pricing]\n{_pricing_answer(lang, None)}")
+    sections.append(f"[pricing]\n{_pricing_answer(lang, None, hidden_codes)}")
     return "\n\n".join(sections)
 
 
-async def answer_public_with_gemini(message: str, lang: str = "vi") -> dict:
+async def answer_public_with_gemini(
+    message: str, lang: str = "vi", hidden_codes: frozenset[str] | None = None
+) -> dict:
     """Public answer via Gemini when configured, else rule-based.
 
     Returns the same shape as ``answer_public`` plus ``"source"``:
@@ -342,10 +371,10 @@ async def answer_public_with_gemini(message: str, lang: str = "vi") -> dict:
     fallback) never call Gemini, to save quota.
     """
     lang = lang if lang in ("vi", "en") else "vi"
-    rule = answer_public(message, lang)
+    rule = answer_public(message, lang, hidden_codes)
     if not rule["matched"]:
         return {**rule, "source": "rule_based"}
-    context = build_public_context(message, lang)
+    context = build_public_context(message, lang, hidden_codes)
     text = await gemini_client.generate_reply(
         system_prompt=SYSTEM_PROMPT_VI if lang == "vi" else SYSTEM_PROMPT_EN,
         context=context,

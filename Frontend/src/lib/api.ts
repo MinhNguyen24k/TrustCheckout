@@ -835,6 +835,13 @@ export const adminApi = {
     req<{ id: string; code: string; name: string }>(() =>
       api.delete(`/admin/plans/${planId}`),
     ),
+  // Hide / unhide a plan (batch 26.68): a hidden plan leaves
+  // every customer-facing plan list and cannot be bought or
+  // assigned, while existing subscriptions keep working.
+  hidePlan: (planId: string) =>
+    req<AdminPlan>(() => api.post(`/admin/plans/${planId}/hide`, {})),
+  unhidePlan: (planId: string) =>
+    req<AdminPlan>(() => api.post(`/admin/plans/${planId}/unhide`, {})),
   assignSubscription: (
     orgId: string,
     body: { plan_code: string; billing_period: string; end_at?: string },

@@ -154,9 +154,15 @@ tests themselves.
   Dark-pattern detection, CSV import, Customer journey analytics,
   Process mining, Risk assessment, Recommendation engine, Reports,
   Overview. Enterprise adds only its two honest extras ("Custom
-  limits on request", "Priority support (sample)"). Plans differ
+  limits on request", "Hỗ trợ ưu tiên"). Plans differ
   only in `max_websites` / `max_audits_per_month` (rendered as
-  numbers on the cards) and price.
+  numbers on the cards) and price. Batch 26.68: the "(sample
+  terms)" / "(sample)" labels are gone — the Enterprise
+  description is "For larger businesses with custom needs." and
+  the support line is "Hỗ trợ ưu tiên" (English cards map it to
+  "Priority support"); migration `0030_enterprise_copy` rewrites
+  exactly those two strings on existing Enterprise rows, so
+  admin edits to prices/limits/other features survive.
 - **Descriptions carry no numbers:** the Free description was
   "Try TrustCheckout on one website." — stale the moment an admin
   changes the limit. It is now "Try TrustCheckout for free."

@@ -331,7 +331,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     ],
     priceH: 'Bảng giá',
     priceP:
-      'Dùng thử 14 ngày miễn phí. Thanh toán bằng chuyển khoản ngân hàng qua SePay — gói chỉ kích hoạt sau khi webhook xác nhận giao dịch thành công.',
+      'Bắt đầu với gói Free. Thanh toán bằng chuyển khoản ngân hàng qua SePay — gói trả phí chỉ kích hoạt sau khi webhook xác nhận giao dịch thành công.',
     priceLoadError:
       'Không tải được bảng giá lúc này — giá lấy trực tiếp từ hệ thống, không ghi cứng trên trang này. Vui lòng thử lại sau.',
     priceLoadErrorDetail: 'Không tải được giá lúc này',
@@ -340,14 +340,14 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     monthly: 'Tháng',
     yearly: 'Năm',
     saveTwoMonths: 'Tiết kiệm 2 tháng — trả 10 tháng, dùng 12 tháng',
-    trialNote: '14 ngày dùng thử · hủy bất cứ lúc nào',
+    trialNote: 'Gói Free · không cần thẻ thanh toán',
     bestValue: 'Đáng giá nhất',
     unlimited: 'Không giới hạn',
     orgOne: 'tổ chức',
     orgsUnit: 'tổ chức',
     browserScanPerMonth: 'lượt quét trình duyệt / tháng',
     browserScansPerMonth: 'lượt quét trình duyệt / tháng',
-    priceCta: 'Dùng thử miễn phí',
+    priceCta: 'Bắt đầu miễn phí',
     priceCtaApp: 'Mở trang thanh toán',
     whyH: 'Vì sao shop chuyển từ audit thủ công sang TrustCheckout',
     whyP1:
@@ -406,7 +406,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     ],
     ctaH: 'Kiểm tra độ tin cậy store của bạn ngay hôm nay',
     ctaP: 'Chạy audit đầu tiên miễn phí — xem điểm tin cậy, dark pattern và danh sách việc cần sửa, kèm bằng chứng.',
-    ctaTrial: 'Dùng thử 14 ngày miễn phí',
+    ctaTrial: 'Bắt đầu miễn phí',
     footDesc:
       'Nền tảng kiểm tra độ tin cậy & tối ưu checkout cho thương mại điện tử: website audit, phát hiện dark pattern, phân tích hành trình và khuyến nghị.',
     footProd: 'Sản phẩm',
@@ -431,8 +431,8 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     signinPanelQuote:
       '“Điểm số chỉ tính từ finding đã xác nhận — minh bạch từ cách tính đến bằng chứng.”',
     signinPanelQuoteBy: 'Nguyên tắc chấm điểm của TrustCheckout — TRS / BPS truy vết được',
-    signupH: 'Bắt đầu 14 ngày dùng thử miễn phí',
-    signupSub: 'Dùng thử mọi tính năng miễn phí. Hủy bất cứ lúc nào trước khi hết hạn dùng thử.',
+    signupH: 'Tạo tài khoản Free',
+    signupSub: 'Dùng các tính năng cơ bản miễn phí. Nâng cấp khi cần tính năng Cao cấp và thêm lượt quét.',
     signinH: 'Đăng nhập vào tài khoản của bạn',
     signinSub: 'Chào mừng quay lại! Vui lòng nhập thông tin của bạn.',
   },
@@ -655,7 +655,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     ],
     priceH: 'Pricing',
     priceP:
-      'Try free for 14 days. Pay by bank transfer via SePay — plans activate only after the payment webhook confirms the transaction.',
+      'Start with the Free plan. Pay by bank transfer via SePay — paid plans activate only after the payment webhook confirms the transaction.',
     priceLoadError:
       'Pricing could not be loaded right now — prices come straight from the system, never hardcoded on this page. Please try again later.',
     priceLoadErrorDetail: 'Prices could not be loaded',
@@ -664,14 +664,14 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     monthly: 'Monthly',
     yearly: 'Yearly',
     saveTwoMonths: 'Save 2 months — pay for 10, use 12',
-    trialNote: '14-day free trial · cancel anytime',
+    trialNote: 'Free plan · no card required',
     bestValue: 'Best value',
     unlimited: 'Unlimited',
     orgOne: 'organization',
     orgsUnit: 'organizations',
     browserScanPerMonth: 'browser scan / month',
     browserScansPerMonth: 'browser scans / month',
-    priceCta: 'Start free trial',
+    priceCta: 'Start free',
     priceCtaApp: 'Open billing',
     whyH: 'Why stores switch from manual audits to TrustCheckout',
     whyP1:
@@ -730,7 +730,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     ],
     ctaH: 'Check your store’s trustworthiness today',
     ctaP: 'Run your first audit free — see your trust score, dark patterns and fix list, with evidence.',
-    ctaTrial: 'Start a 14-day free trial',
+    ctaTrial: 'Start free',
     footDesc:
       'Trust & checkout intelligence for e-commerce: website audits, dark pattern detection, journey analytics and recommendations.',
     footProd: 'Product',
@@ -755,8 +755,8 @@ export const landingCopy: Record<Lang, LandingCopy> = {
     signinPanelQuote:
       '“Scores count confirmed findings only — transparent from the formula to the evidence.”',
     signinPanelQuoteBy: 'TrustCheckout scoring principle — TRS / BPS you can trace',
-    signupH: 'Start your free 14 day trial',
-    signupSub: 'Try all features free. Cancel anytime before your trial ends.',
+    signupH: 'Create your Free account',
+    signupSub: 'Use the core features free. Upgrade when you need Premium features and more scans.',
     signinH: 'Sign in to your account',
     signinSub: 'Welcome back! Please enter your details.',
   },

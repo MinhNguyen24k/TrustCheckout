@@ -17,7 +17,10 @@ deleted too (2026-12-06, batch #14): the delete cascades to all
 org data but refuses (409) when the org has paid billing history.
 Plans can be created and deleted (2026-12-07, batch #23): a seeded
 plan can never be deleted, and a plan with any subscription or
-payment order cannot be deleted either. Subscriptions are managed
+payment order cannot be deleted either. A plan with billing history
+can instead be hidden (batch 26.68): it leaves every customer-facing
+plan list and cannot be bought or assigned again, while existing
+subscriptions keep working until they end. Subscriptions are managed
 by the platform admin without payment (batch #23): assign a plan
 to an org, edit a subscription (plan / period / end date), cancel
 it — and a read-only customer detail shows what each customer did
@@ -365,10 +368,48 @@ async def admin_payment_orders(
 
 @router.get("/plans", response_model=list[AdminPlanResponse])
 async def admin_plans(db: Annotated[AsyncSession, Depends(get_db)]):
-    plans = await billing_service.list_plans(db)
+    # Batch 26.68: the admin list shows EVERY plan, hidden ones
+    # included (with ``is_hidden``), so a hidden plan can be
+    # unhidden again. Customer-facing lists exclude hidden plans.
+    plans = await billing_service.list_plans(db, include_hidden=True)
     return [
         AdminPlanResponse(id=str(plan.id), **billing_service.plan_response(plan)) for plan in plans
     ]
+
+
+@router.post("/plans/{plan_id}/hide", response_model=AdminPlanResponse)
+async def admin_hide_plan(
+    plan_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Hide a plan (batch 26.68): it disappears from the public
+    pricing page, the in-app plans page and the plan APIs, and
+    can no longer be bought or assigned — but existing
+    subscriptions keep working until they end and billing history
+    is preserved. This is how a plan with subscriptions or orders
+    (e.g. the live 2,000 VND "Siêu Khuyến Mãi" test plan) is
+    retired, since the delete guard refuses it. The Free plan
+    cannot be hidden (409). Written to the admin action log."""
+    plan = await admin_service.set_plan_hidden(db, plan_id, user.id, True)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    return AdminPlanResponse(id=str(plan.id), **billing_service.plan_response(plan))
+
+
+@router.post("/plans/{plan_id}/unhide", response_model=AdminPlanResponse)
+async def admin_unhide_plan(
+    plan_id: uuid.UUID,
+    user: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Unhide a plan (batch 26.68): it appears again on the
+    pricing page and in the plan APIs and can be bought or
+    assigned again. Written to the admin action log."""
+    plan = await admin_service.set_plan_hidden(db, plan_id, user.id, False)
+    if plan is None:
+        raise HTTPException(status_code=404, detail="Plan not found")
+    return AdminPlanResponse(id=str(plan.id), **billing_service.plan_response(plan))
 
 
 @router.post("/plans", response_model=AdminPlanResponse, status_code=status.HTTP_201_CREATED)

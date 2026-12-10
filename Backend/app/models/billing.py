@@ -110,6 +110,12 @@ class Plan(Base):
     # "Best value" badge on the pricing page (batch 26.29): admin
     # picks exactly one featured plan; not hardcoded to Growth.
     is_featured: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Hidden (archived) plan (batch 26.68): hidden plans vanish
+    # from every customer-facing plan list and can no longer be
+    # bought or assigned, while existing subscriptions keep
+    # working until they end and billing history is preserved.
+    # The admin still sees them in Quản trị > Gói dịch vụ.
+    is_hidden: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     # Process Mining premium switch (batch 26.45), admin-editable:
     # on = every NEW premium feature unlocked, off = all of them
     # locked. The existing mining views are available on every plan.

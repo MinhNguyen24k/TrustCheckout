@@ -6,8 +6,8 @@ import type { Plan } from '@/lib/types'
 import { useOrg } from '@/lib/auth'
 import { useOrgTimezone } from '@/lib/dates'
 import { useLang } from '@/lib/i18n'
-import { isCountFeature, planDescription } from '@/lib/planDisplay'
-import { processMiningPremiumLabel } from '@/lib/processMiningLevel'
+import { isCountFeature, planDescription, planFeatureLabel } from '@/lib/planDisplay'
+import { premiumFeatureLines, processMiningPremiumLabel } from '@/lib/processMiningLevel'
 import {
   EmptyState,
   ErrorState,
@@ -476,12 +476,29 @@ export function BillingPage() {
                               : s.browserScansPerMonth
                           }`}
                     </li>
-                    <li>{processMiningPremiumLabel(plan.process_mining_premium_enabled, lang)}</li>
+                    {/* Batch 26.68: same Premium sub-lines as the
+                        landing card — only when the switch is on;
+                        Free shows only "Chưa kích hoạt". */}
+                    <li>
+                      {processMiningPremiumLabel(plan.process_mining_premium_enabled, lang)}
+                      {plan.process_mining_premium_enabled ? (
+                        <ul className="mt-1 grid gap-1 pl-3 text-[13px] leading-snug text-muted-foreground">
+                          {premiumFeatureLines(lang).map((line) => (
+                            <li key={line} className="flex gap-1.5">
+                              <span aria-hidden="true" className="flex-none">
+                                ·
+                              </span>
+                              {line}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                    </li>
                     {plan.features
                       .filter((f) => !isCountFeature(f) && f !== 'Process mining')
                       .map((f) => (
                         <li key={f} className="text-muted-foreground">
-                          {f}
+                          {planFeatureLabel(f, lang)}
                         </li>
                       ))}
                   </ul>

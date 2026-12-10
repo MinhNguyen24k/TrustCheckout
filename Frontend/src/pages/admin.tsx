@@ -222,6 +222,19 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
       'Xóa gói “{name}”? Chỉ xóa được gói do quản trị tạo và chưa từng có gói đăng ký hay đơn thanh toán nào.',
     planCreated: 'Đã tạo gói.',
     planDeleted: 'Đã xóa gói.',
+    // Hide / unhide a plan (batch 26.68).
+    hidePlan: 'Ẩn gói',
+    unhidePlan: 'Hiện lại gói',
+    hidePlanConfirm:
+      'Ẩn gói “{name}”? Gói sẽ biến mất khỏi trang giá và không thể mua hay gán mới, nhưng gói đăng ký hiện có vẫn dùng đến hết hạn và lịch sử thanh toán được giữ lại.',
+    unhidePlanConfirm:
+      'Hiện lại gói “{name}”? Gói sẽ xuất hiện lại trên trang giá và có thể mua hay gán mới.',
+    planHidden: 'Đã ẩn gói {name}.',
+    planUnhidden: 'Đã hiện lại gói {name}.',
+    hiddenBadge: 'Đã ẩn',
+    errHideFreePlan: 'Không thể ẩn gói Free: đây là gói mặc định.',
+    errPlanHiddenPurchase: 'Gói {name} đã ẩn nên không thể mua nữa.',
+    errPlanHiddenAssign: 'Gói {name} đã ẩn nên không thể gán mới.',
     seededPlanNote:
       'Gói mặc định (Free / Starter / Growth / Enterprise) không xóa được.',
     featuredPlan: 'Đáng giá nhất',
@@ -449,6 +462,19 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
       'Delete plan "{name}"? Only admin-created plans with no subscriptions or payment orders can be deleted.',
     planCreated: 'Plan created.',
     planDeleted: 'Plan deleted.',
+    // Hide / unhide a plan (batch 26.68).
+    hidePlan: 'Hide plan',
+    unhidePlan: 'Unhide plan',
+    hidePlanConfirm:
+      'Hide plan "{name}"? It will disappear from the pricing page and cannot be bought or assigned again, but existing subscriptions keep working until they end and payment history is preserved.',
+    unhidePlanConfirm:
+      'Unhide plan "{name}"? It will appear on the pricing page again and can be bought or assigned again.',
+    planHidden: 'Hidden plan {name}.',
+    planUnhidden: 'Unhidden plan {name}.',
+    hiddenBadge: 'Hidden',
+    errHideFreePlan: 'Cannot hide the Free plan: it is the default plan.',
+    errPlanHiddenPurchase: 'The {name} plan is hidden and can no longer be bought.',
+    errPlanHiddenAssign: 'The {name} plan is hidden and cannot be assigned.',
     seededPlanNote:
       'Built-in plans (Free / Starter / Growth / Enterprise) cannot be deleted.',
     featuredPlan: 'Best value',
@@ -719,6 +745,16 @@ function localizeAdminError(
   if (unknownPlan) {
     return strings.errUnknownPlan.replace('{code}', unknownPlan[1])
   }
+  const hiddenPurchase = message.match(
+    /^The (.+) plan is hidden and no longer available for purchase$/,
+  )
+  if (hiddenPurchase) {
+    return strings.errPlanHiddenPurchase.replace('{name}', hiddenPurchase[1])
+  }
+  const hiddenAssign = message.match(/^The (.+) plan is hidden and cannot be assigned$/)
+  if (hiddenAssign) {
+    return strings.errPlanHiddenAssign.replace('{name}', hiddenAssign[1])
+  }
   const orgLimit = message.match(
     /^Organization limit reached for the (.+) plan \((\d+)\/(\d+)\)\. Upgrade the plan to create more organizations\.$/,
   )
@@ -745,6 +781,7 @@ function localizeAdminError(
     'Subscription not found': strings.errSubNotFound,
     'The Free plan needs no subscription — it is the default plan':
       strings.errFreePlanNoSub,
+    'Cannot hide the Free plan: it is the default plan': strings.errHideFreePlan,
     'end_at must be in the future': strings.errEndAtFuture,
     'Only an active subscription can be edited': strings.errOnlyActiveSubEdit,
     'Only an active subscription can be cancelled':
@@ -770,6 +807,10 @@ function localizeAdminNotice(
       return `${strings.planCreated} ${params[0]} (${params[1]})`
     case 'planDeleted':
       return `${strings.planDeleted} ${params[0]}`
+    case 'planHidden':
+      return strings.planHidden.replace('{name}', params[0])
+    case 'planUnhidden':
+      return strings.planUnhidden.replace('{name}', params[0])
     case 'featuredSaved':
       return strings.featuredSaved
     case 'subUpdated':
@@ -1092,11 +1133,44 @@ export function AdminPage() {
     },
   })
 
+  // Hide / unhide a plan (batch 26.68): the button asks for
+  // confirmation first (window.confirm, like the delete button);
+  // the backend logs the action in the admin action log.
+  const hidePlanMut = useMutation({
+    mutationFn: (plan: AdminPlan) => adminApi.hidePlan(plan.id),
+    onSuccess: (plan) => {
+      setPlanActionError(null)
+      setPlanActionSaved(`notice:planHidden\\n${plan.name}`)
+      invalidatePlans()
+    },
+    onError: (err) => {
+      setPlanActionError(toApiError(err).message)
+      setPlanActionSaved(null)
+    },
+  })
+
+  const unhidePlanMut = useMutation({
+    mutationFn: (plan: AdminPlan) => adminApi.unhidePlan(plan.id),
+    onSuccess: (plan) => {
+      setPlanActionError(null)
+      setPlanActionSaved(`notice:planUnhidden\\n${plan.name}`)
+      invalidatePlans()
+    },
+    onError: (err) => {
+      setPlanActionError(toApiError(err).message)
+      setPlanActionSaved(null)
+    },
+  })
+
   // Suggested best-value plan (batch 26.29): best browser
   // scans/month per monthly price among paid plans; unlimited-scan
   // plans rank above limited ones, compared by price.
   const suggestedFeatured = (() => {
-    const paid = (plansQuery.data ?? []).filter((pl) => pl.price_monthly_vnd > 0)
+    // Batch 26.68: a hidden plan is never suggested as best value —
+    // customers cannot see or buy it.
+    const paid = (plansQuery.data ?? []).filter(
+      (pl) => pl.price_monthly_vnd > 0 && !pl.is_hidden,
+    )
     if (!paid.length) return null
     const unlimited = paid.filter((pl) => pl.max_browser_scans_per_month === null)
     if (unlimited.length)
@@ -1919,7 +1993,7 @@ export function AdminPage() {
                                   </SelectTrigger>
                                   <SelectContent>
                                     {(plansQuery.data ?? [])
-                                      .filter((pl) => pl.code !== 'free')
+                                      .filter((pl) => pl.code !== 'free' && !pl.is_hidden)
                                       .map((pl) => (
                                         <SelectItem key={pl.code} value={pl.code}>
                                           {pl.name} ({pl.code})
@@ -2017,7 +2091,7 @@ export function AdminPage() {
                           </SelectTrigger>
                           <SelectContent>
                             {(plansQuery.data ?? [])
-                              .filter((p) => p.code !== 'free')
+                              .filter((p) => p.code !== 'free' && !p.is_hidden)
                               .map((p) => (
                                 <SelectItem key={p.code} value={p.code}>
                                   {p.name} ({p.code})
@@ -2373,7 +2447,7 @@ export function AdminPage() {
                           </SelectTrigger>
                           <SelectContent>
                             {(plansQuery.data ?? [])
-                              .filter((p) => p.code !== 'free')
+                              .filter((p) => p.code !== 'free' && !p.is_hidden)
                               .map((p) => (
                                 <SelectItem key={p.code} value={p.code}>
                                   {p.name} ({p.code})
@@ -2844,7 +2918,11 @@ export function AdminPage() {
                                 <SelectValue placeholder={s.plan} />
                               </SelectTrigger>
                               <SelectContent>
-                                {(plansQuery.data ?? []).map((p) => (
+                                {(plansQuery.data ?? [])
+                                .filter(
+                                  (p) => !p.is_hidden || p.code === editSubPlan,
+                                )
+                                .map((p) => (
                                   <SelectItem key={p.code} value={p.code}>
                                     {p.name} ({p.code})
                                   </SelectItem>
@@ -3190,6 +3268,11 @@ export function AdminPage() {
                               {s.featuredPlan}
                             </span>
                           ) : null}
+                          {p.is_hidden ? (
+                            <span className="ml-2 rounded-md bg-muted px-2 py-0.5 text-[11px] font-bold text-muted-foreground">
+                              {s.hiddenBadge}
+                            </span>
+                          ) : null}
                         </TableCell>
                         <TableCell>{fmtVnd(p.price_monthly_vnd)}</TableCell>
                         <TableCell>{fmtVnd(p.price_yearly_vnd)}</TableCell>
@@ -3224,6 +3307,36 @@ export function AdminPage() {
                               onClick={() => setFeaturedMut.mutate(p.id)}
                             >
                               {s.setFeatured}
+                            </Button>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="w-28 shrink-0 whitespace-nowrap"
+                              disabled={
+                                p.code === 'free' ||
+                                hidePlanMut.isPending ||
+                                unhidePlanMut.isPending
+                              }
+                              title={p.code === 'free' ? s.errHideFreePlan : undefined}
+                              onClick={() => {
+                                if (p.is_hidden) {
+                                  if (
+                                    window.confirm(
+                                      s.unhidePlanConfirm.replace('{name}', p.name),
+                                    )
+                                  ) {
+                                    unhidePlanMut.mutate(p)
+                                  }
+                                } else if (
+                                  window.confirm(
+                                    s.hidePlanConfirm.replace('{name}', p.name),
+                                  )
+                                ) {
+                                  hidePlanMut.mutate(p)
+                                }
+                              }}
+                            >
+                              {p.is_hidden ? s.unhidePlan : s.hidePlan}
                             </Button>
                             <Button
                               variant="destructive"

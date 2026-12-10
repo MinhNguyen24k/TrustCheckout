@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.core.deps import require_permission
 from app.schemas.chat import ChatRequest, ChatResponse, PublicTopic
-from app.services import chat_service
+from app.services import billing_service, chat_service
 
 router = APIRouter(tags=["chat"])
 
@@ -64,9 +64,14 @@ async def list_public_topics(language: str = "vi"):
 async def public_chat(
     body: ChatRequest,
     request: Request,
+    db: Annotated[AsyncSession, Depends(get_db)],
 ):
     _check_public_rate_limit(request)
-    result = await chat_service.answer_public_with_gemini(body.message, body.language)
+    # Batch 26.68: the rule-based pricing answer and the Gemini
+    # grounding context both skip hidden plans, so the public bot
+    # never quotes a plan the admin hid.
+    hidden_codes = await billing_service.list_hidden_plan_codes(db)
+    result = await chat_service.answer_public_with_gemini(body.message, body.language, hidden_codes)
     return ChatResponse(
         answer=result["answer"],
         language=body.language,
