@@ -9,13 +9,16 @@ import {
   statusLabel,
 } from '@/lib/findingLabels'
 import { useLang, type Lang } from '@/lib/i18n'
-import type { Report } from '@/lib/types'
+import type { ProcessComparisonResult, Report } from '@/lib/types'
+import { fmtDuration } from '@/lib/duration'
+import { ProcessComparisonFlow } from '@/components/ProcessComparisonFlow'
 import {
   EmptyState,
   ErrorState,
   LoadingState,
   PageHeader,
   fmtDate,
+  fmtVnd,
   statusVariant,
   useWebsites,
 } from '@/components/common'
@@ -167,6 +170,54 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     colBand: 'Mức',
     colFormula: 'Công thức',
     colComputedAt: 'Tính lúc',
+    secPremium: 'Cao cấp — Thực trạng hiện tại và Giải pháp',
+    premiumCurrent: 'Thực trạng hiện tại',
+    premiumSolutions: 'Giải pháp',
+    premiumConclusion: 'Kết luận',
+    premiumPriority: 'Ưu tiên',
+    premiumSolution: 'Giải pháp',
+    premiumImpact: 'Tác động dự kiến theo kịch bản',
+    premiumOwner: 'Người phụ trách',
+    premiumEvidence: 'Bằng chứng',
+    premiumCauses: 'Nguyên nhân khả thi (giả thuyết)',
+    premiumMeasure: 'Cách đo lại',
+    premiumStandard: 'Quy trình chuẩn',
+    premiumActual: 'Quy trình thực tế',
+    premiumTransitions: 'Chuyển bước thực tế',
+    premiumSla: 'SLA chờ',
+    premiumCost: 'Chi phí mỗi hồ sơ',
+    premiumReached: 'Hồ sơ tới bước',
+    premiumNotContinue: 'Không tiếp tục sau bước',
+    premiumRateNotContinue: 'Tỷ lệ không tiếp tục',
+    premiumMedianWait: 'Chờ trung vị',
+    premiumShareWait: 'Tỷ trọng tổng chờ',
+    premiumFlags: 'Đặc điểm',
+    premiumFlagStandard: 'Đúng chuẩn',
+    premiumFlagBackward: 'Đi ngược',
+    premiumFlagRepeat: 'Lặp bước',
+    premiumFlagOutside: 'Ngoài chuẩn',
+    premiumNoIssues: 'Không có vấn đề nào cần giải pháp trong dữ liệu hiện có.',
+    premiumStandardFlow: 'Quy trình chuẩn (khai báo)',
+    premiumActualFlow: 'Quy trình thực tế (dữ liệu thật)',
+    premiumNoStandard: 'Chưa khai báo quy trình chuẩn.',
+    premiumNoEvents: 'Chưa có sự kiện thực tế.',
+    premiumNotInActual: 'Chưa thấy trong dữ liệu thực tế',
+    premiumUnexpected: 'Ngoài quy trình chuẩn',
+    premiumDarkPattern: 'Dark pattern',
+    premiumSlaBreach: 'Vượt SLA',
+    premiumBottleneck: 'Điểm nghẽn',
+    premiumBackward: 'Đi ngược',
+    premiumRepeat: 'Lặp bước',
+    premiumNonStandard: 'Ngoài chuẩn',
+    premiumOwnerShort: 'Người phụ trách',
+    premiumNoOwner: 'Chưa phân công',
+    premiumCasesReached: '{count} hồ sơ tới bước',
+    premiumDroppedAfter: '{count} không tiếp tục ({rate})',
+    premiumFlowHint: 'Bấm vào hộp bước hoặc cạnh để xem chi tiết.',
+    premiumSelectedStep: 'Bước đã chọn',
+    premiumSelectedTransition: 'Chuyển đổi đã chọn',
+    premiumTransitionCount: 'Số lần chuyển',
+    premiumFlowLegend: 'Chú giải: viền đỏ = dark pattern; viền cam = ngoài chuẩn hoặc vượt SLA; cạnh đỏ đậm = điểm nghẽn; cạnh đứt nét cam = đi ngược/lặp; cạnh đứt nét = ngoài chuẩn. Nhãn trên cạnh là số lần chuyển và chờ trung vị.',
     colMedian: 'Trung vị (giây)',
     colMean: 'Trung bình (giây)',
     colMin: 'Nhỏ nhất (giây)',
@@ -300,6 +351,54 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     colBand: 'Band',
     colFormula: 'Formula',
     colComputedAt: 'Computed at',
+    secPremium: 'Premium — Current state and Solutions',
+    premiumCurrent: 'Current state',
+    premiumSolutions: 'Solutions',
+    premiumConclusion: 'Conclusion',
+    premiumPriority: 'Priority',
+    premiumSolution: 'Solution',
+    premiumImpact: 'Scenario-based predicted impact',
+    premiumOwner: 'Owner',
+    premiumEvidence: 'Evidence',
+    premiumCauses: 'Possible causes (hypotheses)',
+    premiumMeasure: 'How to re-measure',
+    premiumStandard: 'Standard process',
+    premiumActual: 'Actual process',
+    premiumTransitions: 'Actual transitions',
+    premiumSla: 'Waiting SLA',
+    premiumCost: 'Cost per case',
+    premiumReached: 'Cases reaching step',
+    premiumNotContinue: 'Not continuing after step',
+    premiumRateNotContinue: 'Rate not continuing',
+    premiumMedianWait: 'Median wait',
+    premiumShareWait: 'Share of total wait',
+    premiumFlags: 'Characteristics',
+    premiumFlagStandard: 'Standard',
+    premiumFlagBackward: 'Backward',
+    premiumFlagRepeat: 'Repeat',
+    premiumFlagOutside: 'Outside standard',
+    premiumNoIssues: 'No issues need a solution in the current data.',
+    premiumStandardFlow: 'Standard process (declared)',
+    premiumActualFlow: 'Actual process (real data)',
+    premiumNoStandard: 'No standard process declared yet.',
+    premiumNoEvents: 'No actual events yet.',
+    premiumNotInActual: 'Not seen in actual data',
+    premiumUnexpected: 'Outside the standard process',
+    premiumDarkPattern: 'Dark pattern',
+    premiumSlaBreach: 'SLA breach',
+    premiumBottleneck: 'Bottleneck',
+    premiumBackward: 'Backward',
+    premiumRepeat: 'Repeat',
+    premiumNonStandard: 'Outside standard',
+    premiumOwnerShort: 'Owner',
+    premiumNoOwner: 'Unassigned',
+    premiumCasesReached: '{count} cases reached',
+    premiumDroppedAfter: '{count} do not continue ({rate})',
+    premiumFlowHint: 'Click a step box or an edge to see details.',
+    premiumSelectedStep: 'Selected step',
+    premiumSelectedTransition: 'Selected transition',
+    premiumTransitionCount: 'Transition count',
+    premiumFlowLegend: 'Legend: red border = dark pattern; amber border = outside standard or SLA breach; thick red edge = bottleneck; dashed amber edge = backward/repeat; dashed edge = outside standard. Edge labels show transition count and median wait.',
     colMedian: 'Median (s)',
     colMean: 'Mean (s)',
     colMin: 'Min (s)',
@@ -386,6 +485,10 @@ const SUMMARY_LABELS: Record<Lang, Record<string, string>> = {
     overall_fitness: 'Độ phù hợp quy trình',
     total_recommendations: 'Tổng khuyến nghị',
     open_recommendations: 'Khuyến nghị đang mở',
+    premium_status: 'Trạng thái phần Cao cấp',
+    premium_issue_count: 'Vấn đề Cao cấp phát hiện',
+    premium_case_count: 'Đơn/phiên gốc trong phần Cao cấp',
+    premium_event_count: 'Sự kiện trong phần Cao cấp',
   },
   en: {
     trs_score: 'TRS risk score',
@@ -398,6 +501,10 @@ const SUMMARY_LABELS: Record<Lang, Record<string, string>> = {
     overall_fitness: 'Process fitness',
     total_recommendations: 'Total recommendations',
     open_recommendations: 'Open recommendations',
+    premium_status: 'Premium section status',
+    premium_issue_count: 'Premium issues found',
+    premium_case_count: 'Premium cases',
+    premium_event_count: 'Premium events',
   },
 }
 
@@ -408,6 +515,13 @@ const ACTIVITY_LABELS_VI: Record<string, string> = {
   'Payment Initiated': 'Khởi tạo thanh toán',
   'Order Completed': 'Hoàn tất đơn hàng',
   'Payment Failed': 'Thanh toán thất bại',
+  'Order Confirmed': 'Xác nhận đơn',
+  'Order Packed': 'Đóng gói',
+  'Order Shipped': 'Đang giao hàng',
+  'Order Delivered': 'Giao thành công',
+  'Delivery Failed': 'Giao thất bại',
+  'Refund Completed': 'Hoàn tiền',
+  'Support Requested': 'Yêu cầu hỗ trợ',
 }
 
 function activityLabel(v: unknown, lang: Lang): string {
@@ -460,6 +574,9 @@ const ENUM_LABELS: Record<Lang, Record<string, string>> = {
     customer_journey: 'Hành trình khách hàng', process_mining: 'Khai phá quy trình',
     risk_assessment: 'Đánh giá rủi ro', management_summary: 'Tóm tắt quản lý',
     improvement_progress: 'Tiến triển cải thiện', unified: 'Báo cáo tổng hợp',
+    ready: 'Đã so sánh quy trình chuẩn và thực tế', needs_website: 'Cần chọn một website',
+    missing_standard: 'Thiếu quy trình chuẩn', missing_events: 'Thiếu dữ liệu sự kiện',
+    missing_both: 'Thiếu quy trình chuẩn và dữ liệu sự kiện',
     'Scarcity message: only a few items left': 'Thông điệp khan hiếm: chỉ còn vài sản phẩm',
   },
   en: {
@@ -477,6 +594,9 @@ const ENUM_LABELS: Record<Lang, Record<string, string>> = {
     customer_journey: 'Customer journey', process_mining: 'Process mining',
     risk_assessment: 'Risk assessment', management_summary: 'Management summary',
     improvement_progress: 'Improvement progress', unified: 'Unified report',
+    ready: 'Standard and actual processes compared', needs_website: 'A website must be selected',
+    missing_standard: 'Standard process missing', missing_events: 'Event data missing',
+    missing_both: 'Standard process and event data missing',
   },
 }
 
@@ -523,6 +643,7 @@ function summaryValue(key: string, value: unknown, lang: Lang, yes: string, no: 
   }
   if (key === 'overall_conversion' || key === 'overall_fitness') return fmtPct(value)
   if (key === 'top_abandonment_step') return activityLabel(value, lang)
+  if (key === 'premium_status') return enumLabel(value, lang)
   return fmtVal(value, yes, no)
 }
 
@@ -1328,6 +1449,286 @@ function ProgressSection({
   )
 }
 
+
+/** Batch 26.63: Premium current state + solutions from the stored
+ * snapshot only. Management sees conclusion/metrics/priority
+ * solutions; staff also sees the flowchart and detailed tables. */
+function PremiumReportSection({
+  section,
+  s,
+  lang,
+  management,
+}: {
+  section: Record<string, unknown>
+  s: Record<string, string>
+  lang: Lang
+  management: boolean
+}) {
+  if (Object.keys(section).length === 0) return null
+  const presentation = asRecord(asRecord(section.presentation)[lang])
+  const comparisonRecord = asRecord(section.comparison)
+  const comparison =
+    Object.keys(comparisonRecord).length > 0
+      ? (comparisonRecord as unknown as ProcessComparisonResult)
+      : null
+  const owners = asRecord(section.owners)
+  const metrics = asArr(presentation.metrics).map(asRecord)
+  const issues = asArr(presentation.issues).map(asRecord)
+  const status = str(section.status)
+  const ownerName = (userId: string | null): string | null => {
+    if (!userId) return null
+    const owner = asRecord(owners[userId])
+    return str(owner.name) ?? str(owner.email)
+  }
+  const issueCard = (issue: Record<string, unknown>, index: number) => (
+    <div key={str(issue.id) ?? index} className="rounded-md border p-3 text-sm">
+      <p className="font-semibold">
+        {index + 1}. {str(issue.title) ?? '—'} — {s.premiumPriority}:{' '}
+        {str(issue.priority_label) ?? '—'}
+      </p>
+      {!management && str(issue.evidence_text) ? (
+        <p className="mt-1">
+          <span className="font-medium">{s.premiumEvidence}:</span>{' '}
+          {str(issue.evidence_text)}
+        </p>
+      ) : null}
+      {!management && str(issue.findings_text) ? (
+        <p className="mt-1">{str(issue.findings_text)}</p>
+      ) : null}
+      {!management && asArr(issue.causes).length > 0 ? (
+        <p className="mt-1">
+          <span className="font-medium">{s.premiumCauses}:</span>{' '}
+          {asArr(issue.causes).map(String).join(' ')}
+        </p>
+      ) : null}
+      {asArr(issue.actions).length > 0 ? (
+        <p className="mt-1">
+          <span className="font-medium">{s.premiumSolution}:</span>{' '}
+          {asArr(issue.actions).map(String).join(' ')}
+        </p>
+      ) : null}
+      <p className="mt-1">
+        <span className="font-medium">{s.premiumImpact}:</span>{' '}
+        {str(issue.impact_text) ?? '—'}. {str(issue.impact_assumption) ?? ''}
+      </p>
+      <p className="mt-1">
+        <span className="font-medium">{s.premiumOwner}:</span>{' '}
+        {str(issue.owner_name) ?? s.premiumNoOwner}
+      </p>
+      {!management && str(issue.measure) ? (
+        <p className="mt-1">
+          <span className="font-medium">{s.premiumMeasure}:</span>{' '}
+          {str(issue.measure)}
+        </p>
+      ) : null}
+    </div>
+  )
+
+  return (
+    <div className="space-y-4">
+      <div className="space-y-3">
+        <h5 className="text-sm font-semibold">{s.premiumCurrent}</h5>
+        {str(presentation.conclusion) ? (
+          <p className="text-sm">
+            <span className="font-medium">{s.premiumConclusion}:</span>{' '}
+            {str(presentation.conclusion)}
+          </p>
+        ) : null}
+        {metrics.length > 0 ? (
+          <KvTable
+            rows={metrics.map(
+              (metric): [string, unknown] => [
+                str(metric.label) ?? '—',
+                str(metric.value) ?? '—',
+              ],
+            )}
+            yes={s.yes}
+            no={s.no}
+          />
+        ) : null}
+      </div>
+
+      {status === 'ready' && comparison && !management ? (
+        <>
+          <ProcessComparisonFlow
+            standardSteps={comparison.standard_steps}
+            actualSteps={comparison.actual_steps}
+            transitions={comparison.transitions}
+            issues={comparison.issues}
+            hasStandard={comparison.has_standard_process}
+            hasEvents={comparison.has_event_data}
+            act={(activity) => activityLabel(activity, lang)}
+            ownerName={ownerName}
+            fmtDuration={(seconds) => fmtDuration(seconds, lang)}
+            fmtVnd={fmtVnd}
+            pct={(value) => fmtPct(value)}
+            labels={{
+              standardTitle: s.premiumStandardFlow,
+              actualTitle: s.premiumActualFlow,
+              noStandard: s.premiumNoStandard,
+              noEvents: s.premiumNoEvents,
+              notInActual: s.premiumNotInActual,
+              unexpected: s.premiumUnexpected,
+              darkPattern: s.premiumDarkPattern,
+              slaBreach: s.premiumSlaBreach,
+              bottleneck: s.premiumBottleneck,
+              backward: s.premiumBackward,
+              repeat: s.premiumRepeat,
+              nonStandard: s.premiumNonStandard,
+              sla: s.premiumSla,
+              cost: s.premiumCost,
+              owner: s.premiumOwnerShort,
+              noOwner: s.premiumNoOwner,
+              reached: s.premiumCasesReached,
+              notContinue: s.premiumDroppedAfter,
+              clickHint: s.premiumFlowHint,
+              selectedStep: s.premiumSelectedStep,
+              selectedTransition: s.premiumSelectedTransition,
+              transitionCount: s.premiumTransitionCount,
+              medianWait: s.premiumMedianWait,
+              shareWait: s.premiumShareWait,
+              legend: s.premiumFlowLegend,
+            }}
+          />
+
+          <DetailSection title={s.premiumStandard}>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{s.colActivity}</TableHead>
+                    <TableHead>{s.premiumSla}</TableHead>
+                    <TableHead>{s.premiumCost}</TableHead>
+                    <TableHead>{s.premiumOwner}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {comparison.standard_steps.slice(0, MAX_ROWS).map((step) => (
+                    <TableRow key={step.activity}>
+                      <TableCell>{activityLabel(step.activity, lang)}</TableCell>
+                      <TableCell>
+                        {step.sla_minutes === null
+                          ? '—'
+                          : fmtDuration(step.sla_minutes * 60, lang)}
+                      </TableCell>
+                      <TableCell>
+                        {step.cost_per_case === null
+                          ? '—'
+                          : fmtVnd(Math.round(step.cost_per_case))}
+                      </TableCell>
+                      <TableCell>
+                        {ownerName(step.owner_user_id) ?? s.premiumNoOwner}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            <CapNote s={s} total={comparison.standard_steps.length} />
+          </DetailSection>
+
+          <DetailSection title={s.premiumActual}>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{s.colActivity}</TableHead>
+                    <TableHead>{s.premiumReached}</TableHead>
+                    <TableHead>{s.premiumNotContinue}</TableHead>
+                    <TableHead>{s.premiumRateNotContinue}</TableHead>
+                    <TableHead>{s.premiumMedianWait}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {comparison.actual_steps.slice(0, MAX_ROWS).map((step) => (
+                    <TableRow key={step.activity}>
+                      <TableCell>{activityLabel(step.activity, lang)}</TableCell>
+                      <TableCell>{step.cases_reached}</TableCell>
+                      <TableCell>{step.cases_dropped_after}</TableCell>
+                      <TableCell>{fmtPct(step.drop_rate_after)}</TableCell>
+                      <TableCell>
+                        {fmtDuration(step.median_wait_into_seconds, lang)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+            <CapNote s={s} total={comparison.actual_steps.length} />
+          </DetailSection>
+
+          <DetailSection title={s.premiumTransitions}>
+            <div className="overflow-x-auto">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>{s.colFrom}</TableHead>
+                    <TableHead>{s.colTo}</TableHead>
+                    <TableHead>{s.colCount}</TableHead>
+                    <TableHead>{s.premiumMedianWait}</TableHead>
+                    <TableHead>{s.premiumShareWait}</TableHead>
+                    <TableHead>{s.premiumFlags}</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {comparison.transitions.slice(0, MAX_ROWS).map((transition) => {
+                    const flags = [
+                      transition.is_standard_transition
+                        ? s.premiumFlagStandard
+                        : null,
+                      transition.is_backward ? s.premiumFlagBackward : null,
+                      transition.is_repeat ? s.premiumFlagRepeat : null,
+                    ].filter(Boolean)
+                    return (
+                      <TableRow
+                        key={`${transition.from_activity}->${transition.to_activity}`}
+                      >
+                        <TableCell>
+                          {activityLabel(transition.from_activity, lang)}
+                        </TableCell>
+                        <TableCell>
+                          {activityLabel(transition.to_activity, lang)}
+                        </TableCell>
+                        <TableCell>{transition.count}</TableCell>
+                        <TableCell>
+                          {fmtDuration(transition.median_wait_seconds, lang)}
+                        </TableCell>
+                        <TableCell>
+                          {fmtPct(transition.share_of_total_wait)}
+                        </TableCell>
+                        <TableCell>
+                          {flags.length > 0
+                            ? flags.join(', ')
+                            : s.premiumFlagOutside}
+                        </TableCell>
+                      </TableRow>
+                    )
+                  })}
+                </TableBody>
+              </Table>
+            </div>
+            <CapNote s={s} total={comparison.transitions.length} />
+          </DetailSection>
+        </>
+      ) : null}
+
+      {status === 'ready' ? (
+        <div className="space-y-3">
+          <h5 className="text-sm font-semibold">{s.premiumSolutions}</h5>
+          {issues.length > 0 ? (
+            (management ? issues.slice(0, 5) : issues.slice(0, MAX_ROWS)).map(
+              issueCard,
+            )
+          ) : (
+            <p className="text-sm text-muted-foreground">{s.premiumNoIssues}</p>
+          )}
+          {!management ? <CapNote s={s} total={issues.length} /> : null}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
 /** Formatted, read-only rendering of one stored report snapshot. */
 function ReportDetail({
   detail,
@@ -1361,7 +1762,7 @@ function ReportDetail({
     ? detail.generated_by_email
       ? `${detail.generated_by_name} (${detail.generated_by_email})`
       : detail.generated_by_name
-    : (detail.generated_by_email ?? detail.generated_by_id)
+    : (detail.generated_by_email ?? null)
   const storedAudience = str(content.audience) ?? detail.audience ?? 'staff'
   const [audience, setAudience] = useState<string>(storedAudience)
   const management = type === 'unified' && audience === 'management'
@@ -1470,6 +1871,20 @@ function ReportDetail({
         </DetailSection>
       ) : null}
 
+      {(type === 'unified' || type === 'management_summary') &&
+      Object.keys(asRecord(sections.premium_process_comparison)).length > 0 ? (
+        <DetailSection title={s.secPremium}>
+          <PremiumReportSection
+            section={asRecord(sections.premium_process_comparison)}
+            s={s}
+            lang={lang}
+            management={
+              type === 'unified' ? management : storedAudience === 'management'
+            }
+          />
+        </DetailSection>
+      ) : null}
+
       {management ? (
         <div className="space-y-3">
           {(['audit','findings','journey','process_mining','risk','recommendations'] as const).map((name) => (
@@ -1574,6 +1989,13 @@ function ReportDetail({
                 <li key={item}>{item}</li>
               ))}
             </ul>
+            {Object.keys(asRecord(sections.premium_process_comparison)).length > 0 ? (
+              <p>
+                {lang === 'vi'
+                  ? 'Phần Cao cấp là bản lưu tại thời điểm tạo báo cáo; nguyên nhân là giả thuyết và tác động dự kiến là kịch bản cải thiện 20%, không phải cam kết kết quả.'
+                  : 'The Premium section is the snapshot stored at generation time; causes are hypotheses and predicted impact is a 20% improvement scenario, not a guaranteed result.'}
+              </p>
+            ) : null}
           </div>
         ) : (
           <div className="space-y-2 text-sm text-muted-foreground">

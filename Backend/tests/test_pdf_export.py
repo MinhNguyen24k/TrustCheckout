@@ -194,3 +194,85 @@ def test_pdf_unified_vietnamese_core_first(client, monkeypatch):
     assert "%%" not in text
     assert "rises above" not in text
     assert "tăng lên trên" not in text
+
+
+def test_pdf_premium_snapshot_management_and_staff(client, tmp_path):
+    """Batch 26.63: PDF renders the stored Premium current state and
+    solutions; staff PDF also has standard/actual/transition tables."""
+    from tests.test_process_premium import (
+        _base,
+        _put_step_configs,
+        _seed_events,
+        _user_id,
+    )
+    from tests.test_process_premium import (
+        _setup as premium_setup,
+    )
+    from tests.test_reports import _generate
+
+    org, website, owner_email = premium_setup(client, tmp_path, premium_enabled=True)
+    owner_id = _user_id(tmp_path, owner_email)
+    _put_step_configs(
+        client,
+        _base(org, website),
+        [
+            {"activity": "Product Viewed", "sort_order": 0},
+            {"activity": "Added to Cart", "sort_order": 1},
+            {
+                "activity": "Checkout Started",
+                "sort_order": 2,
+                "sla_minutes": 5,
+                "cost_per_case": 100,
+                "owner_user_id": owner_id,
+            },
+            {"activity": "Order Completed", "sort_order": 3},
+        ],
+    )
+    _seed_events(
+        tmp_path,
+        org,
+        website,
+        [
+            {"case_id": "c1", "activity": "Product Viewed", "minutes": 0},
+            {"case_id": "c1", "activity": "Added to Cart", "minutes": 1},
+            {"case_id": "c1", "activity": "Checkout Started", "minutes": 61},
+            {
+                "case_id": "c1",
+                "activity": "Order Completed",
+                "minutes": 62,
+                "attributes": {"revenue": 200000},
+            },
+            {"case_id": "c2", "activity": "Product Viewed", "minutes": 100},
+            {"case_id": "c2", "activity": "Checkout Started", "minutes": 110},
+        ],
+    )
+    report = _generate(
+        client,
+        org["id"],
+        report_type="unified",
+        website_id=website["id"],
+        audience="management",
+    ).json()
+    url = _reports_url(org["id"]) + f"/{report['id']}/export"
+
+    management = client.get(url, params={"format": "pdf", "audience": "management"})
+    assert management.status_code == 200, management.text
+    management_text = _pdf_text(management.content)
+    assert "Cao cấp — Thực trạng hiện tại và Giải pháp" in management_text
+    assert "Thực trạng hiện tại" in management_text
+    assert "Giải pháp" in management_text
+    assert "Tác động dự kiến theo kịch bản" in management_text
+    assert "premium_process_comparison" not in management_text
+    assert "skipped_standard_step" not in management_text
+    assert "rớt" not in management_text
+
+    staff = client.get(url, params={"format": "pdf", "audience": "staff"})
+    assert staff.status_code == 200, staff.text
+    staff_text = _pdf_text(staff.content)
+    assert "Quy trình chuẩn" in staff_text
+    assert "Quy trình thực tế" in staff_text
+    assert "Chuyển bước thực tế" in staff_text
+    assert "Bằng chứng" in staff_text
+    assert "Nguyên nhân khả thi" in staff_text
+    assert "Cách đo lại" in staff_text
+    assert owner_email.split("@")[0] in staff_text or "Người phụ trách" in staff_text

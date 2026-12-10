@@ -1219,3 +1219,207 @@ def test_two_report_audiences_and_section_verdicts(client, monkeypatch):
         pdf = client.get(url, params={"format": "pdf", "audience": aud})
         assert pdf.status_code == 200, pdf.text
         assert pdf.content[:5] == b"%PDF-"
+
+
+def test_premium_report_snapshot_enabled_disabled_and_exports(client, tmp_path):
+    """Batch 26.63: Premium section is stored only when activated at
+    generation time; old snapshots never gain/lose it afterwards."""
+    from tests.conftest import set_free_plan_process_mining_premium
+    from tests.test_process_premium import (
+        _base,
+        _put_step_configs,
+        _seed_events,
+        _user_id,
+    )
+    from tests.test_process_premium import (
+        _setup as premium_setup,
+    )
+
+    org, website, owner_email = premium_setup(client, tmp_path, premium_enabled=True)
+    owner_id = _user_id(tmp_path, owner_email)
+    _put_step_configs(
+        client,
+        _base(org, website),
+        [
+            {"activity": "Product Viewed", "sort_order": 0},
+            {"activity": "Added to Cart", "sort_order": 1},
+            {
+                "activity": "Checkout Started",
+                "sort_order": 2,
+                "sla_minutes": 5,
+                "cost_per_case": 100,
+                "owner_user_id": owner_id,
+            },
+            {"activity": "Payment Initiated", "sort_order": 3},
+            {"activity": "Order Completed", "sort_order": 4},
+        ],
+    )
+    _seed_events(
+        tmp_path,
+        org,
+        website,
+        [
+            {"case_id": "c1", "activity": "Product Viewed", "minutes": 0},
+            {"case_id": "c1", "activity": "Added to Cart", "minutes": 1},
+            {"case_id": "c1", "activity": "Checkout Started", "minutes": 61},
+            {"case_id": "c1", "activity": "Payment Initiated", "minutes": 62},
+            {
+                "case_id": "c1",
+                "activity": "Order Completed",
+                "minutes": 63,
+                "attributes": {"revenue": 200000},
+            },
+            {"case_id": "c2", "activity": "Product Viewed", "minutes": 100},
+            {"case_id": "c2", "activity": "Checkout Started", "minutes": 110},
+            {"case_id": "c3", "activity": "Product Viewed", "minutes": 200},
+            {"case_id": "c3", "activity": "Added to Cart", "minutes": 201},
+            {"case_id": "c3", "activity": "Checkout Started", "minutes": 211},
+        ],
+    )
+
+    response = _generate(
+        client,
+        org["id"],
+        report_type="unified",
+        website_id=website["id"],
+        audience="management",
+    )
+    assert response.status_code == 201, response.text
+    body = response.json()
+    section = body["content"]["sections"]["premium_process_comparison"]
+    assert section["premium_enabled_at_generation"] is True
+    assert section["status"] == "ready"
+    assert section["comparison"]["case_count"] == 3
+    assert section["comparison"]["event_count"] == 10
+    assert section["owners"][owner_id]["email"] == owner_email
+    assert section["presentation"]["vi"]["conclusion"]
+    assert section["presentation"]["en"]["conclusion"]
+    assert section["presentation"]["vi"]["issues"]
+    assert "không tiếp tục" in str(section["presentation"]["vi"])
+    assert "rớt" not in str(section["presentation"]["vi"])
+    assert body["summary"]["premium_status"] == "ready"
+    assert body["summary"]["premium_issue_count"] == section["comparison"]["summary"]["issue_count"]
+    assert "premium_process_comparison" in body["content"]["section_assessments"]
+
+    url = _reports_url(org["id"]) + f"/{body['id']}/export"
+    exported_json = client.get(url, params={"format": "json"})
+    assert exported_json.status_code == 200, exported_json.text
+    assert (
+        exported_json.json()["content"]["sections"]["premium_process_comparison"]["status"]
+        == "ready"
+    )
+    mgmt_csv = client.get(url, params={"format": "csv", "audience": "management"})
+    staff_csv = client.get(url, params={"format": "csv", "audience": "staff"})
+    assert "premium_conclusion" in mgmt_csv.text
+    assert "premium_issue_1_solution" in mgmt_csv.text
+    assert "premium_issue_1_predicted_impact" in mgmt_csv.text
+    assert "premium_issue_1_owner" in mgmt_csv.text
+    assert "premium_standard_step" not in mgmt_csv.text
+    assert "premium_standard_step" in staff_csv.text
+    assert "premium_actual_step" in staff_csv.text
+    assert "premium_transition" in staff_csv.text
+    assert "premium_issue_1_evidence" in staff_csv.text
+    assert "premium_issue_1_possible_causes" in staff_csv.text
+    assert "premium_issue_1_measure" in staff_csv.text
+    for aud in ("management", "staff"):
+        pdf = client.get(url, params={"format": "pdf", "audience": aud})
+        assert pdf.status_code == 200, pdf.text
+        assert pdf.content[:5] == b"%PDF-"
+
+    # Management summary uses the same stored Premium section.
+    summary_report = _generate(
+        client,
+        org["id"],
+        report_type="management_summary",
+        website_id=website["id"],
+        audience="management",
+    )
+    assert summary_report.status_code == 201, summary_report.text
+    assert (
+        summary_report.json()["content"]["sections"]["premium_process_comparison"]["status"]
+        == "ready"
+    )
+
+    # Downgrade: the old report keeps its snapshot; a new report has
+    # no Premium section, summary values or CSV rows at all.
+    set_free_plan_process_mining_premium(tmp_path, False)
+    fetched_old = client.get(_reports_url(org["id"]) + f"/{body['id']}")
+    assert (
+        fetched_old.json()["content"]["sections"]["premium_process_comparison"]["status"] == "ready"
+    )
+    disabled = _generate(
+        client,
+        org["id"],
+        report_type="unified",
+        website_id=website["id"],
+        audience="staff",
+    )
+    assert disabled.status_code == 201, disabled.text
+    disabled_body = disabled.json()
+    assert "premium_process_comparison" not in disabled_body["content"]["sections"]
+    assert not any(key.startswith("premium_") for key in disabled_body["summary"])
+    disabled_url = _reports_url(org["id"]) + f"/{disabled_body['id']}/export"
+    disabled_csv = client.get(disabled_url, params={"format": "csv", "audience": "staff"})
+    assert "premium_" not in disabled_csv.text
+    disabled_json = client.get(disabled_url, params={"format": "json"})
+    assert "premium_process_comparison" not in disabled_json.json()["content"]["sections"]
+    disabled_pdf = client.get(disabled_url, params={"format": "pdf", "audience": "staff"})
+    assert disabled_pdf.status_code == 200, disabled_pdf.text
+    assert disabled_pdf.content[:5] == b"%PDF-"
+
+    # Upgrade again: the report created while disabled does not gain
+    # a Premium section retroactively.
+    set_free_plan_process_mining_premium(tmp_path, True)
+    fetched_disabled = client.get(_reports_url(org["id"]) + f"/{disabled_body['id']}")
+    assert "premium_process_comparison" not in fetched_disabled.json()["content"]["sections"]
+
+
+def test_premium_report_missing_inputs_and_org_wide(client, tmp_path):
+    """Batch 26.63: missing standard/events and org-wide reports say
+    what is missing instead of inventing a comparison."""
+    from tests.test_process_premium import (
+        _base,
+        _put_step_configs,
+        _seed_events,
+    )
+    from tests.test_process_premium import (
+        _setup as premium_setup,
+    )
+
+    org, website, _ = premium_setup(client, tmp_path, premium_enabled=True)
+
+    missing_both = _generate_unified(client, org["id"], website["id"])
+    section = missing_both["content"]["sections"]["premium_process_comparison"]
+    assert section["status"] == "missing_both"
+    assert section["comparison"]["issues"] == []
+    assert "Chưa có quy trình chuẩn" in section["presentation"]["vi"]["conclusion"]
+    assert "No standard process" in section["presentation"]["en"]["conclusion"]
+
+    _put_step_configs(
+        client,
+        _base(org, website),
+        [{"activity": "Product Viewed", "sort_order": 0}],
+    )
+    missing_events = _generate_unified(client, org["id"], website["id"])
+    section = missing_events["content"]["sections"]["premium_process_comparison"]
+    assert section["status"] == "missing_events"
+    assert section["comparison"]["issues"] == []
+
+    _put_step_configs(client, _base(org, website), [])
+    _seed_events(
+        tmp_path,
+        org,
+        website,
+        [{"case_id": "c1", "activity": "Product Viewed", "minutes": 0}],
+    )
+    missing_standard = _generate_unified(client, org["id"], website["id"])
+    section = missing_standard["content"]["sections"]["premium_process_comparison"]
+    assert section["status"] == "missing_standard"
+    assert section["comparison"]["issues"] == []
+
+    org_wide = _generate_unified(client, org["id"])
+    section = org_wide["content"]["sections"]["premium_process_comparison"]
+    assert section["status"] == "needs_website"
+    assert section["comparison"] is None
+    assert "không ghép dữ liệu" in section["presentation"]["vi"]["conclusion"]
+    assert "not merged" in section["presentation"]["en"]["conclusion"]

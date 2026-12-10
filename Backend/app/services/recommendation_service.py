@@ -189,6 +189,13 @@ ACTIVITY_LABEL_VI: dict[str, str] = {
     "Payment Initiated": "Khởi tạo thanh toán",
     "Order Completed": "Hoàn tất đơn hàng",
     "Payment Failed": "Thanh toán thất bại",
+    "Order Confirmed": "Xác nhận đơn",
+    "Order Packed": "Đóng gói",
+    "Order Shipped": "Đang giao hàng",
+    "Order Delivered": "Giao thành công",
+    "Delivery Failed": "Giao thất bại",
+    "Refund Completed": "Hoàn tiền",
+    "Support Requested": "Yêu cầu hỗ trợ",
 }
 
 # Vietnamese category labels (no VI labels existed anywhere in the

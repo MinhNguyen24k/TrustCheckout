@@ -37,7 +37,7 @@ from reportlab.platypus import (
 )
 
 from app.models.reports import Report, ReportType
-from app.services import report_assessment
+from app.services import premium_report_service, report_assessment
 from app.services.recommendation_service import FINDING_TITLE_VI
 
 # Detail tables are capped so a report with thousands of rows stays a
@@ -227,6 +227,41 @@ _LABELS: dict[str, dict[str, str]] = {
         "sequence": "Chuỗi hoạt động",
         "traces": "Số chuỗi",
         "percentage": "Tỷ lệ",
+        "premium_title": "Cao cấp — Thực trạng hiện tại và Giải pháp",
+        "premium_current": "Thực trạng hiện tại",
+        "premium_solutions": "Giải pháp",
+        "premium_conclusion": "Kết luận",
+        "premium_priority_issues": "Vấn đề ưu tiên và giải pháp",
+        "premium_solution": "Giải pháp",
+        "premium_impact": "Tác động dự kiến theo kịch bản",
+        "premium_owner": "Người phụ trách",
+        "premium_standard": "Quy trình chuẩn",
+        "premium_actual": "Quy trình thực tế",
+        "premium_transitions": "Chuyển bước thực tế",
+        "premium_evidence": "Bằng chứng",
+        "premium_causes": "Nguyên nhân khả thi (giả thuyết)",
+        "premium_measure": "Cách đo lại",
+        "premium_sla": "SLA chờ",
+        "premium_cost": "Chi phí mỗi hồ sơ",
+        "premium_reached": "Hồ sơ tới bước",
+        "premium_not_continue": "Không tiếp tục sau bước",
+        "premium_rate_not_continue": "Tỷ lệ không tiếp tục",
+        "premium_median_wait": "Chờ trung vị",
+        "premium_share_wait": "Tỷ trọng tổng chờ",
+        "premium_flags": "Đặc điểm",
+        "premium_flag_standard": "Đúng chuẩn",
+        "premium_flag_backward": "Đi ngược",
+        "premium_flag_repeat": "Lặp bước",
+        "premium_flag_outside": "Ngoài chuẩn",
+        "premium_status": "Trạng thái phần Cao cấp",
+        "premium_issue_count": "Vấn đề Cao cấp phát hiện",
+        "premium_case_count": "Đơn/phiên gốc trong phần Cao cấp",
+        "premium_event_count": "Sự kiện trong phần Cao cấp",
+        "premium_status_ready": "Đã so sánh quy trình chuẩn và thực tế",
+        "premium_status_needs_website": "Cần chọn một website",
+        "premium_status_missing_standard": "Thiếu quy trình chuẩn",
+        "premium_status_missing_events": "Thiếu dữ liệu sự kiện",
+        "premium_status_missing_both": "Thiếu quy trình chuẩn và dữ liệu sự kiện",
     },
     "en": {
         "snapshot_note": (
@@ -337,6 +372,41 @@ _LABELS: dict[str, dict[str, str]] = {
         "sequence": "Activity sequence",
         "traces": "Traces",
         "percentage": "Percentage",
+        "premium_title": "Premium — Current state and Solutions",
+        "premium_current": "Current state",
+        "premium_solutions": "Solutions",
+        "premium_conclusion": "Conclusion",
+        "premium_priority_issues": "Priority issues and solutions",
+        "premium_solution": "Solution",
+        "premium_impact": "Scenario-based predicted impact",
+        "premium_owner": "Owner",
+        "premium_standard": "Standard process",
+        "premium_actual": "Actual process",
+        "premium_transitions": "Actual transitions",
+        "premium_evidence": "Evidence",
+        "premium_causes": "Possible causes (hypotheses)",
+        "premium_measure": "How to re-measure",
+        "premium_sla": "Waiting SLA",
+        "premium_cost": "Cost per case",
+        "premium_reached": "Cases reaching step",
+        "premium_not_continue": "Not continuing after step",
+        "premium_rate_not_continue": "Rate not continuing",
+        "premium_median_wait": "Median wait",
+        "premium_share_wait": "Share of total wait",
+        "premium_flags": "Characteristics",
+        "premium_flag_standard": "Standard",
+        "premium_flag_backward": "Backward",
+        "premium_flag_repeat": "Repeat",
+        "premium_flag_outside": "Outside standard",
+        "premium_status": "Premium section status",
+        "premium_issue_count": "Premium issues found",
+        "premium_case_count": "Premium cases",
+        "premium_event_count": "Premium events",
+        "premium_status_ready": "Standard and actual processes compared",
+        "premium_status_needs_website": "A website must be selected",
+        "premium_status_missing_standard": "Standard process missing",
+        "premium_status_missing_events": "Event data missing",
+        "premium_status_missing_both": "Standard process and event data missing",
     },
 }
 
@@ -399,6 +469,13 @@ _ENUM_LABELS: dict[str, dict[str, dict[str, str]]] = {
             "Payment Initiated": "Khởi tạo thanh toán",
             "Order Completed": "Hoàn tất đơn hàng",
             "Payment Failed": "Thanh toán thất bại",
+            "Order Confirmed": "Xác nhận đơn",
+            "Order Packed": "Đóng gói",
+            "Order Shipped": "Đang giao hàng",
+            "Order Delivered": "Giao thành công",
+            "Delivery Failed": "Giao thất bại",
+            "Refund Completed": "Hoàn tiền",
+            "Support Requested": "Yêu cầu hỗ trợ",
         },
     },
     "en": {
@@ -761,6 +838,16 @@ class _Builder:
                         "not only completed recommendations."
                     ),
                 ]
+            if premium_report_service.SECTION_KEY in self.sections:
+                limitations.append(
+                    "Phần Cao cấp là bản lưu tại thời điểm tạo báo cáo; nguyên nhân "
+                    "là giả thuyết và tác động dự kiến là kịch bản cải thiện 20%, "
+                    "không phải cam kết kết quả."
+                    if self.lang == "vi"
+                    else "The Premium section is the snapshot stored at generation "
+                    "time; causes are hypotheses and predicted impact is a 20% "
+                    "improvement scenario, not a guaranteed result."
+                )
             for item in limitations:
                 story.append(self.p(f"• {item}", self.small))
             return
@@ -864,6 +951,10 @@ class _Builder:
             "overall_fitness",
             "total_recommendations",
             "open_recommendations",
+            "premium_status",
+            "premium_issue_count",
+            "premium_case_count",
+            "premium_event_count",
         ]
         keys = [key for key in order if key in self.summary]
         keys += [key for key in self.summary if key not in keys]
@@ -878,6 +969,8 @@ class _Builder:
                 rendered = self.fmt_pct(value)
             elif key == "top_abandonment_step":
                 rendered = self.activity(value)
+            elif key == "premium_status":
+                rendered = self.t(f"premium_status_{value}") if value else "—"
             else:
                 rendered = _fmt(value)
             label = _LABELS[self.lang].get(key, key.replace("_", " ").title())
@@ -909,6 +1002,243 @@ class _Builder:
             story.append(self.p(f"{self.t('problems')}: " + "; ".join(text["problems"])))
         for i, step in enumerate(text.get("steps") or [], 1):
             story.append(self.p(f"{self.t('steps')} {i}: {step}"))
+
+    def premium_section(self, story: list) -> None:
+        """Batch 26.63: render only the Premium snapshot stored at
+        generation time. Absent section (Premium was not activated,
+        or an old report) renders nothing."""
+        section = self.sections.get(premium_report_service.SECTION_KEY)
+        if not isinstance(section, dict):
+            return
+        presentation = (section.get("presentation") or {}).get(self.lang) or {}
+        comparison = section.get("comparison") or {}
+        owners = section.get("owners") or {}
+        story.append(Paragraph(escape(self.t("premium_title")), self.h1))
+        story.append(Paragraph(escape(self.t("premium_current")), self.h2))
+        if presentation.get("conclusion"):
+            story.append(self.p(f"{self.t('premium_conclusion')}: {presentation['conclusion']}"))
+        metrics = presentation.get("metrics") or []
+        if metrics:
+            story.append(
+                self.kv_table(
+                    [(str(metric.get("label")), metric.get("value")) for metric in metrics]
+                )
+            )
+        if section.get("status") != "ready":
+            return
+
+        issues = presentation.get("issues") or []
+        if self.audience == "management":
+            story.append(Paragraph(escape(self.t("premium_solutions")), self.h2))
+            if not issues:
+                story.append(self.p(self.t("no_data")))
+                return
+            for index, issue in enumerate(issues[:5], 1):
+                story.append(
+                    Paragraph(
+                        f"<b>{index}. {escape(_fmt(issue.get('title')))}</b> — "
+                        f"{escape(self.t('priority'))}: "
+                        f"{escape(_fmt(issue.get('priority_label')))}",
+                        self.body,
+                    )
+                )
+                if issue.get("actions"):
+                    story.append(
+                        self.p(
+                            f"{self.t('premium_solution')}: "
+                            + " ".join(str(action) for action in issue["actions"])
+                        )
+                    )
+                story.append(
+                    self.p(
+                        f"{self.t('premium_impact')}: {_fmt(issue.get('impact_text'))}. "
+                        f"{_fmt(issue.get('impact_assumption'))}"
+                    )
+                )
+                story.append(self.p(f"{self.t('premium_owner')}: {_fmt(issue.get('owner_name'))}"))
+            return
+
+        # Staff: standard/actual tables and transitions are the
+        # text-diagram equivalent of the web flowchart, followed by
+        # full issue evidence, causes, solutions and re-measure plans.
+        standard_steps = comparison.get("standard_steps") or []
+        story.append(Paragraph(escape(self.t("premium_standard")), self.h2))
+        if standard_steps:
+            flow = " → ".join(
+                premium_report_service.activity_label(step.get("activity"), self.lang)
+                for step in standard_steps
+            )
+            story.append(self.p(flow))
+            rows = []
+            for step in standard_steps[:MAX_ROWS]:
+                owner_id = step.get("owner_user_id")
+                owner = owners.get(str(owner_id)) if owner_id else None
+                owner_name = (
+                    (owner or {}).get("name")
+                    or (owner or {}).get("email")
+                    or (
+                        "Đã cấu hình trong quy trình chuẩn"
+                        if owner_id and self.lang == "vi"
+                        else "Configured in the standard process"
+                        if owner_id
+                        else "Chưa phân công"
+                        if self.lang == "vi"
+                        else "Unassigned"
+                    )
+                )
+                rows.append(
+                    [
+                        premium_report_service.activity_label(step.get("activity"), self.lang),
+                        premium_report_service.format_duration(
+                            float(step["sla_minutes"]) * 60, self.lang
+                        )
+                        if step.get("sla_minutes") is not None
+                        else "—",
+                        premium_report_service.format_money(step.get("cost_per_case"), self.lang),
+                        owner_name,
+                    ]
+                )
+            story.append(
+                self.data_table(
+                    [
+                        self.t("activity"),
+                        self.t("premium_sla"),
+                        self.t("premium_cost"),
+                        self.t("premium_owner"),
+                    ],
+                    rows,
+                    col_widths=[55 * mm, 35 * mm, 40 * mm, 40 * mm],
+                )
+            )
+            if len(standard_steps) > MAX_ROWS:
+                story.append(self.cap_note(len(standard_steps)))
+        else:
+            story.append(self.no_data())
+
+        actual_steps = comparison.get("actual_steps") or []
+        story.append(Paragraph(escape(self.t("premium_actual")), self.h2))
+        if actual_steps:
+            story.append(
+                self.data_table(
+                    [
+                        self.t("activity"),
+                        self.t("premium_reached"),
+                        self.t("premium_not_continue"),
+                        self.t("premium_rate_not_continue"),
+                        self.t("premium_median_wait"),
+                    ],
+                    [
+                        [
+                            premium_report_service.activity_label(step.get("activity"), self.lang),
+                            step.get("cases_reached"),
+                            step.get("cases_dropped_after"),
+                            premium_report_service.format_percent(step.get("drop_rate_after")),
+                            premium_report_service.format_duration(
+                                step.get("median_wait_into_seconds"), self.lang
+                            ),
+                        ]
+                        for step in actual_steps[:MAX_ROWS]
+                    ],
+                    col_widths=[50 * mm, 30 * mm, 35 * mm, 30 * mm, 25 * mm],
+                )
+            )
+            if len(actual_steps) > MAX_ROWS:
+                story.append(self.cap_note(len(actual_steps)))
+        else:
+            story.append(self.no_data())
+
+        transitions = comparison.get("transitions") or []
+        story.append(Paragraph(escape(self.t("premium_transitions")), self.h2))
+        if transitions:
+            rows = []
+            for transition in transitions[:MAX_ROWS]:
+                flags = []
+                if transition.get("is_standard_transition"):
+                    flags.append(self.t("premium_flag_standard"))
+                if transition.get("is_backward"):
+                    flags.append(self.t("premium_flag_backward"))
+                if transition.get("is_repeat"):
+                    flags.append(self.t("premium_flag_repeat"))
+                if not flags:
+                    flags.append(self.t("premium_flag_outside"))
+                rows.append(
+                    [
+                        premium_report_service.activity_label(
+                            transition.get("from_activity"), self.lang
+                        ),
+                        premium_report_service.activity_label(
+                            transition.get("to_activity"), self.lang
+                        ),
+                        transition.get("count"),
+                        premium_report_service.format_duration(
+                            transition.get("median_wait_seconds"), self.lang
+                        ),
+                        premium_report_service.format_percent(
+                            transition.get("share_of_total_wait")
+                        ),
+                        ", ".join(flags),
+                    ]
+                )
+            story.append(
+                self.data_table(
+                    [
+                        self.t("from"),
+                        self.t("to"),
+                        self.t("count"),
+                        self.t("premium_median_wait"),
+                        self.t("premium_share_wait"),
+                        self.t("premium_flags"),
+                    ],
+                    rows,
+                    col_widths=[38 * mm, 38 * mm, 18 * mm, 28 * mm, 24 * mm, 24 * mm],
+                )
+            )
+            if len(transitions) > MAX_ROWS:
+                story.append(self.cap_note(len(transitions)))
+        else:
+            story.append(self.no_data())
+
+        story.append(Paragraph(escape(self.t("premium_solutions")), self.h2))
+        if not issues:
+            story.append(self.p(self.t("no_data")))
+            return
+        for index, issue in enumerate(issues[:MAX_ROWS], 1):
+            story.append(
+                Paragraph(
+                    f"<b>{index}. {escape(_fmt(issue.get('title')))}</b> — "
+                    f"{escape(self.t('priority'))}: {escape(_fmt(issue.get('priority_label')))}",
+                    self.body,
+                )
+            )
+            if issue.get("evidence_text"):
+                story.append(self.p(f"{self.t('premium_evidence')}: {issue['evidence_text']}"))
+            if issue.get("findings_text"):
+                story.append(self.p(str(issue["findings_text"])))
+            if issue.get("causes"):
+                story.append(
+                    self.p(
+                        f"{self.t('premium_causes')}: "
+                        + " ".join(str(cause) for cause in issue["causes"])
+                    )
+                )
+            if issue.get("actions"):
+                story.append(
+                    self.p(
+                        f"{self.t('premium_solution')}: "
+                        + " ".join(str(action) for action in issue["actions"])
+                    )
+                )
+            story.append(
+                self.p(
+                    f"{self.t('premium_impact')}: {_fmt(issue.get('impact_text'))}. "
+                    f"{_fmt(issue.get('impact_assumption'))}"
+                )
+            )
+            story.append(self.p(f"{self.t('premium_owner')}: {_fmt(issue.get('owner_name'))}"))
+            if issue.get("measure"):
+                story.append(self.p(f"{self.t('premium_measure')}: {issue['measure']}"))
+        if len(issues) > MAX_ROWS:
+            story.append(self.cap_note(len(issues)))
 
     def audit_section(self, story: list) -> None:
         audit = self.sections.get("audit") or {}
@@ -1466,6 +1796,7 @@ class _Builder:
         elif report_type == ReportType.MANAGEMENT_SUMMARY:
             self.executive_summary_section(story)
             self.summary_section(story)
+            self.premium_section(story)
             story.append(Paragraph(escape(self.t("evidence")), self.h1))
             self.audit_section(story)
             self.findings_section(story)
@@ -1477,6 +1808,7 @@ class _Builder:
             self.narrative_section(story)
             self.summary_section(story)
             self.progress_section(story)
+            self.premium_section(story)
             if self.audience == "management":
                 for name in (
                     "audit",

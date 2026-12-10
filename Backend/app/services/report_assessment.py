@@ -17,6 +17,13 @@ ACTIVITY_VI = {
     "Payment Initiated": "Khởi tạo thanh toán",
     "Order Completed": "Hoàn tất đơn hàng",
     "Payment Failed": "Thanh toán thất bại",
+    "Order Confirmed": "Xác nhận đơn",
+    "Order Packed": "Đóng gói",
+    "Order Shipped": "Đang giao hàng",
+    "Order Delivered": "Giao thành công",
+    "Delivery Failed": "Giao thất bại",
+    "Refund Completed": "Hoàn tiền",
+    "Support Requested": "Yêu cầu hỗ trợ",
 }
 
 
@@ -73,7 +80,9 @@ def _audit(section: dict) -> dict:
                 ],
             },
             {
-                "conclusion": f"{pages} pages scanned but {failed} failed — coverage isincomplete.",
+                "conclusion": (
+                    f"{pages} pages scanned but {failed} failed — coverage is incomplete."
+                ),
                 "problems": [f"{failed} pages could not be scanned."],
                 "steps": [
                     "Reopen the failed pages and check login, bot blocking or load errors.",
@@ -493,6 +502,63 @@ def _recommendations(section: dict) -> dict:
     )
 
 
+def _premium(section: dict) -> dict:
+    """Verdict for the stored Premium snapshot (batch 26.63).
+
+    Derived only from the snapshot presentation, never from the
+    organization's current plan: an old Premium report keeps its
+    verdict after downgrade and an old non-Premium report has no
+    section, hence no verdict.
+    """
+    presentation = section.get("presentation") if isinstance(section, dict) else None
+    presentation = presentation if isinstance(presentation, dict) else {}
+    status = section.get("status") if isinstance(section, dict) else None
+
+    def localized(lang: str) -> dict:
+        data = presentation.get(lang) if isinstance(presentation.get(lang), dict) else {}
+        issues = data.get("issues") if isinstance(data.get("issues"), list) else []
+        problems = [str(issue.get("title")) for issue in issues[:3] if issue.get("title")]
+        steps: list[str] = []
+        for issue in issues[:3]:
+            actions = issue.get("actions") if isinstance(issue.get("actions"), list) else []
+            if actions:
+                steps.append(str(actions[0]))
+            if issue.get("measure"):
+                steps.append(str(issue["measure"]))
+        conclusion = str(data.get("conclusion") or "")
+        if not conclusion:
+            conclusion = (
+                "Chưa đủ dữ liệu Cao cấp trong bản lưu này."
+                if lang == "vi"
+                else "Not enough Premium data in this snapshot."
+            )
+        if status != "ready" and not steps:
+            steps = [
+                (
+                    "Tạo báo cáo cho một website cụ thể, khai báo quy trình chuẩn "
+                    "và thu dữ liệu sự kiện thật, rồi tạo lại báo cáo."
+                    if lang == "vi"
+                    else "Generate a report for one website, declare the standard "
+                    "process and collect real event data, then regenerate the report."
+                )
+            ]
+        return {"conclusion": conclusion, "problems": problems, "steps": steps}
+
+    issues = []
+    vi_data = presentation.get("vi") if isinstance(presentation.get("vi"), dict) else {}
+    if isinstance(vi_data.get("issues"), list):
+        issues = vi_data["issues"]
+    if status != "ready":
+        verdict, severity = "no_data", "none"
+    elif not issues:
+        verdict, severity = "good", "low"
+    elif any(issue.get("severity") in ("high", "critical") for issue in issues):
+        verdict, severity = "bad", "high"
+    else:
+        verdict, severity = "watch", "medium"
+    return _verdict(verdict, severity, localized("vi"), localized("en"))
+
+
 def section_assessments(content: dict) -> dict:
     """Verdicts for every evidence section present in the snapshot."""
     sections = content.get("sections") if isinstance(content, dict) else {}
@@ -511,6 +577,10 @@ def section_assessments(content: dict) -> dict:
         out["risk"] = _risk(sections.get("risk") or {})
     if "recommendations" in sections:
         out["recommendations"] = _recommendations(sections.get("recommendations") or {})
+    if "premium_process_comparison" in sections:
+        out["premium_process_comparison"] = _premium(
+            sections.get("premium_process_comparison") or {}
+        )
     return out
 
 

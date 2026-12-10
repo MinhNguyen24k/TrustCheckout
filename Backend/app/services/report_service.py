@@ -56,6 +56,7 @@ from app.services import (
     detection_service,
     gemini_client,
     journey_service,
+    premium_report_service,
     process_mining_service,
     recommendation_service,
     report_assessment,
@@ -99,6 +100,10 @@ LIMITATIONS: dict[ReportType, list[str]] = {
     ReportType.MANAGEMENT_SUMMARY: [
         "This summary aggregates the sections below; each section's "
         "own methodology and limitations apply.",
+        "When Premium was activated at generation time, the Premium "
+        "section is a stored standard-vs-actual comparison for the "
+        "selected website; possible causes are hypotheses and "
+        "predicted impact is a labelled 20% scenario, not a guarantee.",
     ],
     ReportType.IMPROVEMENT_PROGRESS: [
         "Progress is measured from stored recommendation statuses and "
@@ -119,6 +124,10 @@ LIMITATIONS: dict[ReportType, list[str]] = {
         "Progress compares this report with the most recent previous "
         "unified report for the same website; a score can move for "
         "reasons other than the tracked recommendations.",
+        "When Premium was activated at generation time, the Premium "
+        "section is a stored standard-vs-actual comparison for the "
+        "selected website; possible causes are hypotheses and "
+        "predicted impact is a labelled 20% scenario, not a guarantee.",
     ],
 }
 
@@ -148,7 +157,9 @@ METHODOLOGY: dict[ReportType, str] = {
     ),
     ReportType.MANAGEMENT_SUMMARY: (
         "Aggregation of the audit, findings, journey, process-mining, "
-        "risk and recommendation sections below."
+        "risk and recommendation sections below, plus the Premium "
+        "standard-vs-actual process comparison when Premium was "
+        "activated at generation time."
     ),
     ReportType.IMPROVEMENT_PROGRESS: (
         "Recommendation lifecycle statuses (Phase 10, BPS-1.0) and the "
@@ -158,7 +169,9 @@ METHODOLOGY: dict[ReportType, str] = {
         "Aggregation of the audit, findings, journey, process-mining, "
         "risk and recommendation sections below, plus a narrative "
         "(meaning, issues, causes, prioritised actions) and a progress "
-        "comparison with the previous unified report. The narrative is "
+        "comparison with the previous unified report, plus the Premium "
+        "standard-vs-actual process comparison when Premium was "
+        "activated at generation time. The narrative is "
         "written by Gemini (grounded in the evidence sections) when "
         "configured, otherwise from fixed templates."
     ),
@@ -793,17 +806,26 @@ def _executive_text(
             sentence += "."
         problems.append(sentence)
     if mining_usable:
-        slow = facts["slowest_transition"]
-        a = _activity_label(slow["from_activity"], lang)
-        b = _activity_label(slow["to_activity"], lang)
-        wait = _fmt_duration(slow["median_seconds"], lang)
-        problems.append(
-            f"Độ phù hợp quy trình là {facts['overall_fitness']:.4f}; "
-            f"chuyển đổi chậm nhất là {a} → {b} (chờ trung vị {wait})."
-            if vi
-            else f"Process conformance (fitness) is {facts['overall_fitness']:.4f}; "
-            f"the slowest transition is {a} → {b} (median wait {wait})."
-        )
+        slow = facts.get("slowest_transition")
+        if slow:
+            a = _activity_label(slow["from_activity"], lang)
+            b = _activity_label(slow["to_activity"], lang)
+            wait = _fmt_duration(slow["median_seconds"], lang)
+            problems.append(
+                f"Độ phù hợp quy trình là {facts['overall_fitness']:.4f}; "
+                f"chuyển đổi chậm nhất là {a} → {b} (chờ trung vị {wait})."
+                if vi
+                else f"Process conformance (fitness) is {facts['overall_fitness']:.4f}; "
+                f"the slowest transition is {a} → {b} (median wait {wait})."
+            )
+        else:
+            problems.append(
+                f"Độ phù hợp quy trình là {facts['overall_fitness']:.4f}; "
+                "chưa có chuyển bước nào để xác định điểm chờ chậm nhất."
+                if vi
+                else f"Process conformance (fitness) is {facts['overall_fitness']:.4f}; "
+                "there are no transitions yet to identify the slowest wait."
+            )
     if not website_scoped and not journey_usable and not mining_usable:
         problems.append(
             "Báo cáo này bao quát toàn tổ chức nên không có dữ liệu hành trình "
@@ -1946,6 +1968,16 @@ async def _build_content(
             "total_recommendations": recs["total"],
             "open_recommendations": recs["open"],
         }
+        # Batch 26.63: Premium is checked only at generation time.
+        # Activated -> store the standard-vs-actual snapshot (or an
+        # honest needs-website/missing-input status). Not activated
+        # -> store no Premium section or summary values at all.
+        premium_section = await premium_report_service.build_snapshot_section(
+            db, organization_id, website, generated_at
+        )
+        if premium_section is not None:
+            content["sections"][premium_report_service.SECTION_KEY] = premium_section
+            summary.update(premium_report_service.summary_values(premium_section))
         if report_type == ReportType.MANAGEMENT_SUMMARY:
             # Batch #18: plain-language executive summary, built from the
             # sections above and stored in the snapshot.
@@ -2368,8 +2400,25 @@ def build_csv(report: Report, audience: str | None = None, language: str = "vi")
             ],
         )
     if report_type == ReportType.MANAGEMENT_SUMMARY:
+        lang = language if language in ("vi", "en") else "vi"
+        aud = (
+            audience
+            if audience in ("management", "staff")
+            else report_assessment.report_audience(report)
+        )
         summary = report.summary or {}
-        rows = [[key, _fmt(value)] for key, value in summary.items()]
+        rows = [
+            [
+                key,
+                premium_report_service.status_label(value, lang)
+                if key == "premium_status"
+                else _fmt(value),
+            ]
+            for key, value in summary.items()
+        ]
+        rows += premium_report_service.csv_rows(
+            sections.get(premium_report_service.SECTION_KEY), aud, lang
+        )
         return filename, _csv_text(["metric", "value"], rows)
     if report_type == ReportType.UNIFIED:
         # Batch 26.32: management CSV = metrics + conclusion +
@@ -2384,7 +2433,15 @@ def build_csv(report: Report, audience: str | None = None, language: str = "vi")
         filename = f"report_unified_{aud}_{short_id}.csv"
         summary = report.summary or {}
         rows = [["audience", aud]]
-        rows += [[key, _fmt(value)] for key, value in summary.items()]
+        rows += [
+            [
+                key,
+                premium_report_service.status_label(value, lang)
+                if key == "premium_status"
+                else _fmt(value),
+            ]
+            for key, value in summary.items()
+        ]
         narrative = sections.get("narrative", {})
         if isinstance(narrative, dict):
             meaning = narrative.get("meaning", {})
@@ -2415,6 +2472,9 @@ def build_csv(report: Report, audience: str | None = None, language: str = "vi")
                 rows.append([f"assessment_{name}_problem", problem])
             for i, step in enumerate(text.get("steps") or [], 1):
                 rows.append([f"assessment_{name}_step_{i}", step])
+        rows += premium_report_service.csv_rows(
+            sections.get(premium_report_service.SECTION_KEY), aud, lang
+        )
         if aud == "staff":
 
             def act(v):
