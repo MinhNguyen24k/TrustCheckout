@@ -414,15 +414,6 @@ const ROLE_LABELS: Record<Lang, Record<string, string>> = {
   },
 }
 
-const FINDING_TITLE_VI: Record<string, string> = {
-  'Scarcity message: only a few items left': 'Thông điệp khan hiếm: chỉ còn vài sản phẩm',
-  'Urgency countdown timer': 'Đồng hồ đếm ngược gây gấp gáp',
-  'Limited-availability wording': 'Cách diễn đạt số lượng có hạn',
-  'A paid add-on is pre-checked': 'Tiện ích trả phí được chọn sẵn',
-  'Marketing consent is pre-checked': 'Đồng ý nhận tiếp thị được chọn sẵn',
-  'An offer ends today, or only hours are left': 'Ưu đãi kết thúc hôm nay, hoặc chỉ còn vài giờ',
-}
-
 type ConformanceCase = {
   case_id: string
   trace_key: string
@@ -685,8 +676,6 @@ export function ProcessMiningPage() {
   const act = (activity: string) => (lang === 'vi' ? (ACTIVITY_VI[activity] ?? activity) : activity)
   const fmtDuration = (seconds: number | null) => fmtDurationLang(seconds, lang)
   const roleLabel = (role: string) => ROLE_LABELS[lang][role.trim().toLowerCase()] ?? role
-  const findingTitle = (title: string) =>
-    lang === 'vi' ? (FINDING_TITLE_VI[title] ?? title) : title
   const fmtFitness = (v: number) => `${(v * 100).toFixed(1)}%`
   const { org, orgsLoading } = useOrg()
   // Batch 26.45: every existing mining analysis is available on
@@ -1220,7 +1209,6 @@ export function ProcessMiningPage() {
               transitions={transitions}
               activities={activities.map((a) => a.activity)}
               act={act}
-              findingTitle={findingTitle}
               timeZone={timeZone}
             />
           ) : !hasData ? (

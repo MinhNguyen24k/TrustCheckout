@@ -157,6 +157,7 @@ def test_overview_and_premium_switch_gates(client, tmp_path):
     assert client.post(f"{base}/simulation", json=sim).status_code == 403
     assert client.post(f"{base}/remediation", json={}).status_code == 403
     assert client.get(f"{base}/dark-pattern-impact").status_code == 403
+    assert client.get(f"{base}/process-comparison").status_code == 403
 
     # Switching premium on unlocks every premium feature at once.
     set_free_plan_process_mining_premium(tmp_path, True)
@@ -167,6 +168,7 @@ def test_overview_and_premium_switch_gates(client, tmp_path):
     assert client.get(f"{base}/alerts").status_code == 200
     assert client.get(f"{base}/journey-segments").status_code == 200
     assert client.get(f"{base}/dark-pattern-impact").status_code == 200
+    assert client.get(f"{base}/process-comparison").status_code == 200
 
     # A Viewer may read the overview but may not write keys/config
     # or trigger alert evaluation/remediation, even with premium on.
@@ -894,3 +896,312 @@ def test_tracking_snapshot_auto_scans_dark_patterns(client, tmp_path):
         headers={"X-TrustCheckout-Key": key, "Origin": "https://shop.example.com"},
     )
     assert blocked.status_code == 403
+
+
+def _put_step_configs(client, base, configs):
+    response = client.put(f"{base}/step-configs", json={"step_configs": configs})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_process_comparison_standard_vs_actual(client, tmp_path):
+    """Batch 26.59: one comparison covering skipped, unexpected,
+    backward/repeat, SLA, bottleneck and grouped dark-pattern
+    issues, with the 20% scenario impact."""
+    org, website, owner_email = _setup(client, tmp_path, premium_enabled=True)
+    base = _base(org, website)
+    owner_id = _user_id(tmp_path, owner_email)
+    _put_step_configs(
+        client,
+        base,
+        [
+            {"activity": "Product Viewed", "sort_order": 0},
+            {"activity": "Added to Cart", "sort_order": 1},
+            {
+                "activity": "Checkout Started",
+                "sort_order": 2,
+                "sla_minutes": 5,
+                "cost_per_case": 100,
+                "owner_user_id": owner_id,
+            },
+            {"activity": "Payment Initiated", "sort_order": 3},
+            {"activity": "Order Completed", "sort_order": 4},
+            # Not standard: excluded from standard_steps, and its
+            # owner must not leak into the unexpected-step issue.
+            {
+                "activity": "Promo Banner",
+                "sort_order": 99,
+                "is_standard": False,
+                "owner_user_id": owner_id,
+            },
+        ],
+    )
+    rows = [
+        # c1: full funnel, 60-minute wait into checkout, revenue 200k.
+        {"case_id": "c1", "activity": "Product Viewed", "minutes": 0},
+        {"case_id": "c1", "activity": "Added to Cart", "minutes": 1},
+        {"case_id": "c1", "activity": "Checkout Started", "minutes": 61},
+        {"case_id": "c1", "activity": "Payment Initiated", "minutes": 62},
+        {
+            "case_id": "c1",
+            "activity": "Order Completed",
+            "minutes": 63,
+            "attributes": {"revenue": 200000},
+        },
+        # c2: skips Added to Cart, completes, revenue 100k.
+        {"case_id": "c2", "activity": "Product Viewed", "minutes": 100},
+        {"case_id": "c2", "activity": "Checkout Started", "minutes": 110},
+        {"case_id": "c2", "activity": "Payment Initiated", "minutes": 111},
+        {
+            "case_id": "c2",
+            "activity": "Order Completed",
+            "minutes": 112,
+            "attributes": {"amount": 100000},
+        },
+        # c3: unexpected Promo Banner, backtracks Checkout -> Cart,
+        # repeats Checkout, ends there without completing.
+        {"case_id": "c3", "activity": "Product Viewed", "minutes": 200},
+        {"case_id": "c3", "activity": "Added to Cart", "minutes": 201},
+        {"case_id": "c3", "activity": "Promo Banner", "minutes": 202},
+        {"case_id": "c3", "activity": "Checkout Started", "minutes": 212},
+        {"case_id": "c3", "activity": "Added to Cart", "minutes": 213},
+        {"case_id": "c3", "activity": "Checkout Started", "minutes": 223},
+        # c4: reaches checkout and ends there.
+        {"case_id": "c4", "activity": "Product Viewed", "minutes": 300},
+        {"case_id": "c4", "activity": "Added to Cart", "minutes": 301},
+        {"case_id": "c4", "activity": "Checkout Started", "minutes": 311},
+    ]
+    _seed_events(tmp_path, org, website, rows)
+    # Two evaluated findings at checkout (grouped, revenue counted
+    # once), one unmapped, dismissed/false-positive excluded.
+    _seed_finding(tmp_path, org, website, "confirmed", "https://shop.example.com/checkout")
+    _seed_finding(tmp_path, org, website, "unreviewed", "https://shop.example.com/checkout")
+    _seed_finding(tmp_path, org, website, "dismissed", "https://shop.example.com/checkout")
+    _seed_finding(tmp_path, org, website, "false_positive", "https://shop.example.com/cart")
+    _seed_finding(tmp_path, org, website, "unreviewed", "https://shop.example.com/account")
+
+    response = client.get(f"{base}/process-comparison")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["organization_id"] == org["id"]
+    assert body["website_id"] == website["id"]
+    assert body["has_standard_process"] is True
+    assert body["has_event_data"] is True
+    assert body["case_count"] == 4
+    assert body["event_count"] == 18
+    assert body["average_order_value"] == pytest.approx(150000)
+    assert body["completed_cases_with_revenue"] == 2
+    assert [s["activity"] for s in body["standard_steps"]] == FULL_FUNNEL
+    assert body["standard_steps"][2]["owner_user_id"] == owner_id
+
+    actual = {s["activity"]: s for s in body["actual_steps"]}
+    assert [s["activity"] for s in body["actual_steps"]] == FULL_FUNNEL + ["Promo Banner"]
+    checkout = actual["Checkout Started"]
+    assert checkout["event_count"] == 5
+    assert checkout["cases_reached"] == 4
+    assert checkout["cases_dropped_after"] == 2
+    assert checkout["drop_rate_after"] == pytest.approx(0.5)
+    assert checkout["median_wait_into_seconds"] == pytest.approx(600)
+    assert checkout["total_wait_into_seconds"] == pytest.approx(6000)
+    assert checkout["is_standard"] is True
+    assert checkout["standard_order"] == 2
+    assert actual["Product Viewed"]["median_wait_into_seconds"] is None
+    assert actual["Product Viewed"]["total_wait_into_seconds"] == 0
+    assert actual["Order Completed"]["cases_dropped_after"] == 0
+    assert actual["Promo Banner"]["is_standard"] is False
+    assert actual["Promo Banner"]["standard_order"] is None
+
+    transitions = {
+        (t["from_activity"], t["to_activity"]): t for t in body["transitions"]
+    }
+    cart_checkout = transitions[("Added to Cart", "Checkout Started")]
+    assert cart_checkout["count"] == 3
+    assert cart_checkout["total_wait_seconds"] == pytest.approx(4800)
+    assert cart_checkout["share_of_total_wait"] == pytest.approx(4800 / 6540)
+    assert cart_checkout["is_standard_transition"] is True
+    assert cart_checkout["is_backward"] is False
+    assert cart_checkout["is_repeat"] is True  # c3 repeats checkout
+    backtrack = transitions[("Checkout Started", "Added to Cart")]
+    assert backtrack["is_backward"] is True
+    assert backtrack["is_repeat"] is True
+    assert backtrack["is_standard_transition"] is False
+    assert transitions[("Product Viewed", "Checkout Started")]["is_standard_transition"] is False
+
+    assert body["summary"] == {
+        "standard_step_count": 5,
+        "actual_step_count": 6,
+        "skipped_standard_cases": 1,
+        "skipped_standard_rate": pytest.approx(0.25),
+        "unexpected_step_count": 1,
+        "backward_transition_count": 1,
+        "repeat_transition_count": 2,
+        "sla_breach_step_count": 1,
+        "issue_count": 8,
+        "highest_priority_issue_type": body["issues"][0]["type"],
+    }
+
+    issues = body["issues"]
+    assert [i["priority_score"] for i in issues] == sorted(
+        (i["priority_score"] for i in issues), reverse=True
+    )
+    for issue in issues:
+        assert issue["severity"] == issue["priority_label"]
+        assert 0 <= issue["priority_score"] <= 100
+        assert issue["predicted_impact"]["scenario_reduction_rate"] == pytest.approx(0.2)
+        assert issue["predicted_impact"]["assumption_code"] == "reduce_issue_20_percent"
+    by_id = {i["id"]: i for i in issues}
+    assert set(by_id) == {
+        "skipped_standard_step:Added to Cart",
+        "unexpected_step:Promo Banner",
+        "backward_or_repeat:Checkout Started->Added to Cart",
+        "backward_or_repeat:Added to Cart->Checkout Started",
+        "sla_breach:Checkout Started",
+        "bottleneck:Added to Cart->Checkout Started",
+        "dark_pattern_drop:Checkout Started",
+        "dark_pattern_unmapped:unmapped",
+    }
+
+    skipped = by_id["skipped_standard_step:Added to Cart"]
+    assert skipped["evidence"]["affected_cases"] == 1
+    assert skipped["evidence"]["denominator_cases"] == 4
+    assert skipped["evidence"]["affected_rate"] == pytest.approx(0.25)
+    assert skipped["evidence"]["cases_dropped_after"] == 0  # c2 completed
+    assert skipped["predicted_impact"]["estimated_recovered_cases"] == pytest.approx(0)
+    assert skipped["predicted_impact"]["estimated_saved_seconds"] is None
+    assert skipped["predicted_impact"]["estimated_cost_saved"] is None
+
+    unexpected = by_id["unexpected_step:Promo Banner"]
+    assert unexpected["owner_user_id"] is None
+    assert unexpected["evidence"]["cases_reached"] == 1
+    assert unexpected["evidence"]["cases_dropped_after"] == 0
+
+    repeat = by_id["backward_or_repeat:Added to Cart->Checkout Started"]
+    # Qualifying occurrences only, not all 3 transitions.
+    assert repeat["evidence"]["transition_count"] == 1
+    assert repeat["evidence"]["total_wait_seconds"] == pytest.approx(600)
+    assert repeat["predicted_impact"]["estimated_saved_seconds"] == pytest.approx(120)
+    assert repeat["predicted_impact"]["estimated_cost_saved"] == pytest.approx(20)
+    assert repeat["owner_user_id"] == owner_id
+    backward = by_id["backward_or_repeat:Checkout Started->Added to Cart"]
+    assert backward["predicted_impact"]["estimated_cost_saved"] is None  # no cost on cart
+
+    sla = by_id["sla_breach:Checkout Started"]
+    assert sla["evidence"]["sla_minutes"] == pytest.approx(5)
+    assert sla["evidence"]["median_wait_minutes"] == pytest.approx(10)
+    assert sla["evidence"]["breach_cases"] == 4
+    assert sla["evidence"]["breach_rate"] == pytest.approx(1)
+    assert sla["predicted_impact"]["estimated_saved_seconds"] == pytest.approx(1200)
+    assert sla["predicted_impact"]["estimated_cost_saved"] == pytest.approx(80)
+    assert sla["owner_user_id"] == owner_id
+
+    bottleneck = by_id["bottleneck:Added to Cart->Checkout Started"]
+    assert bottleneck["evidence"]["share_of_total_wait"] == pytest.approx(4800 / 6540)
+    assert bottleneck["predicted_impact"]["estimated_saved_seconds"] == pytest.approx(960)
+    assert bottleneck["predicted_impact"]["estimated_cost_saved"] == pytest.approx(60)
+
+    dark = by_id["dark_pattern_drop:Checkout Started"]
+    assert dark["finding_count"] == 2
+    assert dark["preliminary_finding_count"] == 1
+    assert dark["confirmed_finding_count"] == 1
+    assert dark["evidence"]["cases_reached"] == 4
+    assert dark["evidence"]["cases_dropped_after"] == 2
+    # Revenue at risk counted once per step, not per finding.
+    assert dark["evidence"]["revenue_at_risk_estimate"] == pytest.approx(300000)
+    assert dark["predicted_impact"]["estimated_recovered_cases"] == pytest.approx(0.4)
+    assert dark["predicted_impact"]["estimated_recovered_revenue"] == pytest.approx(60000)
+    assert dark["predicted_impact"]["estimated_saved_seconds"] is None
+    assert dark["owner_user_id"] == owner_id
+
+    unmapped = by_id["dark_pattern_unmapped:unmapped"]
+    assert unmapped["activity"] is None
+    assert unmapped["finding_count"] == 1
+    assert unmapped["preliminary_finding_count"] == 1
+    assert unmapped["predicted_impact"]["estimated_recovered_cases"] is None
+    assert unmapped["predicted_impact"]["estimated_recovered_revenue"] is None
+    assert "map_dark_pattern_step" in unmapped["recommended_actions"]
+
+
+def test_process_comparison_without_standard_process(client, tmp_path):
+    """No standard process: nothing is labelled unexpected and no
+    skipped/backward/SLA issue is raised, but bottleneck and
+    dark-pattern issues still show; missing revenue/cost inputs
+    keep predicted money null."""
+    org, website, _ = _setup(client, tmp_path, premium_enabled=True)
+    base = _base(org, website)
+    rows = []
+    for index, case in enumerate(("c1", "c2")):
+        start = index * 100
+        rows += [
+            {"case_id": case, "activity": "Product Viewed", "minutes": start},
+            {"case_id": case, "activity": "Added to Cart", "minutes": start + 50},
+            {"case_id": case, "activity": "Checkout Started", "minutes": start + 51},
+        ]
+    _seed_events(tmp_path, org, website, rows)
+    _seed_finding(tmp_path, org, website, "unreviewed", "https://shop.example.com/checkout")
+
+    body = client.get(f"{base}/process-comparison").json()
+    assert body["has_standard_process"] is False
+    assert body["has_event_data"] is True
+    assert body["standard_steps"] == []
+    assert body["average_order_value"] is None
+    assert all(s["is_standard"] is False for s in body["actual_steps"])
+    assert all(s["standard_order"] is None for s in body["actual_steps"])
+    assert body["summary"]["unexpected_step_count"] == 0
+    assert body["summary"]["skipped_standard_cases"] == 0
+    assert body["summary"]["skipped_standard_rate"] is None
+    assert body["summary"]["sla_breach_step_count"] == 0
+    assert body["summary"]["backward_transition_count"] == 0
+
+    types = {i["type"] for i in body["issues"]}
+    assert types == {"bottleneck", "dark_pattern_drop"}
+    by_type = {i["type"]: i for i in body["issues"]}
+    bottleneck = by_type["bottleneck"]
+    assert bottleneck["from_activity"] == "Product Viewed"
+    assert bottleneck["predicted_impact"]["estimated_saved_seconds"] == pytest.approx(1200)
+    assert bottleneck["predicted_impact"]["estimated_cost_saved"] is None
+    dark = by_type["dark_pattern_drop"]
+    assert dark["preliminary_finding_count"] == 1
+    assert dark["evidence"]["cases_dropped_after"] == 2
+    assert dark["evidence"]["revenue_at_risk_estimate"] is None
+    assert dark["predicted_impact"]["estimated_recovered_cases"] == pytest.approx(0.4)
+    assert dark["predicted_impact"]["estimated_recovered_revenue"] is None
+
+
+def test_process_comparison_standard_without_events(client, tmp_path):
+    """Declared standard process but no events: honest empty
+    actual side, null rates/AOV, no issues."""
+    org, website, _ = _setup(client, tmp_path, premium_enabled=True)
+    base = _base(org, website)
+    _put_step_configs(
+        client,
+        base,
+        [
+            {"activity": "Product Viewed", "sort_order": 0},
+            {"activity": "Checkout Started", "sort_order": 1, "sla_minutes": 5},
+        ],
+    )
+
+    body = client.get(f"{base}/process-comparison").json()
+    assert body["has_standard_process"] is True
+    assert body["has_event_data"] is False
+    assert body["case_count"] == 0
+    assert body["event_count"] == 0
+    assert body["average_order_value"] is None
+    assert body["completed_cases_with_revenue"] == 0
+    assert len(body["standard_steps"]) == 2
+    assert body["actual_steps"] == []
+    assert body["transitions"] == []
+    assert body["issues"] == []
+    assert body["summary"] == {
+        "standard_step_count": 2,
+        "actual_step_count": 0,
+        "skipped_standard_cases": 0,
+        "skipped_standard_rate": None,
+        "unexpected_step_count": 0,
+        "backward_transition_count": 0,
+        "repeat_transition_count": 0,
+        "sla_breach_step_count": 0,
+        "issue_count": 0,
+        "highest_priority_issue_type": None,
+    }
+    assert body["note"]

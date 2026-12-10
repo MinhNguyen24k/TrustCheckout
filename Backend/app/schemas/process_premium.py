@@ -287,3 +287,133 @@ class DarkPatternImpactResponse(BaseModel):
     items: list[DarkPatternImpactItemResponse]
     is_estimate: bool = True
     note: str
+
+
+# --- Process comparison (batch 26.59) -------------------------------------
+# Backend returns stable codes only (issue types, possible-cause and
+# recommended-action codes, assumption_code); the frontend localizes
+# them. Activity names are the stored canonical activity values.
+
+ProcessComparisonIssueType = Literal[
+    "skipped_standard_step",
+    "unexpected_step",
+    "backward_or_repeat",
+    "sla_breach",
+    "bottleneck",
+    "dark_pattern_drop",
+    "dark_pattern_unmapped",
+]
+ProcessComparisonCauseCode = Literal[
+    "standard_unrealistic",
+    "standard_complex",
+    "execution_not_followed",
+    "customer_backtracking",
+    "staff_rework",
+    "dark_pattern_trust",
+    "capacity_or_handoff",
+    "unclear_information",
+]
+ProcessComparisonActionCode = Literal[
+    "simplify_standard",
+    "remove_or_merge_step",
+    "enforce_or_train",
+    "fix_navigation",
+    "automate_handoff",
+    "increase_capacity",
+    "remove_dark_pattern",
+    "clarify_information",
+    "review_step",
+    "map_dark_pattern_step",
+]
+
+
+class ProcessComparisonStandardStepResponse(BaseModel):
+    activity: str
+    sort_order: int
+    sla_minutes: float | None = None
+    cost_per_case: float | None = None
+    owner_user_id: str | None = None
+    is_standard: bool
+
+
+class ProcessComparisonActualStepResponse(BaseModel):
+    activity: str
+    event_count: int
+    case_count: int
+    cases_reached: int
+    cases_dropped_after: int
+    drop_rate_after: float
+    median_wait_into_seconds: float | None = None
+    total_wait_into_seconds: float
+    is_standard: bool
+    standard_order: int | None = None
+
+
+class ProcessComparisonTransitionResponse(BaseModel):
+    from_activity: str
+    to_activity: str
+    count: int
+    median_wait_seconds: float
+    total_wait_seconds: float
+    share_of_total_wait: float
+    is_standard_transition: bool
+    is_backward: bool
+    is_repeat: bool
+
+
+class ProcessComparisonSummaryResponse(BaseModel):
+    standard_step_count: int
+    actual_step_count: int
+    skipped_standard_cases: int
+    skipped_standard_rate: float | None = None
+    unexpected_step_count: int
+    backward_transition_count: int
+    repeat_transition_count: int
+    sla_breach_step_count: int
+    issue_count: int
+    highest_priority_issue_type: ProcessComparisonIssueType | None = None
+
+
+class ProcessComparisonPredictedImpactResponse(BaseModel):
+    scenario_reduction_rate: float
+    estimated_saved_seconds: float | None = None
+    estimated_cost_saved: float | None = None
+    estimated_recovered_cases: float | None = None
+    estimated_recovered_revenue: float | None = None
+    assumption_code: str
+
+
+class ProcessComparisonIssueResponse(BaseModel):
+    id: str
+    type: ProcessComparisonIssueType
+    activity: str | None = None
+    from_activity: str | None = None
+    to_activity: str | None = None
+    severity: Literal["high", "medium", "low"]
+    priority_score: float
+    priority_label: Literal["high", "medium", "low"]
+    evidence: dict[str, str | bool | int | float | None] = Field(default_factory=dict)
+    possible_causes: list[ProcessComparisonCauseCode]
+    recommended_actions: list[ProcessComparisonActionCode]
+    predicted_impact: ProcessComparisonPredictedImpactResponse
+    owner_user_id: str | None = None
+    finding_count: int = 0
+    preliminary_finding_count: int = 0
+    confirmed_finding_count: int = 0
+
+
+class ProcessComparisonResponse(BaseModel):
+    organization_id: str
+    website_id: str
+    has_standard_process: bool
+    has_event_data: bool
+    case_count: int
+    event_count: int
+    average_order_value: float | None = None
+    completed_cases_with_revenue: int
+    standard_steps: list[ProcessComparisonStandardStepResponse]
+    actual_steps: list[ProcessComparisonActualStepResponse]
+    transitions: list[ProcessComparisonTransitionResponse]
+    summary: ProcessComparisonSummaryResponse
+    issues: list[ProcessComparisonIssueResponse]
+    note: str

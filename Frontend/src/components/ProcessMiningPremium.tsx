@@ -1,17 +1,13 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
-import { Check, ChevronDown, Copy, Lock } from 'lucide-react'
+import { ArrowDown, Check, ChevronDown, Copy, Lock } from 'lucide-react'
 import { orgApi, processMiningApi } from '@/lib/api'
 import { useLang, type Lang } from '@/lib/i18n'
 import { fmtDuration } from '@/lib/duration'
-import type { ProcessPremiumFeature } from '@/lib/processMiningLevel'
 import type {
-  DarkPatternImpactResult,
-  ProcessAlert,
-  ProcessAlertsEvaluateResult,
+  ProcessComparisonIssue,
   ProcessRemediationResult,
-  ProcessSimulationResult,
   TrackingKeyCreated,
 } from '@/lib/types'
 import { EmptyState, ErrorState, fmtDate, fmtVnd } from '@/components/common'
@@ -20,13 +16,6 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/misc'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import {
   Table,
   TableBody,
@@ -37,17 +26,20 @@ import {
 } from '@/components/ui/table'
 
 /**
- * Process Mining premium tab (batch 26.45). The plan's premium
- * switch gates only these NEW features — every existing mining
- * analysis stays available on every plan. While the switch is off
- * the features render an upgrade card and never call their (403)
- * endpoints; only the overview is fetched on every plan.
+ * Process Mining premium tab. The plan's premium switch gates
+ * only these NEW features — every existing mining analysis stays
+ * available on every plan. While the switch is off the tab renders
+ * locked states and never calls the (403) premium endpoints; only
+ * the overview is fetched on every plan. Layout (Alan, batch
+ * 26.59): one compact preparation card (tracking snippet +
+ * standard-process declaration) and exactly two analysis sections
+ * — Current state and Solutions. Journey/dark-impact/simulation/
+ * remediation logic stays behind those two sections, with no
+ * separate accordion or section of its own.
  */
 
 const STRINGS: Record<Lang, Record<string, string>> = {
   vi: {
-    currentPremium: 'Bước 2 — Cao cấp',
-    step1Title: 'Bước 1 — Thu dữ liệu tự động',
     dataReady: 'Dữ liệu: {events} sự kiện · {cases} đơn/phiên gốc · mới nhất {latest}',
     dataEmpty: 'Dữ liệu: chưa có sự kiện',
     connectionPremiumInactive: 'Chưa kết nối — gói chưa kích hoạt Cao cấp',
@@ -64,43 +56,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
       'TrustCheckout đã nhận dữ liệu từ website; lần gần nhất lúc {time}. Chưa nhận dữ liệu mới từ thời điểm đó không có nghĩa là đã mất kết nối.',
     connectionConnectedNoTime:
       'TrustCheckout đã nhận dữ liệu từ website bằng khóa hiện tại.',
-    keyConclusion: 'Kết luận quan trọng nhất',
-    coreDifference: 'Khác phần thường xem dữ liệu đã nhập: Cao cấp tự thu dữ liệu mới, tự quét dark pattern trên website đã gắn mã, cảnh báo bất thường và lượng hóa tác động dark pattern.',
-    extraTools: 'Công cụ bổ sung (chỉ mở khi cần)',
-    nextActions: 'Việc cần làm tiếp theo',
-    evidence: 'Bằng chứng',
-    showDetails: 'Xem chi tiết',
-    hideDetails: 'Ẩn chi tiết',
-    missingData: 'Thiếu dữ liệu để kết luận phần này.',
-    premiumNote:
-      'Chỉ cần một thao tác: bấm Phân tích ngay, hệ thống tự kiểm tra cảnh báo, hành trình khách, mô phỏng cải tiến mặc định và tác động dark pattern từ dữ liệu đã có. Không cần cấu hình gì thêm.',
-    analyzeNow: 'Phân tích ngay',
     analyzing: 'Đang phân tích…',
-    analyzeAgain: 'Phân tích lại',
-    analyzeHow:
-      'Hệ thống dùng dữ liệu sự kiện hiện có của website (từ CSV đã nhập hoặc mã thu dữ liệu). Bạn không phải điền biểu mẫu: cảnh báo được rà soát theo ngưỡng mặc định, hành trình được tính từ phiên mua hàng, mô phỏng thử giảm 20% thời gian chờ ở chuyển đổi nghẽn nhất, và dark pattern đã xác nhận cùng phát hiện chờ xác nhận (đánh giá sơ bộ) được đối chiếu với bước khách rớt.',
-    noDataTitle: 'Chưa có dữ liệu để phân tích',
-    noDataBody:
-      'Chỉ cần chọn một trong hai cách: nhập một file CSV sự kiện ở Quản lý dữ liệu, hoặc tạo mã thu dữ liệu và gắn vào website — một lần gắn mã là sự kiện tự chảy về và trang tự được quét dark pattern, không cần extension. Sau đó quay lại đây và bấm Phân tích ngay.',
-    importCsv: 'Nhập CSV ở Quản lý dữ liệu',
-    createTracking: 'Tạo mã thu dữ liệu',
-    resultTitle: 'Kết luận từ dữ liệu hiện có',
-    resultAlerts: 'Cảnh báo cần chú ý',
-    resultAlertsNone: 'Không có cảnh báo nào vượt ngưỡng mặc định. Quy trình chưa thấy điểm nghẽn, hoàn tiền hay rớt khách bất thường theo các ngưỡng này.',
-    resultAlertsSome: 'Có {count} cảnh báo đang mở. Quan trọng nhất: {title}. Bước tiếp theo: mở Tùy chọn nâng cao → Khắc phục & giao việc nếu muốn giao người xử lý.',
-    resultJourney: 'Hành trình khách',
-    resultJourneyBody: '{sessions} phiên mua hàng, {completed} phiên hoàn tất, tỷ lệ chuyển đổi {rate}. Bước tiếp theo: xem phiên rớt trong Tùy chọn nâng cao nếu muốn biết khách dừng ở đâu.',
-    resultJourneyNone: 'Chưa tính được phiên mua hàng từ dữ liệu hiện có.',
-    resultSimulation: 'Mô phỏng cải tiến mặc định',
-    resultSimulationBody: 'Nếu giảm 20% thời gian chờ ở {from} → {to}, ước tính tiết kiệm {saved} trên tổng chờ hiện tại {current}. Đây là ước tính từ dữ liệu thật, không phải cam kết.',
-    resultSimulationNone: 'Chưa có chuyển đổi nào để mô phỏng.',
-    resultDark: 'Tác động dark pattern',
-    resultDarkNone: 'Chưa có dark pattern đã xác nhận hoặc đang chờ xác nhận trùng bước rớt khách, nên chưa kết luận được tác động.',
-    resultDarkSome: '{title} trùng bước {step}: {dropped}/{reached} đơn rớt sau bước này ({rate}). Đây là trùng vị trí quan sát được, không khẳng định dark pattern gây ra việc rớt khách.',
-    analyzePartial: 'Một phần phân tích chưa tải được; các kết luận còn lại vẫn dựa trên dữ liệu thật. Bấm Phân tích lại để thử lại.',
-    advancedTitle: 'Tùy chọn nâng cao (không bắt buộc)',
-    advancedNote:
-      'Chỉ mở khi cần chỉnh SLA, chi phí, người chịu trách nhiệm, giao việc khắc phục hoặc xem chi tiết từng mục. Bỏ qua phần này vẫn phân tích được đầy đủ.',
     unlocked: 'Đã kích hoạt',
     locked: 'Chưa kích hoạt',
     upgrade: 'Nâng cấp gói',
@@ -108,21 +64,6 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     actionFailed: 'Thao tác không thành công. Vui lòng thử lại.',
     loadFailed: 'Không tải được dữ liệu tính năng cao cấp.',
     loading: 'Đang tải…',
-    featTracking: 'Thu dữ liệu tự động',
-    featTrackingDesc: 'Gắn đoạn mã một lần vào website: sự kiện tự chảy về và trang tự được quét dark pattern, không cần nhập CSV hay cài extension.',
-    featAlerts: 'Cảnh báo quy trình',
-    featAlertsDesc: 'Cảnh báo khi điểm nghẽn, vi phạm SLA, hoàn tiền hoặc rớt khách vượt ngưỡng.',
-    featJourney: 'Hành trình theo nhóm & phiên rớt',
-    featJourneyDesc: 'Chuyển đổi theo thiết bị/nguồn/khu vực/sản phẩm và xem lại dòng sự kiện của phiên rớt.',
-    featStepConfig: 'Quy trình chuẩn, SLA, chi phí & người chịu trách nhiệm',
-    featStepConfigDesc: 'Khai báo bước chuẩn, thời gian SLA, chi phí mỗi đơn và người chịu trách nhiệm từng bước.',
-    featSimulation: 'Mô phỏng cải tiến',
-    featSimulationDesc: 'Ước tính thời gian và chi phí tiết kiệm nếu giảm chờ hoặc bỏ bước lặp.',
-    featRemediation: 'Khắc phục & giao việc',
-    featRemediationDesc: 'Tạo việc khắc phục từ cảnh báo/điểm nghẽn và giao cho người chịu trách nhiệm.',
-    featDarkImpact: 'Tác động dark pattern',
-    featDarkImpactDesc: 'Nối dark pattern đã xác nhận và phát hiện chờ xác nhận (sơ bộ) với bước rớt khách và doanh thu có thể mất (ước tính).',
-    trackingTitle: 'Thu dữ liệu tự động',
     trackingNote:
       'Gắn đoạn mã vào website của chính bạn — gắn được mã đã chứng minh bạn có quyền quản trị website, không cần xác thực riêng. Một lần gắn mã, hệ thống tự thu sự kiện và tự quét dark pattern trên các trang có mã; phát hiện được đánh giá tác động sơ bộ ngay và chờ bạn xác nhận/bác bỏ ở mục Dark Pattern khi cần. Extension chỉ còn cần cho trang chưa gắn mã hoặc khi muốn quét thủ công. Hệ thống chỉ nhận dữ liệu có khóa đúng và tên miền khớp website đã khai báo. Nếu khóa bị lộ, hãy tạo khóa mới hoặc thu hồi khóa cũ.',
     keyPrefix: 'Khóa hiện tại',
@@ -145,38 +86,6 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     copied: 'Đã sao chép',
     copyFailed: 'Không sao chép tự động được — hãy chọn và sao chép thủ công.',
     status: 'Trạng thái',
-    alertBottleneck: 'Điểm nghẽn {from} → {to} chiếm {share}% tổng thời gian chờ',
-    alertSla: 'Bước {activity} chờ trung vị {median} phút, vượt SLA {sla} phút',
-    alertRefund: 'Tỷ lệ hoàn tiền {rate}% số đơn hoàn tất',
-    alertDropoff: '{rate}% đơn rớt giữa {from} và {to}',
-    alertGeneric: 'Cảnh báo quy trình',
-    journeyTitle: 'Hành trình theo nhóm & phiên rớt',
-    journeyNote:
-      'Phiên được tách khi không hoạt động quá 30 phút và chỉ tính sự kiện hành trình mua hàng; các bước xác nhận, đóng gói, giao hàng, hoàn tiền, hỗ trợ sau mua không tạo phiên rớt. Dòng thời gian phiên rớt là phát lại các sự kiện đã lưu theo thứ tự, không phải video hay bản ghi màn hình. Chỉ hiện nhóm có dữ liệu thuộc tính trong sự kiện.',
-    totalSessions: 'Tổng số phiên',
-    completedSessions: 'Phiên hoàn tất',
-    conversionRate: 'Tỷ lệ chuyển đổi',
-    dimension: 'Nhóm theo',
-    segmentValue: 'Giá trị',
-    sessions: 'Phiên',
-    completed: 'Hoàn tất',
-    dimDevice: 'Thiết bị',
-    dimSource: 'Nguồn',
-    dimRegion: 'Khu vực',
-    dimProduct: 'Sản phẩm',
-    unknownValue: 'Không rõ',
-    noSegments: 'Chưa có thuộc tính thiết bị/nguồn/khu vực/sản phẩm trong sự kiện nên chưa chia nhóm được.',
-    droppedTitle: 'Phiên rớt gần đây',
-    noDropped: 'Không có phiên rớt nào.',
-    lastActivity: 'Bước cuối',
-    endedAt: 'Kết thúc',
-    funnelReached: 'Bước phễu đã tới',
-    viewTimeline: 'Xem dòng sự kiện',
-    hideTimeline: 'Ẩn dòng sự kiện',
-    pageUrl: 'Trang',
-    stepConfigTitle: 'Quy trình chuẩn, SLA, chi phí & người chịu trách nhiệm',
-    stepConfigNote:
-      'Khai báo các bước chính theo thứ tự chuẩn. SLA là thời gian chờ tối đa vào bước (phút); chi phí mỗi đơn dùng cho mô phỏng và ước tính. Để trống nếu chưa khai báo.',
     activity: 'Hoạt động',
     slaMinutes: 'SLA (phút)',
     costPerCase: 'Chi phí/đơn (₫)',
@@ -189,68 +98,178 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     stepsSaved: 'Đã lưu quy trình chuẩn.',
     stepsInvalid:
       'Kiểm tra lại: hoạt động không được trống hoặc trùng nhau, SLA phải lớn hơn 0, chi phí không được âm.',
-    simulationTitle: 'Mô phỏng cải tiến',
-    simulationNote:
-      'Kết quả là ước tính từ dữ liệu chờ hiện tại, không phải cam kết tiết kiệm thực tế.',
-    transition: 'Chuyển đổi (từ điểm nghẽn)',
-    noTransitions: 'Chưa có dữ liệu điểm nghẽn; hãy chọn bước đầu và bước cuối thủ công.',
-    fromStep: 'Từ bước',
-    toStep: 'Đến bước',
-    waitReduction: 'Giảm thời gian chờ (%)',
-    removeRepeats: 'Bỏ các lần lặp bước',
-    runSimulation: 'Chạy mô phỏng',
-    simInvalid: 'Tỷ lệ giảm chờ phải từ 0 đến 100 và hai bước phải khác nhau.',
-    simTransitionCount: 'Số lần chuyển đổi',
-    simCurrentWait: 'Tổng chờ hiện tại',
-    simSaved: 'Ước tính tiết kiệm thời gian',
-    simNewWait: 'Tổng chờ ước tính sau cải tiến',
-    simRepeatSaved: 'Ước tính tiết kiệm nhờ bỏ lặp',
-    simCostSaved: 'Ước tính tiết kiệm chi phí',
-    simNoCost: 'Chưa cấu hình chi phí mỗi đơn cho bước này nên chưa ước tính được chi phí tiết kiệm.',
-    remediationTitle: 'Khắc phục & giao việc',
-    remediationNote:
-      'Tạo việc khắc phục từ cảnh báo đang mở hoặc điểm nghẽn lớn nhất, giao cho người chịu trách nhiệm của bước liên quan (nếu đã cấu hình).',
     dueInDays: 'Hạn hoàn thành (số ngày)',
-    createRemediation: 'Tạo việc khắc phục',
     remediationInvalid: 'Hạn hoàn thành phải từ 1 đến 365 ngày.',
     remediationCreated: 'Đã tạo việc khắc phục và giao việc.',
     remediationExists: 'Việc khắc phục cho vấn đề này đã tồn tại, không tạo trùng.',
     remediationDue: 'Hạn',
     remediationAssignee: 'Người được giao',
     viewRecommendations: 'Xem trong mục Khuyến nghị',
-    darkTitle: 'Tác động dark pattern lên bước rớt',
-    darkNote:
-      'Phát hiện chờ xác nhận được đánh giá ngay dưới nhãn sơ bộ; bạn có thể xác nhận/bác bỏ sau để chốt kết quả. Doanh thu có thể mất là ước tính từ giá trị đơn trung bình và số đơn rớt sau bước trùng dark pattern. Đây là quan sát trùng vị trí, không khẳng định dark pattern gây ra việc rớt khách.',
     avgOrderValue: 'Giá trị đơn trung bình',
-    completedWithRevenue: 'Đơn hoàn tất có dữ liệu doanh thu',
-    noRevenueData: 'Chưa có dữ liệu doanh thu nên chưa ước tính được doanh thu có thể mất.',
-    finding: 'Phát hiện',
-    matchedStep: 'Bước trùng',
-    reachedStep: 'Đơn tới bước',
-    droppedAfter: 'Đơn rớt sau bước',
-    dropRate: 'Tỷ lệ rớt sau bước',
-    revenueAtRisk: 'Doanh thu có thể mất (ước tính)',
-    noDarkItems: 'Chưa có phát hiện dark pattern nào đang được đánh giá cho website này.',
-    darkSummary:
-      'Đã tìm thấy {total} phát hiện: {unreviewed} chờ xác nhận · {confirmed} đã xác nhận · {dismissed} đã bác bỏ · {falsePositive} báo sai.',
-    darkPendingTitle: 'Đang đánh giá sơ bộ các phát hiện chờ xác nhận',
-    darkPendingBody:
-      'Có {count} phát hiện chờ xác nhận đang được nối với bước rớt và ước tính doanh thu sơ bộ ngay trong bảng dưới. Đây chưa phải kết luận chắc chắn; phát hiện đã bác bỏ hoặc báo sai không được tính.',
-    reviewFindings: 'Sang Phát hiện Dark Pattern để xác nhận/bác bỏ',
-    darkNoFindings:
-      'Chưa tìm thấy phát hiện dark pattern nào cho website này. Hãy gắn mã thu dữ liệu và mở các trang cần quét, hoặc quét thủ công bằng extension.',
-    darkConfirmedMapping:
-      'Đang đánh giá {evaluated} phát hiện ({unreviewed} chờ xác nhận — sơ bộ · {confirmed} đã xác nhận): {mapped} gắn được bước quy trình, {unmapped} chưa gắn được bước nên chưa tính số đơn rớt/doanh thu cho các phát hiện đó.',
-    unmappedStep: 'Chưa gắn được bước',
-    darkStatus: 'Trạng thái',
-    darkPreliminary: 'Chờ xác nhận — đánh giá sơ bộ',
-    darkConfirmed: 'Đã xác nhận',
-    darkConfidence: 'Độ tin cậy {confidence}%',
-    preliminaryShort: 'sơ bộ',
+    prepStandardNote: 'Khai báo các bước chính theo thứ tự chuẩn, kèm SLA (thời gian chờ tối đa vào bước, phút), chi phí mỗi đơn và người chịu trách nhiệm. Nhập nhanh bằng CSV hoặc sửa trực tiếp rồi bấm Lưu. Các bước gợi ý sẵn chỉ có hiệu lực sau khi bấm Lưu.',
+    csvTitle: "Nhập quy trình chuẩn bằng CSV",
+    csvNote: "Tải file CSV lên để xem trước; file chưa được lưu cho tới khi bạn áp dụng vào biểu mẫu và bấm Lưu quy trình chuẩn.",
+    csvHeadersLabel: "Dòng tiêu đề cột (bắt buộc cột activity, các cột còn lại không bắt buộc):",
+    csvColumnsHelp: "activity = tên bước (cũng nhận step) · sla_minutes = SLA phút, lớn hơn 0 · cost_per_case = chi phí mỗi đơn (₫), không âm · owner_email = email thành viên tổ chức (để trống nếu chưa gán). Mỗi dòng là một bước theo thứ tự chuẩn.",
+    csvUpload: "Chọn file CSV",
+    csvPreviewTitle: "Xem trước dữ liệu CSV ({count} bước)",
+    csvPreviewNote: "Kiểm tra kỹ rồi bấm Áp dụng vào biểu mẫu. Thao tác này thay toàn bộ các bước trong biểu mẫu nhưng chưa lưu lên hệ thống.",
+    csvApply: "Áp dụng vào biểu mẫu",
+    csvDiscard: "Bỏ bản xem trước",
+    csvErrorsTitle: "File CSV chưa hợp lệ — chưa áp dụng được:",
+    csvErrEmpty: "File trống hoặc không có dòng dữ liệu nào.",
+    csvErrNoActivity: "Thiếu cột activity (hoặc step) trong dòng tiêu đề.",
+    csvErrUnknownHeader: "Cột không nhận diện được: {column}. Chỉ dùng activity, sla_minutes, cost_per_case, owner_email.",
+    csvErrDupHeader: "Cột bị trùng trong dòng tiêu đề: {column}.",
+    csvErrRowActivity: "Dòng {row}: tên bước (activity) đang trống.",
+    csvErrRowDuplicate: "Dòng {row}: bước “{activity}” bị trùng với dòng trước.",
+    csvErrRowNumber: "Dòng {row}: giá trị {field} không hợp lệ (“{value}”).",
+    csvErrRowOwner: "Dòng {row}: owner_email “{email}” không khớp email thành viên nào của tổ chức.",
+    csvErrRowExtraCells: "Dòng {row}: có nhiều ô hơn số cột tiêu đề.",
+    csvErrTooManyRows: "File có quá {max} bước; hãy chia nhỏ hoặc rút gọn quy trình chuẩn.",
+    csvErrMembers: "Chưa tải được danh sách thành viên nên chưa kiểm tra được owner_email. Hãy thử lại sau ít phút.",
+    csvApplied: "Đã áp dụng CSV vào biểu mẫu. Kiểm tra lại rồi bấm Lưu quy trình chuẩn để lưu thật.",
+    csvOwnerEmail: "Email người chịu trách nhiệm",
+    csvRow: "Dòng",
+    activityLocalName: "Tên hiển thị: {name}",
+    comparisonLoading: "Đang tải kết quả so sánh…",
+    comparisonFailed: "Không tải được kết quả so sánh quy trình.",
+    conclusionTitle: "Kết luận quan trọng nhất",
+    conclusionTopIssue: 'Vấn đề ưu tiên cao nhất: {title}. Xem bằng chứng và nguyên nhân có thể ở danh sách vấn đề bên dưới, giải pháp tương ứng ở mục Giải pháp.',
+    conclusionNoIssue: "Chưa thấy khác biệt đáng kể giữa quy trình chuẩn và thực tế trong dữ liệu hiện có.",
+    conclusionMissingStandard: 'Chưa khai báo quy trình chuẩn ở phần Chuẩn bị phía trên nên chưa so sánh được. Hãy khai báo hoặc nhập CSV rồi bấm Làm mới phân tích.',
+    conclusionMissingEvents: 'Chưa có dữ liệu sự kiện thực tế nên chưa so sánh được. Hãy gắn mã thu dữ liệu ở phần Chuẩn bị phía trên hoặc nhập CSV sự kiện ở Quản lý dữ liệu.',
+    conclusionMissingBoth: 'Chưa có quy trình chuẩn và chưa có dữ liệu sự kiện. Bổ sung cả hai ở phần Chuẩn bị phía trên trước.',
+    alertCountLine: "Cảnh báo quy trình đang mở: {count}.",
+    alertEvalFailed: "Chưa đánh giá được cảnh báo (có thể do quyền của tài khoản); kết quả so sánh bên dưới vẫn dùng dữ liệu thật.",
+    summaryCases: "Đơn/phiên gốc",
+    summaryEvents: "Sự kiện",
+    summaryStandardSteps: "Bước chuẩn",
+    summaryActualSteps: "Bước thực tế",
+    summarySkipped: "Đơn bỏ qua bước chuẩn",
+    summaryUnexpected: "Bước ngoài chuẩn",
+    summaryBackwardRepeat: "Chuyển đổi ngược / lặp",
+    summarySlaBreach: "Bước vượt SLA",
+    summaryIssues: "Vấn đề phát hiện",
+    standardFlowTitle: "Quy trình chuẩn (khai báo)",
+    actualFlowTitle: "Quy trình thực tế (dữ liệu thật)",
+    noStandardBody: 'Chưa khai báo quy trình chuẩn. Khai báo ở phần Chuẩn bị phía trên (nhập CSV hoặc điền biểu mẫu) rồi quay lại đây.',
+    noEventsBody: 'Chưa có sự kiện thực tế. Gắn mã thu dữ liệu ở phần Chuẩn bị phía trên hoặc nhập CSV sự kiện ở Quản lý dữ liệu.',
+    badgeNotInActual: "Chưa thấy trong dữ liệu thực tế",
+    badgeUnexpected: "Ngoài quy trình chuẩn",
+    badgeDarkIssue: "Có dark pattern trùng bước rớt",
+    badgeBackward: "Đi ngược",
+    badgeRepeat: "Lặp bước",
+    badgeNonStandardTransition: "Ngoài chuẩn",
+    badgeBottleneck: "Điểm nghẽn",
+    casesReachedShort: "{count} đơn tới bước",
+    droppedAfterShort: "rớt sau bước {count} ({rate})",
+    medianWaitInto: "Chờ trung vị vào bước: {duration}",
+    transitionsTitle: "Chuyển đổi thực tế giữa các bước",
+    transitionMeta: "{count} lần · chờ trung vị {median} · chiếm {share} tổng thời gian chờ",
+    issuesStateTitle: 'Khác biệt & vấn đề phát hiện',
+    issuesStateNote: 'Nguyên nhân là giả thuyết dựa trên bằng chứng, chưa phải kết luận chắc chắn. Giải pháp tương ứng nằm ở mục Giải pháp bên dưới.',
+    noIssues: "Không có vấn đề nào được phát hiện từ dữ liệu hiện có.",
+    severityCritical: "Mức độ: Rất nghiêm trọng",
+    severityHigh: "Mức độ: Nghiêm trọng",
+    severityMedium: "Mức độ: Trung bình",
+    severityLow: "Mức độ: Nhẹ",
+    severityUnknown: "Mức độ: Cần rà soát",
+    priorityLine: "Ưu tiên: {label} (điểm {score})",
+    priorityCritical: "Rất cao",
+    priorityHigh: "Cao",
+    priorityMedium: "Trung bình",
+    priorityLow: "Thấp",
+    evidenceTitle: "Bằng chứng",
+    causesTitle: "Nguyên nhân có thể (giả thuyết)",
+    actionsTitle: "Giải pháp đề xuất",
+    impactTitle: "Tác động dự kiến (ước tính)",
+    impactAssumption: "Kịch bản giả định cải thiện {rate} theo bằng chứng hiện có; đây là ước tính để cân nhắc, không phải cam kết kết quả.",
+    impactSavedTime: "Thời gian chờ có thể tiết kiệm",
+    impactCostSaved: "Chi phí có thể tiết kiệm",
+    impactRecoveredCases: "Đơn có thể giữ lại",
+    impactRecoveredRevenue: "Doanh thu có thể giữ lại",
+    impactNoEstimate: "Chưa đủ dữ liệu (chi phí/doanh thu) để ước tính tác động bằng số.",
+    issueOwner: "Người chịu trách nhiệm: {name}",
+    ownerConfigured: "đã cấu hình trong quy trình chuẩn",
+    findingsLine: "Phát hiện dark pattern liên quan: {total} ({preliminary} chờ xác nhận — sơ bộ · {confirmed} đã xác nhận)",
+    remediationFromBottleneck: "Tạo việc khắc phục",
+    remediationBottleneckNote: 'Việc khắc phục được tạo từ điểm nghẽn/cảnh báo đang mở lớn nhất hiện tại, không riêng vấn đề này; hệ thống chưa tạo được việc riêng cho từng vấn đề so sánh. Người được giao là người chịu trách nhiệm của bước liên quan nếu đã cấu hình.',
+    statusOpen: "Đang mở",
+    statusResolved: "Đã xử lý",
+    statusDismissed: "Đã bỏ qua",
+    issue_skipped_standard_step: "Đơn bỏ qua bước chuẩn “{step}”",
+    issue_unexpected_step: "Bước ngoài quy trình chuẩn: “{step}”",
+    issue_backward_or_repeat: "Khách đi ngược hoặc lặp bước: {from} → {to}",
+    issue_sla_breach: "Bước “{step}” vượt SLA chờ",
+    issue_bottleneck: "Điểm nghẽn chờ lâu: {from} → {to}",
+    issue_dark_pattern_drop: "Dark pattern trùng bước khách rớt: “{step}”",
+    issue_dark_pattern_unmapped: "Dark pattern chưa gắn được bước quy trình",
+    issue_generic: "Vấn đề quy trình cần rà soát",
+    cause_standard_unrealistic: "Quy trình chuẩn đặt kỳ vọng chưa thực tế so với cách khách/nhân viên thật sự vận hành.",
+    cause_standard_complex: "Quy trình chuẩn quá nhiều bước hoặc rườm rà khiến khách/nhân viên bỏ qua.",
+    cause_execution_not_followed: "Nhân viên hoặc hệ thống chưa thực hiện đúng quy trình chuẩn đã khai báo.",
+    cause_customer_backtracking: "Khách quay lại bước trước để kiểm tra/sửa thông tin.",
+    cause_staff_rework: "Nhân viên phải làm lại bước trước do lỗi hoặc thiếu thông tin.",
+    cause_dark_pattern_trust: "Dark pattern tại bước này có thể làm khách mất niềm tin và dừng lại.",
+    cause_capacity_or_handoff: "Năng lực xử lý hoặc bàn giao giữa các bước chưa đủ, gây chờ lâu.",
+    cause_unclear_information: "Thông tin ở bước này chưa rõ khiến khách/nhân viên phải quay lại hoặc chờ xác nhận.",
+    action_simplify_standard: "Đơn giản hóa quy trình chuẩn cho khớp thực tế vận hành.",
+    action_remove_or_merge_step: "Bỏ hoặc gộp bước này với bước kề bên.",
+    action_enforce_or_train: "Nhắc/đào tạo nhân viên thực hiện đúng bước và kiểm tra việc tuân thủ.",
+    action_fix_navigation: "Sửa điều hướng/luồng thao tác để khách không phải quay lại bước trước.",
+    action_automate_handoff: "Tự động hóa bàn giao giữa hai bước để giảm chờ.",
+    action_increase_capacity: "Tăng năng lực xử lý tại bước nghẽn (nhân sự hoặc hệ thống).",
+    action_remove_dark_pattern: "Gỡ hoặc sửa dark pattern tại bước này rồi đo lại tỷ lệ rớt.",
+    action_clarify_information: "Làm rõ thông tin/giá/phí tại bước này trước khi khách quyết định.",
+    action_review_step: "Rà soát lại bước này cùng người chịu trách nhiệm để xác nhận nguyên nhân.",
+    action_map_dark_pattern_step: "Gắn phát hiện dark pattern vào đúng bước quy trình để đo tác động.",
+    ev_affected_cases: "Số đơn bị ảnh hưởng",
+    ev_denominator_cases: "Tổng số đơn xét",
+    ev_affected_rate: "Tỷ lệ đơn bị ảnh hưởng",
+    ev_event_count: "Số sự kiện",
+    ev_transition_count: "Số lần chuyển đổi",
+    ev_median_wait_seconds: "Chờ trung vị",
+    ev_total_wait_seconds: "Tổng thời gian chờ",
+    ev_share_of_total_wait: "Tỷ trọng trong tổng chờ",
+    ev_sla_minutes: "SLA khai báo",
+    ev_median_wait_minutes: "Chờ trung vị",
+    ev_breach_cases: "Số đơn vượt SLA",
+    ev_breach_rate: "Tỷ lệ vượt SLA",
+    ev_cases_reached: "Đơn tới bước",
+    ev_cases_dropped_after: "Đơn rớt sau bước",
+    ev_drop_rate_after: "Tỷ lệ rớt sau bước",
+    ev_revenue_at_risk_estimate: "Doanh thu có thể mất (ước tính)",
+    ev_average_order_value: "Giá trị đơn trung bình",
+    ev_finding_count: "Số phát hiện dark pattern",
+    prepTitle: 'Chuẩn bị dữ liệu',
+    prepNote: 'Chỉ cần hai đầu vào: kết nối website để thu dữ liệu thật và khai báo quy trình chuẩn. Phân tích nằm ở hai mục Thực trạng hiện tại và Giải pháp bên dưới.',
+    prepTrackingTitle: 'Kết nối website (mã thu dữ liệu)',
+    prepStandardTitle: 'Quy trình chuẩn (khai báo hoặc nhập CSV)',
+    editStandard: 'Sửa quy trình chuẩn',
+    collapseStandard: 'Thu gọn',
+    standardDeclared: 'Đã khai báo {count} bước chuẩn. Mở Sửa quy trình chuẩn để xem hoặc thay đổi.',
+    standardNotDeclared: 'Chưa khai báo quy trình chuẩn đã lưu. Các bước gợi ý trong biểu mẫu chỉ có hiệu lực sau khi bấm Lưu.',
+    currentTitle: 'Thực trạng hiện tại',
+    currentNote: 'Đối chiếu quy trình chuẩn đã khai báo với dữ liệu sự kiện thật: khác biệt, chỉ số, dark pattern tại bước rớt, bằng chứng và nguyên nhân có thể.',
+    solutionsTitle: 'Giải pháp',
+    solutionsNote: 'Mỗi giải pháp ứng với một vấn đề ở mục Thực trạng hiện tại, kèm tác động dự kiến theo kịch bản, ưu tiên, người chịu trách nhiệm và cách đo lại kết quả.',
+    noSolutions: 'Chưa có vấn đề nào cần giải pháp trong dữ liệu hiện có.',
+    solutionsMissing: 'Chưa đề xuất được giải pháp vì chưa đủ quy trình chuẩn hoặc dữ liệu sự kiện thực tế. Bổ sung ở phần Chuẩn bị dữ liệu phía trên.',
+    refreshAnalysis: 'Làm mới phân tích',
+    measureTitle: 'Đo lại kết quả',
+    evidenceBasis: 'Căn cứ bằng chứng: {basis}',
+    noTaskNote: 'Hệ thống chưa tạo được việc riêng cho vấn đề này; người chịu trách nhiệm thực hiện giải pháp trên và đo lại theo kế hoạch dưới đây.',
+    measure_skipped_standard_step: 'Sau khi sửa, đo lại tỷ lệ đơn bỏ qua bước này, tỷ lệ hoàn tất đơn và doanh thu trên mỗi đơn trong cùng kỳ so sánh.',
+    measure_unexpected_step: 'Sau khi sửa, đo lại số và tỷ lệ đơn đi qua bước ngoài chuẩn này cùng tỷ lệ hoàn tất đơn.',
+    measure_backward_or_repeat: 'Sau khi sửa, đo lại số lần đi ngược/lặp bước này và thời gian hoàn tất đơn trung vị.',
+    measure_sla_breach: 'Sau khi sửa, đo lại thời gian chờ trung vị vào bước so với SLA và tỷ lệ đơn vượt SLA.',
+    measure_bottleneck: 'Sau khi sửa, đo lại thời gian chờ trung vị và tỷ trọng trong tổng thời gian chờ của chuyển đổi này, cùng tỷ lệ rớt sau bước.',
+    measure_dark_pattern_drop: 'Sau khi gỡ/sửa dark pattern và xác nhận hoặc bác bỏ phát hiện, đo lại tỷ lệ rớt sau bước, tỷ lệ chuyển đổi và doanh thu giữ lại.',
+    measure_dark_pattern_unmapped: 'Sau khi gắn phát hiện vào đúng bước, đo lại tỷ lệ rớt sau bước đó và số phát hiện chưa gắn được bước.',
+    measure_generic: 'Sau khi sửa, đo lại chỉ số bằng chứng của vấn đề này và tỷ lệ hoàn tất đơn trong cùng kỳ so sánh.',
   },
   en: {
-    currentPremium: 'Step 2 — Premium',
-    step1Title: 'Step 1 — Automatic data collection',
     dataReady: 'Data: {events} events · {cases} cases · latest {latest}',
     dataEmpty: 'Data: no events yet',
     connectionPremiumInactive: 'Not connected — Premium is not activated',
@@ -267,43 +286,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
       'TrustCheckout has received data from the website, most recently at {time}. Receiving no new data since then does not mean the connection is lost.',
     connectionConnectedNoTime:
       'TrustCheckout has received data from the website with the current key.',
-    keyConclusion: 'Most important conclusion',
-    coreDifference: 'Unlike the standard view of imported data, Premium collects new data automatically, scans your tagged pages for dark patterns, alerts on anomalies and quantifies dark-pattern impact.',
-    extraTools: 'Extra tools (open only when needed)',
-    nextActions: 'Next actions',
-    evidence: 'Evidence',
-    showDetails: 'View details',
-    hideDetails: 'Hide details',
-    missingData: 'Not enough data to conclude this part.',
-    premiumNote:
-      'One action is enough: click Analyze now and the system checks alerts, the customer journey, a default improvement simulation and dark-pattern impact from the data already available. No extra configuration is needed.',
-    analyzeNow: 'Analyze now',
     analyzing: 'Analyzing…',
-    analyzeAgain: 'Analyze again',
-    analyzeHow:
-      'The system uses this website’s existing event data (from an imported CSV or the tracking snippet). You fill in no forms: alerts are checked against the default thresholds, the journey is computed from purchase sessions, the simulation tries cutting waiting time by 20% on the most congested transition, and confirmed plus awaiting-review dark patterns (preliminary) are matched against the drop-off step.',
-    noDataTitle: 'No data to analyze yet',
-    noDataBody:
-      'Pick just one of two ways: import an event CSV in Data Management, or create a tracking key and add the snippet to your website — one snippet and events flow in automatically while pages are scanned for dark patterns, no extension needed. Then come back here and click Analyze now.',
-    importCsv: 'Import a CSV in Data Management',
-    createTracking: 'Create a tracking key',
-    resultTitle: 'Conclusion from the current data',
-    resultAlerts: 'Alerts needing attention',
-    resultAlertsNone: 'No alert crosses the default thresholds. No unusual bottleneck, refund or drop-off signal was found under these thresholds.',
-    resultAlertsSome: '{count} alert(s) are open. Most important: {title}. Next step: open Advanced options → Remediation & assignment if you want to assign an owner.',
-    resultJourney: 'Customer journey',
-    resultJourneyBody: '{sessions} purchase sessions, {completed} completed, conversion rate {rate}. Next step: review dropped sessions under Advanced options to see where customers stop.',
-    resultJourneyNone: 'Purchase sessions cannot be computed from the current data yet.',
-    resultSimulation: 'Default improvement simulation',
-    resultSimulationBody: 'Cutting waiting time by 20% on {from} → {to} would save an estimated {saved} of the current {current} total wait. This is an estimate from real data, not a guarantee.',
-    resultSimulationNone: 'There is no transition to simulate yet.',
-    resultDark: 'Dark-pattern impact',
-    resultDarkNone: 'No confirmed or awaiting-review dark pattern matches a drop-off step yet, so no impact can be concluded.',
-    resultDarkSome: '{title} matches the {step} step: {dropped}/{reached} cases drop after it ({rate}). This is observed co-location; it does not claim the pattern caused the drop-off.',
-    analyzePartial: 'Part of the analysis could not be loaded; the remaining conclusions still come from real data. Click Analyze again to retry.',
-    advancedTitle: 'Advanced options (optional)',
-    advancedNote:
-      'Open this only to adjust SLA, cost, owners, assign remediation work, or view each section in detail. Skipping it still gives the full analysis.',
     unlocked: 'Activated',
     locked: 'Not activated',
     upgrade: 'Upgrade plan',
@@ -311,21 +294,6 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     actionFailed: 'The action failed. Please try again.',
     loadFailed: 'Could not load the premium-feature data.',
     loading: 'Loading…',
-    featTracking: 'Automatic data collection',
-    featTrackingDesc: 'Add the snippet once: events flow in automatically and pages are scanned for dark patterns — no CSV import, no extension.',
-    featAlerts: 'Process alerts',
-    featAlertsDesc: 'Alerts when bottlenecks, SLA breaches, refunds or drop-off cross the thresholds.',
-    featJourney: 'Journey segments & dropped sessions',
-    featJourneyDesc: 'Conversion by device/source/region/product and event-timeline replay of dropped sessions.',
-    featStepConfig: 'Standard process, SLA, cost & owner',
-    featStepConfigDesc: 'Declare standard steps, SLA minutes, cost per case and the owner of each step.',
-    featSimulation: 'Improvement simulation',
-    featSimulationDesc: 'Estimate time and cost saved by cutting waiting or removing repeated steps.',
-    featRemediation: 'Remediation & assignment',
-    featRemediationDesc: 'Create a remediation task from an alert/bottleneck and assign it to the responsible person.',
-    featDarkImpact: 'Dark-pattern impact',
-    featDarkImpactDesc: 'Link confirmed and awaiting-review (preliminary) dark patterns to the drop-off step and revenue at risk (estimate).',
-    trackingTitle: 'Automatic data collection',
     trackingNote:
       'Add the snippet to your own website — being able to add it already proves you administer the site, so no separate verification is needed. One snippet collects events and auto-scans tagged pages for dark patterns; findings are assessed preliminarily right away and wait for your confirm/dismiss review under Dark Patterns when needed. The extension is only needed for untagged pages or manual scans. Only data with the correct key and a domain matching the declared website is accepted. If the key leaks, rotate or revoke it.',
     keyPrefix: 'Current key',
@@ -348,38 +316,6 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     copied: 'Copied',
     copyFailed: 'Automatic copy failed — please select and copy manually.',
     status: 'Status',
-    alertBottleneck: 'Bottleneck {from} → {to} holds {share}% of total waiting time',
-    alertSla: 'Step {activity} median wait {median} min exceeds SLA {sla} min',
-    alertRefund: 'Refund rate {rate}% of completed orders',
-    alertDropoff: '{rate}% of cases drop between {from} and {to}',
-    alertGeneric: 'Process alert',
-    journeyTitle: 'Journey segments & dropped sessions',
-    journeyNote:
-      'Sessions split after 30 minutes of inactivity and only include customer-journey events; post-purchase confirmation, packing, delivery, refund and support steps do not create dropped sessions. A dropped-session timeline replays the stored events in order; it is not a video or screen recording. Only dimensions present in event attributes are shown.',
-    totalSessions: 'Total sessions',
-    completedSessions: 'Completed sessions',
-    conversionRate: 'Conversion rate',
-    dimension: 'Grouped by',
-    segmentValue: 'Value',
-    sessions: 'Sessions',
-    completed: 'Completed',
-    dimDevice: 'Device',
-    dimSource: 'Source',
-    dimRegion: 'Region',
-    dimProduct: 'Product',
-    unknownValue: 'Unknown',
-    noSegments: 'No device/source/region/product attributes in the events yet, so segments cannot be built.',
-    droppedTitle: 'Recent dropped sessions',
-    noDropped: 'No dropped sessions.',
-    lastActivity: 'Last step',
-    endedAt: 'Ended',
-    funnelReached: 'Funnel steps reached',
-    viewTimeline: 'View event timeline',
-    hideTimeline: 'Hide event timeline',
-    pageUrl: 'Page',
-    stepConfigTitle: 'Standard process, SLA, cost & owner',
-    stepConfigNote:
-      'Declare the main steps in standard order. SLA is the maximum wait into the step (minutes); cost per case feeds simulation and estimates. Leave blank when not configured.',
     activity: 'Activity',
     slaMinutes: 'SLA (minutes)',
     costPerCase: 'Cost/case (₫)',
@@ -392,64 +328,176 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     stepsSaved: 'Standard process saved.',
     stepsInvalid:
       'Please check: activities must be non-empty and unique, SLA must be greater than 0, cost cannot be negative.',
-    simulationTitle: 'Improvement simulation',
-    simulationNote:
-      'Results are estimates from current waiting data, not a guaranteed saving.',
-    transition: 'Transition (from bottlenecks)',
-    noTransitions: 'No bottleneck data yet; pick the from/to steps manually.',
-    fromStep: 'From step',
-    toStep: 'To step',
-    waitReduction: 'Waiting-time reduction (%)',
-    removeRepeats: 'Remove repeated steps',
-    runSimulation: 'Run simulation',
-    simInvalid: 'The reduction must be between 0 and 100 and the two steps must differ.',
-    simTransitionCount: 'Transition count',
-    simCurrentWait: 'Current total wait',
-    simSaved: 'Estimated time saved',
-    simNewWait: 'Estimated total wait after improvement',
-    simRepeatSaved: 'Estimated saving from removing repeats',
-    simCostSaved: 'Estimated cost saved',
-    simNoCost: 'Cost per case is not configured for this step, so the cost saving cannot be estimated yet.',
-    remediationTitle: 'Remediation & assignment',
-    remediationNote:
-      'Create a remediation task from an open alert or the biggest bottleneck, assigned to the configured step owner when available.',
     dueInDays: 'Due in (days)',
-    createRemediation: 'Create remediation task',
     remediationInvalid: 'The due period must be between 1 and 365 days.',
     remediationCreated: 'Remediation task created and assigned.',
     remediationExists: 'A remediation task for this issue already exists; no duplicate was created.',
     remediationDue: 'Due',
     remediationAssignee: 'Assignee',
     viewRecommendations: 'View in Recommendations',
-    darkTitle: 'Dark-pattern impact on the drop-off step',
-    darkNote:
-      'Awaiting-review findings are assessed right away under a preliminary label; you can confirm or dismiss them later to firm up the result. Revenue at risk is estimated from the average order value and cases dropping after the step matching a dark pattern. This is observed co-location; it does not claim the pattern caused the drop-off.',
     avgOrderValue: 'Average order value',
-    completedWithRevenue: 'Completed cases with revenue data',
-    noRevenueData: 'No revenue data yet, so revenue at risk cannot be estimated.',
-    finding: 'Finding',
-    matchedStep: 'Matched step',
-    reachedStep: 'Cases reaching step',
-    droppedAfter: 'Cases dropped after step',
-    dropRate: 'Drop rate after step',
-    revenueAtRisk: 'Revenue at risk (estimate)',
-    noDarkItems: 'No dark-pattern findings are being evaluated for this website yet.',
-    darkSummary:
-      'Found {total} findings: {unreviewed} awaiting review · {confirmed} confirmed · {dismissed} dismissed · {falsePositive} false positives.',
-    darkPendingTitle: 'Awaiting-review findings are being assessed preliminarily',
-    darkPendingBody:
-      '{count} awaiting-review finding(s) are already linked to a drop-off step with preliminary revenue estimates in the table below. This is not a certain conclusion; dismissed and false-positive findings are excluded.',
-    reviewFindings: 'Confirm/dismiss in Dark Pattern Findings',
-    darkNoFindings:
-      'No dark-pattern findings for this website yet. Add the tracking snippet and open the pages to scan, or scan manually with the extension.',
-    darkConfirmedMapping:
-      'Evaluating {evaluated} finding(s) ({unreviewed} awaiting review — preliminary · {confirmed} confirmed): {mapped} map to a process step, {unmapped} do not map to a step yet, so dropped cases/revenue are not calculated for those findings.',
-    unmappedStep: 'No process step matched',
-    darkStatus: 'Status',
-    darkPreliminary: 'Awaiting review — preliminary assessment',
-    darkConfirmed: 'Confirmed',
-    darkConfidence: 'Confidence {confidence}%',
-    preliminaryShort: 'preliminary',
+    prepStandardNote: 'Declare the main steps in standard order, with SLA (maximum wait into the step, minutes), cost per case and owner. Import quickly by CSV or edit directly, then click Save. Suggested steps only take effect after you click Save.',
+    csvTitle: "Import the standard process by CSV",
+    csvNote: "Upload a CSV to preview it; nothing is saved until you apply it to the form and click Save standard process.",
+    csvHeadersLabel: "Header row (activity is required, the rest are optional):",
+    csvColumnsHelp: "activity = step name (step is also accepted) · sla_minutes = SLA in minutes, greater than 0 · cost_per_case = cost per case (₫), not negative · owner_email = organization member email (leave blank if unassigned). Each row is one step in standard order.",
+    csvUpload: "Choose CSV file",
+    csvPreviewTitle: "CSV preview ({count} steps)",
+    csvPreviewNote: "Check it, then click Apply to form. This replaces all steps in the form but does not save anything yet.",
+    csvApply: "Apply to form",
+    csvDiscard: "Discard preview",
+    csvErrorsTitle: "The CSV is not valid yet — it cannot be applied:",
+    csvErrEmpty: "The file is empty or has no data rows.",
+    csvErrNoActivity: "Missing the activity (or step) column in the header row.",
+    csvErrUnknownHeader: "Unrecognized column: {column}. Use only activity, sla_minutes, cost_per_case, owner_email.",
+    csvErrDupHeader: "Duplicated column in the header row: {column}.",
+    csvErrRowActivity: "Row {row}: the step name (activity) is empty.",
+    csvErrRowDuplicate: "Row {row}: step “{activity}” duplicates an earlier row.",
+    csvErrRowNumber: "Row {row}: the {field} value is invalid (“{value}”).",
+    csvErrRowOwner: "Row {row}: owner_email “{email}” does not match any organization member email.",
+    csvErrRowExtraCells: "Row {row}: more cells than header columns.",
+    csvErrTooManyRows: "The file has more than {max} steps; split it or shorten the standard process.",
+    csvErrMembers: "The member list could not be loaded, so owner_email cannot be checked yet. Please try again shortly.",
+    csvApplied: "CSV applied to the form. Check it, then click Save standard process to actually save.",
+    csvOwnerEmail: "Owner email",
+    csvRow: "Row",
+    activityLocalName: "Display name: {name}",
+    comparisonLoading: "Loading the comparison…",
+    comparisonFailed: "Could not load the process comparison.",
+    conclusionTitle: "Most important conclusion",
+    conclusionTopIssue: 'Highest-priority issue: {title}. See the evidence and possible causes in the issue list below, and the matching solution under Solutions.',
+    conclusionNoIssue: "No significant difference between the standard and actual process in the current data.",
+    conclusionMissingStandard: 'No standard process declared in the preparation area above yet, so there is nothing to compare. Declare it or import a CSV, then click Refresh analysis.',
+    conclusionMissingEvents: 'No actual event data yet, so there is nothing to compare. Add the tracking snippet in the preparation area above or import an event CSV in Data Management.',
+    conclusionMissingBoth: 'No standard process and no event data yet. Add both in the preparation area above first.',
+    alertCountLine: "Open process alerts: {count}.",
+    alertEvalFailed: "Alerts could not be evaluated (possibly due to account permissions); the comparison below still uses real data.",
+    summaryCases: "Cases",
+    summaryEvents: "Events",
+    summaryStandardSteps: "Standard steps",
+    summaryActualSteps: "Actual steps",
+    summarySkipped: "Cases skipping a standard step",
+    summaryUnexpected: "Steps outside the standard",
+    summaryBackwardRepeat: "Backward / repeat transitions",
+    summarySlaBreach: "Steps breaching SLA",
+    summaryIssues: "Issues found",
+    standardFlowTitle: "Standard process (declared)",
+    actualFlowTitle: "Actual process (real data)",
+    noStandardBody: 'No standard process declared yet. Declare it in the preparation area above (CSV import or the form), then come back here.',
+    noEventsBody: 'No actual events yet. Add the tracking snippet in the preparation area above or import an event CSV in Data Management.',
+    badgeNotInActual: "Not seen in actual data",
+    badgeUnexpected: "Outside the standard process",
+    badgeDarkIssue: "Dark pattern at a drop-off step",
+    badgeBackward: "Backward",
+    badgeRepeat: "Repeat",
+    badgeNonStandardTransition: "Outside standard",
+    badgeBottleneck: "Bottleneck",
+    casesReachedShort: "{count} cases reach this step",
+    droppedAfterShort: "{count} drop after ({rate})",
+    medianWaitInto: "Median wait into step: {duration}",
+    transitionsTitle: "Actual transitions between steps",
+    transitionMeta: "{count} times · median wait {median} · {share} of total waiting time",
+    issuesStateTitle: 'Differences & issues found',
+    issuesStateNote: 'Causes are hypotheses based on the evidence, not certain conclusions. The matching solutions are in the Solutions section below.',
+    noIssues: "No issues were found in the current data.",
+    severityCritical: "Severity: Critical",
+    severityHigh: "Severity: High",
+    severityMedium: "Severity: Medium",
+    severityLow: "Severity: Low",
+    severityUnknown: "Severity: Needs review",
+    priorityLine: "Priority: {label} (score {score})",
+    priorityCritical: "Critical",
+    priorityHigh: "High",
+    priorityMedium: "Medium",
+    priorityLow: "Low",
+    evidenceTitle: "Evidence",
+    causesTitle: "Possible causes (hypotheses)",
+    actionsTitle: "Recommended actions",
+    impactTitle: "Predicted impact (estimate)",
+    impactAssumption: "Scenario assuming a {rate} improvement on the current evidence; this is an estimate for consideration, not a guaranteed result.",
+    impactSavedTime: "Waiting time that could be saved",
+    impactCostSaved: "Cost that could be saved",
+    impactRecoveredCases: "Cases that could be retained",
+    impactRecoveredRevenue: "Revenue that could be retained",
+    impactNoEstimate: "Not enough data (cost/revenue) to estimate the impact in numbers yet.",
+    issueOwner: "Owner: {name}",
+    ownerConfigured: "configured in the standard process",
+    findingsLine: "Related dark-pattern findings: {total} ({preliminary} awaiting review — preliminary · {confirmed} confirmed)",
+    remediationFromBottleneck: "Create remediation task",
+    remediationBottleneckNote: 'The task is created from the current biggest bottleneck/open alert, not from this specific issue; the system cannot create a separate task per comparison issue yet. It is assigned to the configured owner of the related step when available.',
+    statusOpen: "Open",
+    statusResolved: "Resolved",
+    statusDismissed: "Dismissed",
+    issue_skipped_standard_step: "Cases skip the standard step “{step}”",
+    issue_unexpected_step: "Step outside the standard process: “{step}”",
+    issue_backward_or_repeat: "Customers go backward or repeat steps: {from} → {to}",
+    issue_sla_breach: "Step “{step}” breaches the waiting SLA",
+    issue_bottleneck: "Long-wait bottleneck: {from} → {to}",
+    issue_dark_pattern_drop: "Dark pattern at the drop-off step: “{step}”",
+    issue_dark_pattern_unmapped: "Dark pattern not mapped to a process step yet",
+    issue_generic: "Process issue to review",
+    cause_standard_unrealistic: "The standard process sets expectations that do not match how customers/staff actually operate.",
+    cause_standard_complex: "The standard process has too many or overly convoluted steps, so customers/staff skip them.",
+    cause_execution_not_followed: "Staff or the system are not following the declared standard process.",
+    cause_customer_backtracking: "Customers go back to an earlier step to check or fix information.",
+    cause_staff_rework: "Staff must redo an earlier step because of errors or missing information.",
+    cause_dark_pattern_trust: "A dark pattern at this step may erode trust and make customers stop.",
+    cause_capacity_or_handoff: "Processing capacity or the handoff between steps is insufficient, causing long waits.",
+    cause_unclear_information: "Information at this step is unclear, forcing customers/staff to go back or wait for confirmation.",
+    action_simplify_standard: "Simplify the standard process to match real operations.",
+    action_remove_or_merge_step: "Remove this step or merge it with a neighbouring step.",
+    action_enforce_or_train: "Remind/train staff to perform the step and check compliance.",
+    action_fix_navigation: "Fix navigation/flow so customers do not need to go back.",
+    action_automate_handoff: "Automate the handoff between the two steps to cut waiting.",
+    action_increase_capacity: "Increase processing capacity at the bottleneck step (staff or system).",
+    action_remove_dark_pattern: "Remove or fix the dark pattern at this step, then re-measure the drop rate.",
+    action_clarify_information: "Clarify information/prices/fees at this step before customers decide.",
+    action_review_step: "Review this step with its owner to confirm the cause.",
+    action_map_dark_pattern_step: "Map the dark-pattern finding to the correct process step to measure impact.",
+    ev_affected_cases: "Affected cases",
+    ev_denominator_cases: "Cases considered",
+    ev_affected_rate: "Share of cases affected",
+    ev_event_count: "Events",
+    ev_transition_count: "Transition count",
+    ev_median_wait_seconds: "Median wait",
+    ev_total_wait_seconds: "Total waiting time",
+    ev_share_of_total_wait: "Share of total wait",
+    ev_sla_minutes: "Declared SLA",
+    ev_median_wait_minutes: "Median wait",
+    ev_breach_cases: "Cases breaching SLA",
+    ev_breach_rate: "SLA breach rate",
+    ev_cases_reached: "Cases reaching step",
+    ev_cases_dropped_after: "Cases dropping after step",
+    ev_drop_rate_after: "Drop rate after step",
+    ev_revenue_at_risk_estimate: "Revenue at risk (estimate)",
+    ev_average_order_value: "Average order value",
+    ev_finding_count: "Dark-pattern findings",
+    prepTitle: 'Prepare your data',
+    prepNote: 'Only two inputs are needed: connect the website to collect real data, and declare the standard process. The analysis is in the two sections below: Current state and Solutions.',
+    prepTrackingTitle: 'Connect the website (tracking snippet)',
+    prepStandardTitle: 'Standard process (declare or import CSV)',
+    editStandard: 'Edit standard process',
+    collapseStandard: 'Collapse',
+    standardDeclared: '{count} standard step(s) declared. Open Edit standard process to view or change them.',
+    standardNotDeclared: 'No saved standard process declared yet. Suggested steps in the form only take effect after you click Save.',
+    currentTitle: 'Current state',
+    currentNote: 'The declared standard process compared with real event data: differences, metrics, dark patterns at drop-off steps, evidence and possible causes.',
+    solutionsTitle: 'Solutions',
+    solutionsNote: 'Each solution matches one issue in Current state, with scenario-based predicted impact, priority, owner and how to measure the result.',
+    noSolutions: 'No issues need a solution in the current data.',
+    solutionsMissing: 'No solutions can be proposed yet because the standard process or actual event data is missing. Add them in the preparation area above.',
+    refreshAnalysis: 'Refresh analysis',
+    measureTitle: 'Measure the result',
+    evidenceBasis: 'Evidence basis: {basis}',
+    noTaskNote: 'The system cannot create a separate task for this issue yet; the owner carries out the solution above and re-measures using the plan below.',
+    measure_skipped_standard_step: 'After the fix, re-measure the share of cases skipping this step, the case completion rate and revenue per case over a comparable period.',
+    measure_unexpected_step: 'After the fix, re-measure how many and what share of cases pass through this non-standard step, plus the case completion rate.',
+    measure_backward_or_repeat: 'After the fix, re-measure the number of backward/repeat transitions here and the median case completion time.',
+    measure_sla_breach: 'After the fix, re-measure the median wait into the step against the SLA and the share of cases breaching the SLA.',
+    measure_bottleneck: 'After the fix, re-measure this transition’s median wait and share of total waiting time, plus the drop rate after the step.',
+    measure_dark_pattern_drop: 'After removing/fixing the dark pattern and confirming or dismissing the finding, re-measure the drop rate after the step, conversion rate and retained revenue.',
+    measure_dark_pattern_unmapped: 'After mapping the finding to the correct step, re-measure the drop rate after that step and the number of unmapped findings.',
+    measure_generic: 'After the fix, re-measure this issue’s evidence metrics and the case completion rate over a comparable period.',
   },
 }
 
@@ -475,17 +523,6 @@ const BRANCH_STEPS = [
 
 const ACTIVITY_ORDER = [...DEFAULT_STEPS, ...BRANCH_STEPS]
 
-function sortActivities(activities: string[]): string[] {
-  return [...activities].sort((a, b) => {
-    const ai = ACTIVITY_ORDER.indexOf(a)
-    const bi = ACTIVITY_ORDER.indexOf(b)
-    if (ai === -1 && bi === -1) return 0
-    if (ai === -1) return 1
-    if (bi === -1) return -1
-    return ai - bi
-  })
-}
-
 function defaultStepActivities(activities: string[]): string[] {
   if (activities.length === 0) return DEFAULT_STEPS
   const present = new Set(activities)
@@ -504,6 +541,64 @@ type StepRow = {
   isStandard: boolean
 }
 
+
+type CsvPreviewRow = StepRow & { ownerEmail: string; line: number }
+
+/** Small CSV parser (batch 26.59): BOM, quoted fields with embedded
+ * commas/newlines and doubled quotes, CRLF. No new dependency. */
+function parseCsv(text: string): string[][] {
+  const src = text.replace(/^\uFEFF/, '')
+  const rows: string[][] = []
+  let row: string[] = []
+  let field = ''
+  let inQuotes = false
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i]
+    if (inQuotes) {
+      if (ch === '"') {
+        if (src[i + 1] === '"') {
+          field += '"'
+          i++
+        } else {
+          inQuotes = false
+        }
+      } else {
+        field += ch
+      }
+    } else if (ch === '"' && field === '') {
+      inQuotes = true
+    } else if (ch === ',') {
+      row.push(field)
+      field = ''
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && src[i + 1] === '\n') i++
+      row.push(field)
+      field = ''
+      rows.push(row)
+      row = []
+    } else {
+      field += ch
+    }
+  }
+  if (field !== '' || row.length > 0) {
+    row.push(field)
+    rows.push(row)
+  }
+  return rows
+}
+
+/** Parse a CSV number; accepts a quoted decimal comma ("1,5"). */
+function parseCsvNumber(raw: string): number | null {
+  const cleaned = raw.trim().replace(/\s/g, '')
+  const normalized = /^-?\d+,\d+$/.test(cleaned)
+    ? cleaned.replace(',', '.')
+    : cleaned
+  if (!/^-?(\d+(\.\d+)?|\.\d+)$/.test(normalized)) return null
+  return Number(normalized)
+}
+
+const CSV_MAX_ROWS = 200
+
 export interface PremiumTransition {
   from_activity: string
   to_activity: string
@@ -516,7 +611,6 @@ export function ProcessMiningPremium({
   transitions,
   activities,
   act,
-  findingTitle,
   timeZone,
 }: {
   orgId: string
@@ -524,7 +618,6 @@ export function ProcessMiningPremium({
   transitions: PremiumTransition[]
   activities: string[]
   act: (activity: string) => string
-  findingTitle: (title: string) => string
   timeZone?: string | null
 }) {
   const { lang } = useLang()
@@ -537,7 +630,6 @@ export function ProcessMiningPremium({
     queryFn: () => processMiningApi.premiumOverview(orgId, websiteId),
   })
   const overview = overviewQ.data
-  const [openSection, setOpenSection] = useState<ProcessPremiumFeature | null>(null)
   const features = overview?.features
   const invalidateOverview = () =>
     queryClient.invalidateQueries({ queryKey: ['pm-premium-overview', orgId, websiteId] })
@@ -574,37 +666,7 @@ export function ProcessMiningPremium({
     }
   }
 
-  /* ---- alerts (evaluated behind Phân tích ngay) ---- */
-  const alertTitle = (a: ProcessAlert): string => {
-    const d = a.detail ?? {}
-    const numOf = (k: string) => (typeof d[k] === 'number' ? (d[k] as number) : null)
-    const strOf = (k: string) => (typeof d[k] === 'string' ? (d[k] as string) : '')
-    if (a.type === 'bottleneck_share' && numOf('share_of_total_wait') !== null) {
-      return s.alertBottleneck
-        .replace('{from}', act(strOf('from_activity')))
-        .replace('{to}', act(strOf('to_activity')))
-        .replace('{share}', String(Math.round((numOf('share_of_total_wait') ?? 0) * 100)))
-    }
-    if (a.type === 'sla_breach' && numOf('median_wait_minutes') !== null) {
-      return s.alertSla
-        .replace('{activity}', act(strOf('activity')))
-        .replace('{median}', (numOf('median_wait_minutes') ?? 0).toFixed(1))
-        .replace('{sla}', String(numOf('sla_minutes') ?? '—'))
-    }
-    if (a.type === 'refund_rate' && numOf('refund_rate') !== null) {
-      return s.alertRefund.replace(
-        '{rate}',
-        String(Math.round((numOf('refund_rate') ?? 0) * 100)),
-      )
-    }
-    if (a.type === 'step_dropoff' && numOf('drop_rate') !== null) {
-      return s.alertDropoff
-        .replace('{rate}', String(Math.round((numOf('drop_rate') ?? 0) * 100)))
-        .replace('{from}', act(strOf('from_activity')))
-        .replace('{to}', act(strOf('to_activity')))
-    }
-    return lang === 'en' ? a.title : s.alertGeneric
-  }
+  /* ---- alerts (evaluated behind Refresh analysis) ---- */
   const statusLabel = (status: string) =>
     status === 'open'
       ? s.statusOpen
@@ -614,29 +676,11 @@ export function ProcessMiningPremium({
           ? s.statusDismissed
           : status
 
-  /* ---- journey segments ---- */
-  const journeyQ = useQuery({
-    queryKey: ['pm-premium-journey', orgId, websiteId],
-    queryFn: () => processMiningApi.journeySegments(orgId, websiteId),
-    enabled: features?.journey_segments === true && openSection === 'journey_segments',
-  })
-  const [openSession, setOpenSession] = useState<string | null>(null)
-  const dimensionLabel = (dim: string) =>
-    dim === 'device'
-      ? s.dimDevice
-      : dim === 'source'
-        ? s.dimSource
-        : dim === 'region'
-          ? s.dimRegion
-          : dim === 'product'
-            ? s.dimProduct
-            : dim
-
   /* ---- step configs ---- */
   const membersQ = useQuery({
     queryKey: ['org-members', orgId],
     queryFn: () => orgApi.members(orgId),
-    enabled: features?.step_config === true && (openSection === 'step_config' || openSection === 'remediation'),
+    enabled: overview?.premium_enabled === true,
   })
   const members = membersQ.data?.items ?? []
   const initialRows: StepRow[] = (() => {
@@ -663,6 +707,14 @@ export function ProcessMiningPremium({
   })()
   const [editedRows, setEditedRows] = useState<StepRow[] | null>(null)
   const rows = editedRows ?? initialRows
+  // Preparation input, not an analysis section: collapsed once a
+  // standard process is saved, open while none is declared yet.
+  const [standardOpenOverride, setStandardOpenOverride] = useState<
+    boolean | null
+  >(null)
+  const standardOpen =
+    standardOpenOverride ??
+    !(overview?.step_configs.some((c) => c.is_standard) ?? false)
   const [stepsError, setStepsError] = useState<string | null>(null)
   const [stepsSaved, setStepsSaved] = useState(false)
   const saveStepsMut = useMutation({
@@ -683,6 +735,9 @@ export function ProcessMiningPremium({
           })),
       )
       void invalidateOverview()
+      void queryClient.invalidateQueries({
+        queryKey: ['pm-premium-comparison', orgId, websiteId],
+      })
     },
     onError: () => setStepsError(s.actionFailed),
   })
@@ -711,43 +766,148 @@ export function ProcessMiningPremium({
     )
   }
 
-  /* ---- simulation ---- */
-  const stepOptions = sortActivities(activities.length > 0 ? activities : DEFAULT_STEPS)
-  const [simTransition, setSimTransition] = useState<string>('')
-  const [simFrom, setSimFrom] = useState<string>(stepOptions[0] ?? '')
-  const [simTo, setSimTo] = useState<string>(stepOptions[1] ?? '')
-  const [simPercent, setSimPercent] = useState<string>('20')
-  const [simRemoveRepeats, setSimRemoveRepeats] = useState(false)
-  const [simError, setSimError] = useState<string | null>(null)
-  const [simResult, setSimResult] = useState<ProcessSimulationResult | null>(null)
-  const simMut = useMutation({
-    mutationFn: (body: Parameters<typeof processMiningApi.simulation>[2]) =>
-      processMiningApi.simulation(orgId, websiteId, body),
-    onSuccess: (data) => {
-      setSimResult(data)
-      setSimError(null)
-    },
-    onError: () => setSimError(s.actionFailed),
-  })
-  const runSimulation = () => {
-    const picked =
-      transitions.length > 0
-        ? transitions[Number(simTransition || '0')]
-        : undefined
-    const from = picked ? picked.from_activity : simFrom
-    const to = picked ? picked.to_activity : simTo
-    const percent = Number(simPercent)
-    if (!from || !to || from === to || !(percent >= 0 && percent <= 100)) {
-      setSimError(s.simInvalid)
+
+  /* ---- standard-process CSV import (batch 26.59): preview first,
+   * never auto-save; owner_email must match a member exactly. ---- */
+  const csvInputRef = useRef<HTMLInputElement | null>(null)
+  const [csvPreview, setCsvPreview] = useState<CsvPreviewRow[] | null>(null)
+  const [csvErrors, setCsvErrors] = useState<string[]>([])
+  const [csvApplied, setCsvApplied] = useState(false)
+  const handleCsvFile = async (file: File) => {
+    setCsvApplied(false)
+    setCsvPreview(null)
+    const errors: string[] = []
+    const text = await file.text()
+    const parsed = parseCsv(text).filter(
+      (cells) => cells.some((c) => c.trim() !== ''),
+    )
+    if (parsed.length < 2) {
+      setCsvErrors([s.csvErrEmpty])
       return
     }
-    setSimError(null)
-    simMut.mutate({
-      from_activity: from,
-      to_activity: to,
-      wait_reduction_percent: percent,
-      remove_repeats: simRemoveRepeats,
+    const aliases: Record<string, string> = {
+      activity: 'activity',
+      step: 'activity',
+      sla_minutes: 'sla_minutes',
+      sla: 'sla_minutes',
+      cost_per_case: 'cost_per_case',
+      cost: 'cost_per_case',
+      owner_email: 'owner_email',
+      owner: 'owner_email',
+    }
+    const header = parsed[0].map((h) => h.trim().toLowerCase())
+    const columns: (string | null)[] = header.map((h) => aliases[h] ?? null)
+    header.forEach((h, i) => {
+      if (!columns[i]) errors.push(s.csvErrUnknownHeader.replace('{column}', h || '—'))
     })
+    const seenCols = new Set<string>()
+    columns.forEach((c) => {
+      if (c && seenCols.has(c)) {
+        errors.push(s.csvErrDupHeader.replace('{column}', c))
+      }
+      if (c) seenCols.add(c)
+    })
+    if (!columns.includes('activity')) errors.push(s.csvErrNoActivity)
+    const dataRows = parsed.slice(1)
+    if (dataRows.length > CSV_MAX_ROWS) {
+      errors.push(s.csvErrTooManyRows.replace('{max}', String(CSV_MAX_ROWS)))
+    }
+    const memberByEmail = new Map(
+      members.map((m) => [m.email.trim().toLowerCase(), m]),
+    )
+    const preview: CsvPreviewRow[] = []
+    const seenActivities = new Set<string>()
+    dataRows.forEach((cells, idx) => {
+      const line = idx + 2
+      if (cells.length > header.length) {
+        errors.push(s.csvErrRowExtraCells.replace('{row}', String(line)))
+        return
+      }
+      const get = (col: string) => {
+        const i = columns.indexOf(col)
+        return i === -1 ? '' : (cells[i] ?? '').trim()
+      }
+      const activity = get('activity')
+      if (activity === '') {
+        errors.push(s.csvErrRowActivity.replace('{row}', String(line)))
+      } else if (seenActivities.has(activity.toLowerCase())) {
+        errors.push(
+          s.csvErrRowDuplicate
+            .replace('{row}', String(line))
+            .replace('{activity}', activity),
+        )
+      } else {
+        seenActivities.add(activity.toLowerCase())
+      }
+      const slaRaw = get('sla_minutes')
+      const sla = slaRaw === '' ? null : parseCsvNumber(slaRaw)
+      if (slaRaw !== '' && (sla === null || !(sla > 0))) {
+        errors.push(
+          s.csvErrRowNumber
+            .replace('{row}', String(line))
+            .replace('{field}', 'sla_minutes')
+            .replace('{value}', slaRaw),
+        )
+      }
+      const costRaw = get('cost_per_case')
+      const cost = costRaw === '' ? null : parseCsvNumber(costRaw)
+      if (costRaw !== '' && (cost === null || !(cost >= 0))) {
+        errors.push(
+          s.csvErrRowNumber
+            .replace('{row}', String(line))
+            .replace('{field}', 'cost_per_case')
+            .replace('{value}', costRaw),
+        )
+      }
+      const ownerEmail = get('owner_email')
+      let owner = ''
+      if (ownerEmail !== '') {
+        const member = memberByEmail.get(ownerEmail.toLowerCase())
+        if (!member) {
+          errors.push(
+            membersQ.isError || membersQ.isLoading
+              ? s.csvErrMembers
+              : s.csvErrRowOwner
+                  .replace('{row}', String(line))
+                  .replace('{email}', ownerEmail),
+          )
+        } else {
+          owner = member.user_id
+        }
+      }
+      preview.push({
+        activity,
+        sla: sla === null ? '' : String(sla),
+        cost: cost === null ? '' : String(cost),
+        owner,
+        isStandard: true,
+        ownerEmail,
+        line,
+      })
+    })
+    if (errors.length > 0) {
+      setCsvErrors([...new Set(errors)])
+      return
+    }
+    setCsvErrors([])
+    setCsvPreview(preview)
+  }
+  const applyCsvPreview = () => {
+    if (!csvPreview) return
+    setEditedRows(
+      csvPreview.map(({ activity, sla, cost, owner, isStandard }) => ({
+        activity,
+        sla,
+        cost,
+        owner,
+        isStandard,
+      })),
+    )
+    setCsvPreview(null)
+    setCsvApplied(true)
+    setStandardOpenOverride(true)
+    setStepsSaved(false)
+    setStepsError(null)
   }
 
   /* ---- remediation ---- */
@@ -772,39 +932,128 @@ export function ProcessMiningPremium({
     remMut.mutate(days)
   }
 
-  /* ---- dark-pattern impact ---- */
-  const darkQ = useQuery({
-    queryKey: ['pm-premium-dark-impact', orgId, websiteId],
-    queryFn: () => processMiningApi.darkPatternImpact(orgId, websiteId),
-    enabled: features?.dark_pattern_impact === true && openSection === 'dark_pattern_impact',
+  /* ---- standard-vs-actual comparison (batch 26.59) ----
+   * The GET is read-only and loads automatically when premium is on.
+   * "Làm mới phân tích" in the Current-state header additionally
+   * evaluates alerts (a manage action that may fail for read-only
+   * users — handled as partial, never blocking the comparison)
+   * and refetches the comparison. */
+  const comparisonQ = useQuery({
+    queryKey: ['pm-premium-comparison', orgId, websiteId],
+    queryFn: () => processMiningApi.processComparison(orgId, websiteId),
+    enabled: overview?.premium_enabled === true,
   })
-
-  /* ---- one-action analysis (batch 26.50) ----
-   * One click runs every premium check with sensible defaults;
-   * configuration lives in the collapsed advanced options. */
-  const [showAdvanced, setShowAdvanced] = useState(false)
   const [analyzing, setAnalyzing] = useState(false)
-  const [analysis, setAnalysis] = useState<{
-    alerts: ProcessAlertsEvaluateResult | null
-    dark: DarkPatternImpactResult | null
-    partial: boolean
+  const [alertInfo, setAlertInfo] = useState<{
+    openCount: number | null
+    failed: boolean
   } | null>(null)
-  const hasEventData = transitions.length > 0 || activities.length > 0
-  const runOneActionAnalysis = async () => {
+  const runComparisonAnalysis = async () => {
     setAnalyzing(true)
-    const [alertsR, darkR] = await Promise.allSettled([
+    const [alertsR] = await Promise.allSettled([
       processMiningApi.evaluateAlerts(orgId, websiteId),
-      processMiningApi.darkPatternImpact(orgId, websiteId),
     ])
-    setAnalysis({
-      alerts: alertsR.status === 'fulfilled' ? alertsR.value : null,
-      dark: darkR.status === 'fulfilled' ? darkR.value : null,
-      partial: [alertsR, darkR].some((r) => r.status === 'rejected'),
-    })
     if (alertsR.status === 'fulfilled') {
+      setAlertInfo({
+        openCount: alertsR.value.alerts.filter((a) => a.status === 'open')
+          .length,
+        failed: false,
+      })
       void invalidateOverview()
+    } else {
+      setAlertInfo({ openCount: null, failed: true })
     }
+    await Promise.allSettled([comparisonQ.refetch()])
     setAnalyzing(false)
+  }
+
+  /* ---- issue/evidence localization (no raw backend codes) ---- */
+  const issueTitle = (issue: ProcessComparisonIssue): string => {
+    const template = s[`issue_${issue.type}`] ?? s.issue_generic
+    return template
+      .replace('{step}', issue.activity ? act(issue.activity) : '—')
+      .replace(
+        '{from}',
+        issue.from_activity ? act(issue.from_activity) : '—',
+      )
+      .replace('{to}', issue.to_activity ? act(issue.to_activity) : '—')
+  }
+  const severityLabel = (severity: string) =>
+    severity === 'critical'
+      ? s.severityCritical
+      : severity === 'high'
+        ? s.severityHigh
+        : severity === 'medium'
+          ? s.severityMedium
+          : severity === 'low'
+            ? s.severityLow
+            : s.severityUnknown
+  const priorityLabel = (label: string) =>
+    label === 'critical'
+      ? s.priorityCritical
+      : label === 'high'
+        ? s.priorityHigh
+        : label === 'medium'
+          ? s.priorityMedium
+          : label === 'low'
+            ? s.priorityLow
+            : s.severityUnknown.replace(/^[^:]+: /, '')
+  const evidenceRows = (
+    evidence: Record<string, number | null>,
+  ): { label: string; value: string }[] => {
+    const order = [
+      'affected_cases',
+      'denominator_cases',
+      'affected_rate',
+      'cases_reached',
+      'cases_dropped_after',
+      'drop_rate_after',
+      'event_count',
+      'transition_count',
+      'median_wait_seconds',
+      'median_wait_minutes',
+      'sla_minutes',
+      'breach_cases',
+      'breach_rate',
+      'total_wait_seconds',
+      'share_of_total_wait',
+      'finding_count',
+      'average_order_value',
+      'revenue_at_risk_estimate',
+    ]
+    const rateKeys = new Set([
+      'affected_rate',
+      'drop_rate_after',
+      'breach_rate',
+      'share_of_total_wait',
+    ])
+    const moneyKeys = new Set([
+      'average_order_value',
+      'revenue_at_risk_estimate',
+    ])
+    const rows: { label: string; value: string }[] = []
+    for (const key of order) {
+      const value = evidence[key]
+      if (value === null || value === undefined) continue
+      const label = s[`ev_${key}`]
+      if (!label) continue
+      const formatted = rateKeys.has(key)
+        ? pct(value)
+        : moneyKeys.has(key)
+          ? fmtVnd(Math.round(value))
+          : key === 'median_wait_seconds' || key === 'total_wait_seconds'
+            ? fmtDuration(value, lang)
+            : key === 'median_wait_minutes' || key === 'sla_minutes'
+              ? fmtDuration(value * 60, lang)
+              : String(Math.round(value))
+      rows.push({ label, value: formatted })
+    }
+    return rows
+  }
+  const ownerName = (userId: string | null): string | null => {
+    if (!userId) return null
+    const member = members.find((m) => m.user_id === userId)
+    return member ? (member.name ?? member.email) : s.ownerConfigured
   }
 
   if (overviewQ.isLoading) {
@@ -824,35 +1073,11 @@ export function ProcessMiningPremium({
       </Button>
     </div>
   )
-  const section = (
-    feature: ProcessPremiumFeature,
-    title: string,
-    body: React.ReactNode,
-  ) => {
-    const open = openSection === feature
-    return (
-      <Card className="mb-3">
-        <button
-          type="button"
-          className="flex w-full items-center justify-between gap-3 px-6 py-4 text-left"
-          aria-expanded={open}
-          onClick={() => setOpenSection(open ? null : feature)}
-        >
-          <span className="font-semibold">{title}</span>
-          <ChevronDown
-            className={`h-5 w-5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`}
-            aria-hidden
-          />
-        </button>
-        {open ? (
-          <CardContent className="space-y-4 border-t pt-4">
-            {features[feature] ? body : lockedCard()}
-          </CardContent>
-        ) : null}
-      </Card>
-    )
-  }
-
+  const lockedSection = (
+    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+      <Lock className="h-4 w-4" aria-hidden /> {s.lockedBody}
+    </p>
+  )
   const assigneeName = remResult?.assignee_id
     ? (members.find((m) => m.user_id === remResult.assignee_id)?.name ??
       members.find((m) => m.user_id === remResult.assignee_id)?.email ??
@@ -861,7 +1086,7 @@ export function ProcessMiningPremium({
 
 
   const dataStatus = overview.data_status
-  const eventCount = dataStatus?.event_count ?? (hasEventData ? transitions.length : 0)
+  const eventCount = dataStatus?.event_count ?? transitions.length
   const connectionStatus = overview.tracking_key.connection_status
   const lastReceivedAt =
     overview.tracking_key.last_received_at ?? overview.tracking_key.last_used_at
@@ -892,97 +1117,12 @@ export function ProcessMiningPremium({
       : connectionStatus === 'awaiting_connection'
         ? 'warning'
         : 'outline'
-  const openAlerts = [...(analysis?.alerts?.alerts ?? [])]
-    .filter((a) => a.status === 'open')
-    .sort((a, b) => {
-      const rank = (sev: string) => (sev === 'high' ? 0 : sev === 'medium' ? 1 : 2)
-      return rank(a.severity) - rank(b.severity)
-    })
-  const darkItem =
-    analysis?.dark?.items.find(
-      (item) => !item.is_preliminary && (item.cases_dropped_after_step ?? 0) > 0,
-    ) ??
-    analysis?.dark?.items.find(
-      (item) => (item.cases_dropped_after_step ?? 0) > 0,
-    )
-  const nextActions: { title: string; evidence: string }[] = []
-  if (analysis && openAlerts.length > 0) {
-    nextActions.push({
-      title: lang === 'vi' ? 'Xử lý cảnh báo quan trọng nhất trước' : 'Handle the most important alert first',
-      evidence: `${openAlerts.length} · ${alertTitle(openAlerts[0])}`,
-    })
-  }
-  if (analysis && darkItem) {
-    nextActions.push({
-      title:
-        lang === 'vi'
-          ? `Rà soát “${findingTitle(darkItem.title)}” ở bước ${darkItem.matched_step ? act(darkItem.matched_step) : '—'}`
-          : `Review “${findingTitle(darkItem.title)}” at ${darkItem.matched_step ? act(darkItem.matched_step) : '—'}`,
-      evidence:
-        lang === 'vi'
-          ? `${darkItem.is_preliminary ? 'Chờ xác nhận — đánh giá sơ bộ; ' : 'Đã xác nhận; '}${darkItem.cases_dropped_after_step}/${darkItem.cases_reached_step} đơn rớt sau bước (${pct(darkItem.drop_rate_after_step)}); trùng vị trí, chưa chứng minh nguyên nhân${darkItem.revenue_at_risk_estimate === null ? '; chưa có dữ liệu doanh thu để ước tính tiền có thể mất' : `; doanh thu có thể mất ước tính${darkItem.is_preliminary ? ' sơ bộ' : ''} ${fmtVnd(Math.round(darkItem.revenue_at_risk_estimate))}`}`
-          : `${darkItem.is_preliminary ? 'Awaiting review — preliminary assessment; ' : 'Confirmed; '}${darkItem.cases_dropped_after_step}/${darkItem.cases_reached_step} cases drop after the step (${pct(darkItem.drop_rate_after_step)}); co-location only, not proven causation${darkItem.revenue_at_risk_estimate === null ? '; no revenue data to estimate money at risk' : `; estimated${darkItem.is_preliminary ? ' preliminary' : ''} revenue at risk ${fmtVnd(Math.round(darkItem.revenue_at_risk_estimate))}`}`,
-    })
-  }
-  if (
-    analysis?.dark &&
-    analysis.dark.summary.unreviewed > 0 &&
-    nextActions.length < 3
-  ) {
-    nextActions.push({
-      title:
-        lang === 'vi'
-          ? 'Xác nhận/bác bỏ các dark pattern đang chờ để chốt đánh giá sơ bộ'
-          : 'Confirm/dismiss pending dark patterns to firm up the preliminary assessment',
-      evidence:
-        lang === 'vi'
-          ? `${analysis.dark.summary.unreviewed} phát hiện chờ xác nhận đang được đánh giá sơ bộ; ${analysis.dark.summary.confirmed} đã xác nhận.`
-          : `${analysis.dark.summary.unreviewed} finding(s) awaiting review are being assessed preliminarily; ${analysis.dark.summary.confirmed} confirmed.`,
-    })
-  }
-  if (analysis && nextActions.length < 3) {
-    nextActions.push({
-      title:
-        lang === 'vi'
-          ? connectionStatus === 'connected'
-            ? 'Tiếp tục thu dữ liệu mới và theo dõi cảnh báo'
-            : connectionStatus === 'awaiting_connection'
-              ? 'Gắn khóa vào website để hoàn tất kết nối'
-              : 'Kết nối website để không phải nhập CSV lặp lại'
-          : connectionStatus === 'connected'
-            ? 'Keep collecting new data and watch for alerts'
-            : connectionStatus === 'awaiting_connection'
-              ? 'Add the key to the website to finish connecting'
-              : 'Connect the website instead of repeatedly importing CSV files',
-      evidence:
-        lang === 'vi'
-          ? `${eventCount} sự kiện hiện có; ${connectionLabel.toLowerCase()}`
-          : `${eventCount} existing events; ${connectionLabel.toLowerCase()}`,
-    })
-  }
-  const keyConclusion = !analysis
-    ? null
-    : openAlerts.length > 0
-      ? alertTitle(openAlerts[0])
-      : darkItem
-        ? lang === 'vi'
-          ? `${darkItem.is_preliminary ? 'Dark pattern chờ xác nhận (đánh giá sơ bộ)' : 'Dark pattern đã xác nhận'} trùng bước có khách rớt: ${findingTitle(darkItem.title)}.`
-          : `${darkItem.is_preliminary ? 'An awaiting-review dark pattern (preliminary assessment)' : 'A confirmed dark pattern'} coincides with a drop-off step: ${findingTitle(darkItem.title)}.`
-        : analysis.alerts && analysis.dark
-          ? lang === 'vi'
-            ? 'Chưa thấy bất thường vượt ngưỡng hoặc dark pattern trùng bước rớt trong dữ liệu hiện có.'
-            : 'No threshold-crossing anomaly or dark pattern at a drop-off step in the current data.'
-          : s.missingData
-
-  const trackingCard = (
-    <Card className="mb-3">
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
-          {s.step1Title}
-          <Badge variant={connectionBadgeVariant}>{connectionLabel}</Badge>
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-4">
+  const trackingBlock = (
+    <div className="space-y-4">
+      <h3 className="flex flex-wrap items-center gap-2 font-medium">
+        {s.prepTrackingTitle}
+        <Badge variant={connectionBadgeVariant}>{connectionLabel}</Badge>
+      </h3>
         <div
           role="status"
           className="rounded-md border bg-muted/40 px-4 py-3 text-sm"
@@ -1104,26 +1244,664 @@ export function ProcessMiningPremium({
             </div>
           ) : null}
           </>
-        ) : (
-          lockedCard()
-        )}
-      </CardContent>
-    </Card>
+        ) : null}
+    </div>
   )
+
+
+  const comparison = comparisonQ.data
+  const actualActivities = new Set(
+    comparison?.actual_steps.map((step) => step.activity) ?? [],
+  )
+  const darkIssueActivities = new Set(
+    (comparison?.issues ?? [])
+      .filter((issue) => issue.type === 'dark_pattern_drop' && issue.activity)
+      .map((issue) => issue.activity as string),
+  )
+  const bottleneckTransitions = new Set(
+    (comparison?.issues ?? [])
+      .filter((issue) => issue.type === 'bottleneck')
+      .map((issue) => `${issue.from_activity}→${issue.to_activity}`),
+  )
+  const topIssue = comparison?.issues[0] ?? null
+  const conclusion = !comparison
+    ? null
+    : !comparison.has_standard_process && !comparison.has_event_data
+      ? s.conclusionMissingBoth
+      : !comparison.has_standard_process
+        ? s.conclusionMissingStandard
+        : !comparison.has_event_data
+          ? s.conclusionMissingEvents
+          : topIssue
+            ? s.conclusionTopIssue.replace('{title}', issueTitle(topIssue))
+            : s.conclusionNoIssue
+  const summaryMetrics = comparison
+    ? [
+        { label: s.summaryCases, value: String(comparison.case_count) },
+        { label: s.summaryEvents, value: String(comparison.event_count) },
+        {
+          label: s.summaryStandardSteps,
+          value: String(comparison.summary.standard_step_count),
+        },
+        {
+          label: s.summaryActualSteps,
+          value: String(comparison.summary.actual_step_count),
+        },
+        {
+          label: s.summarySkipped,
+          value: `${comparison.summary.skipped_standard_cases} (${pct(comparison.summary.skipped_standard_rate)})`,
+        },
+        {
+          label: s.summaryUnexpected,
+          value: String(comparison.summary.unexpected_step_count),
+        },
+        {
+          label: s.summaryBackwardRepeat,
+          value: `${comparison.summary.backward_transition_count} / ${comparison.summary.repeat_transition_count}`,
+        },
+        {
+          label: s.summarySlaBreach,
+          value: String(comparison.summary.sla_breach_step_count),
+        },
+        {
+          label: s.summaryIssues,
+          value: String(comparison.summary.issue_count),
+        },
+        ...(comparison.average_order_value !== null
+          ? [
+              {
+                label: s.avgOrderValue,
+                value: fmtVnd(Math.round(comparison.average_order_value)),
+              },
+            ]
+          : []),
+      ]
+    : []
+
+  const csvBlock = (
+    <div className="space-y-3 rounded-md border p-3">
+      <p className="font-medium">{s.csvTitle}</p>
+      <p className="text-sm text-muted-foreground">{s.csvNote}</p>
+      <p className="text-sm text-muted-foreground">{s.csvHeadersLabel}</p>
+      <p className="overflow-x-auto rounded bg-muted px-3 py-2 font-mono text-xs">
+        activity,sla_minutes,cost_per_case,owner_email
+      </p>
+      <p className="text-sm text-muted-foreground">{s.csvColumnsHelp}</p>
+      <input
+        ref={csvInputRef}
+        type="file"
+        accept=".csv,text/csv"
+        className="hidden"
+        aria-label={s.csvUpload}
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          e.target.value = ''
+          if (file) void handleCsvFile(file)
+        }}
+      />
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => csvInputRef.current?.click()}
+      >
+        {s.csvUpload}
+      </Button>
+      {csvErrors.length > 0 ? (
+        <div className="space-y-1 text-sm text-destructive" role="alert">
+          <p className="font-medium">{s.csvErrorsTitle}</p>
+          <ul className="list-disc space-y-1 pl-5">
+            {csvErrors.map((error) => (
+              <li key={error}>{error}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {csvPreview ? (
+        <div className="space-y-3">
+          <p className="font-medium">
+            {s.csvPreviewTitle.replace('{count}', String(csvPreview.length))}
+          </p>
+          <div className="overflow-x-auto">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{s.csvRow}</TableHead>
+                  <TableHead>{s.activity}</TableHead>
+                  <TableHead>{s.slaMinutes}</TableHead>
+                  <TableHead>{s.costPerCase}</TableHead>
+                  <TableHead>{s.csvOwnerEmail}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {csvPreview.map((row) => (
+                  <TableRow key={row.line}>
+                    <TableCell>{row.line}</TableCell>
+                    <TableCell className="font-medium">
+                      {act(row.activity)}
+                    </TableCell>
+                    <TableCell>{row.sla || '—'}</TableCell>
+                    <TableCell>
+                      {row.cost ? fmtVnd(Number(row.cost)) : '—'}
+                    </TableCell>
+                    <TableCell>{row.ownerEmail || s.noOwner}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+          <p className="text-sm text-muted-foreground">{s.csvPreviewNote}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" onClick={applyCsvPreview}>
+              {s.csvApply}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setCsvPreview(null)}
+            >
+              {s.csvDiscard}
+            </Button>
+          </div>
+        </div>
+      ) : null}
+      {csvApplied ? <p className="text-sm">{s.csvApplied}</p> : null}
+    </div>
+  )
+
+  const issueBadges = (issue: ProcessComparisonIssue) => (
+    <>
+      <Badge
+        variant={
+          issue.severity === 'critical' || issue.severity === 'high'
+            ? 'destructive'
+            : issue.severity === 'medium'
+              ? 'warning'
+              : 'outline'
+        }
+      >
+        {severityLabel(issue.severity)}
+      </Badge>
+      <Badge variant="outline">
+        {s.priorityLine
+          .replace('{label}', priorityLabel(issue.priority_label))
+          .replace(
+            '{score}',
+            String(
+              issue.priority_score <= 1
+                ? Math.round(issue.priority_score * 100)
+                : Math.round(issue.priority_score),
+            ),
+          )}
+      </Badge>
+    </>
+  )
+
+  /* Section 1 card: difference, evidence, finding counts and
+   * possible causes only — no actions or predicted impact here. */
+  const issueStateCard = (issue: ProcessComparisonIssue) => {
+    const causes = issue.possible_causes
+      .map((code) => s[`cause_${code}`])
+      .filter(Boolean)
+    const evidence = evidenceRows(issue.evidence)
+    return (
+      <li key={issue.id} className="space-y-3 rounded-md border p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-semibold">{issueTitle(issue)}</p>
+          {issueBadges(issue)}
+        </div>
+        {evidence.length > 0 ? (
+          <div>
+            <p className="mb-1 text-sm font-medium">{s.evidenceTitle}</p>
+            <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+              {evidence.map((row) => (
+                <div key={row.label} className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">{row.label}</dt>
+                  <dd className="font-medium">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ) : null}
+        {issue.finding_count > 0 ? (
+          <p className="text-sm text-muted-foreground">
+            {s.findingsLine
+              .replace('{total}', String(issue.finding_count))
+              .replace(
+                '{preliminary}',
+                String(issue.preliminary_finding_count),
+              )
+              .replace('{confirmed}', String(issue.confirmed_finding_count))}
+          </p>
+        ) : null}
+        {causes.length > 0 ? (
+          <div>
+            <p className="mb-1 text-sm font-medium">{s.causesTitle}</p>
+            <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
+              {causes.map((cause) => (
+                <li key={cause}>{cause}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+      </li>
+    )
+  }
+
+  /* Section 2 card: one solution per issue from section 1. The
+   * remediation endpoint only creates a task from the biggest
+   * bottleneck/open alert, so the button appears only on the
+   * bottleneck solution; other issues get owner, priority and a
+   * concrete re-measure plan instead of a dead button. */
+  const solutionCard = (issue: ProcessComparisonIssue) => {
+    const impact = issue.predicted_impact
+    const rate = impact.scenario_reduction_rate
+    const impactRows = [
+      ...(impact.estimated_saved_seconds !== null
+        ? [
+            {
+              label: s.impactSavedTime,
+              value: fmtDuration(impact.estimated_saved_seconds, lang),
+            },
+          ]
+        : []),
+      ...(impact.estimated_cost_saved !== null
+        ? [
+            {
+              label: s.impactCostSaved,
+              value: fmtVnd(Math.round(impact.estimated_cost_saved)),
+            },
+          ]
+        : []),
+      ...(impact.estimated_recovered_cases !== null
+        ? [
+            {
+              label: s.impactRecoveredCases,
+              value: String(
+                Math.round(impact.estimated_recovered_cases * 10) / 10,
+              ),
+            },
+          ]
+        : []),
+      ...(impact.estimated_recovered_revenue !== null
+        ? [
+            {
+              label: s.impactRecoveredRevenue,
+              value: fmtVnd(Math.round(impact.estimated_recovered_revenue)),
+            },
+          ]
+        : []),
+    ]
+    const actions = issue.recommended_actions
+      .map((code) => s[`action_${code}`])
+      .filter(Boolean)
+    const basis = evidenceRows(issue.evidence)
+      .slice(0, 3)
+      .map((row) => `${row.label}: ${row.value}`)
+      .join(' · ')
+    const measure = s[`measure_${issue.type}`] ?? s.measure_generic
+    const canCreateTask =
+      issue.type === 'bottleneck' && features.remediation
+    return (
+      <li key={issue.id} className="space-y-3 rounded-md border p-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="font-semibold">{issueTitle(issue)}</p>
+          {issueBadges(issue)}
+        </div>
+        <p className="text-sm text-muted-foreground">
+          {s.issueOwner.replace(
+            '{name}',
+            ownerName(issue.owner_user_id) ?? s.noOwner,
+          )}
+        </p>
+        {actions.length > 0 ? (
+          <div>
+            <p className="mb-1 text-sm font-medium">{s.actionsTitle}</p>
+            <ul className="list-disc space-y-1 pl-5 text-sm">
+              {actions.map((action) => (
+                <li key={action}>{action}</li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
+        <div>
+          <p className="mb-1 text-sm font-medium">{s.impactTitle}</p>
+          {impactRows.length > 0 ? (
+            <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+              {impactRows.map((row) => (
+                <div key={row.label} className="flex justify-between gap-3">
+                  <dt className="text-muted-foreground">{row.label}</dt>
+                  <dd className="font-medium">{row.value}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              {s.impactNoEstimate}
+            </p>
+          )}
+          <p className="mt-1 text-xs text-muted-foreground">
+            {s.impactAssumption.replace(
+              '{rate}',
+              rate <= 1 ? pct(rate) : `${Math.round(rate)}%`,
+            )}
+          </p>
+          {basis ? (
+            <p className="mt-1 text-xs text-muted-foreground">
+              {s.evidenceBasis.replace('{basis}', basis)}
+            </p>
+          ) : null}
+        </div>
+        {canCreateTask ? (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="space-y-1">
+                <Label htmlFor="pm-remediation-days">{s.dueInDays}</Label>
+                <Input
+                  id="pm-remediation-days"
+                  type="number"
+                  min="1"
+                  max="365"
+                  step="1"
+                  className="w-36"
+                  value={dueDays}
+                  onChange={(e) => setDueDays(e.target.value)}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={remMut.isPending}
+                onClick={createRemediation}
+              >
+                {s.remediationFromBottleneck}
+              </Button>
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {s.remediationBottleneckNote}
+            </p>
+            {remError ? (
+              <p className="text-sm text-destructive">{remError}</p>
+            ) : null}
+            {remResult ? (
+              <div className="space-y-2 text-sm">
+                <p>
+                  {remResult.created
+                    ? s.remediationCreated
+                    : s.remediationExists}
+                  {` · ${s.status}: ${statusLabel(remResult.status)}`}
+                  {remResult.due_date
+                    ? ` · ${s.remediationDue}: ${remResult.due_date}`
+                    : ''}
+                  {assigneeName
+                    ? ` · ${s.remediationAssignee}: ${assigneeName}`
+                    : ''}
+                </p>
+                <Button asChild variant="outline" size="sm">
+                  <Link to="/app/recommendations">
+                    {s.viewRecommendations}
+                  </Link>
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <p className="text-sm text-muted-foreground">{s.noTaskNote}</p>
+        )}
+        <div>
+          <p className="mb-1 text-sm font-medium">{s.measureTitle}</p>
+          <p className="text-sm text-muted-foreground">{measure}</p>
+        </div>
+      </li>
+    )
+  }
+
+  if (!overview.premium_enabled) {
+    return (
+      <>
+        <Card className="mb-3">
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2">
+              {s.prepTitle}
+              <Badge variant="outline">{s.locked}</Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-muted-foreground">{s.prepNote}</p>
+            {trackingBlock}
+            <div className="space-y-3 border-t pt-4">
+              <h3 className="font-medium">{s.prepStandardTitle}</h3>
+              {lockedCard()}
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="mb-3">
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2">
+              {s.currentTitle}
+              <Badge variant="outline">{s.locked}</Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>{lockedSection}</CardContent>
+        </Card>
+        <Card className="mb-3">
+          <CardHeader>
+            <CardTitle className="flex flex-wrap items-center gap-2">
+              {s.solutionsTitle}
+              <Badge variant="outline">{s.locked}</Badge>
+            </CardTitle>
+          </CardHeader>
+          <CardContent>{lockedSection}</CardContent>
+        </Card>
+      </>
+    )
+  }
+
+  const declaredStandardCount = overview.step_configs.filter(
+    (c) => c.is_standard,
+  ).length
 
   return (
     <>
-      {trackingCard}
       <Card className="mb-3">
         <CardHeader>
           <CardTitle className="flex flex-wrap items-center gap-2">
-            {s.currentPremium}
-            <Badge variant={overview.premium_enabled ? 'success' : 'outline'}>
-              {overview.premium_enabled ? s.unlocked : s.locked}
-            </Badge>
+            {s.prepTitle}
+            <Badge variant="success">{s.unlocked}</Badge>
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">{s.prepNote}</p>
+          {trackingBlock}
+          <div className="space-y-4 border-t pt-4">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <h3 className="font-medium">{s.prepStandardTitle}</h3>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                aria-expanded={standardOpen}
+                onClick={() => setStandardOpenOverride(!standardOpen)}
+              >
+                {standardOpen ? s.collapseStandard : s.editStandard}
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform ${standardOpen ? 'rotate-180' : ''}`}
+                  aria-hidden
+                />
+              </Button>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {declaredStandardCount > 0
+                ? s.standardDeclared.replace(
+                    '{count}',
+                    String(declaredStandardCount),
+                  )
+                : s.standardNotDeclared}
+            </p>
+            {standardOpen ? (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  {s.prepStandardNote}
+                </p>
+                {features.step_config ? (
+                  <>
+                    {csvBlock}
+                    <>
+                      <div className="space-y-2">
+                        {rows.map((row, i) => (
+                          <div
+                            key={i}
+                            className="grid items-end gap-2 md:grid-cols-[2fr_1fr_1fr_1.5fr_auto_auto]"
+                          >
+                            <div className="space-y-1">
+                              <Label htmlFor={`pm-step-activity-${i}`}>{s.activity}</Label>
+                              <Input
+                                id={`pm-step-activity-${i}`}
+                                value={row.activity}
+                                onChange={(e) =>
+                                  setEditedRows(
+                                    rows.map((r, j) =>
+                                      j === i ? { ...r, activity: e.target.value } : r,
+                                    ),
+                                  )
+                                }
+                              />
+                              {row.activity && act(row.activity) !== row.activity ? (
+                                <p className="text-xs text-muted-foreground">
+                                  {s.activityLocalName.replace('{name}', act(row.activity))}
+                                </p>
+                              ) : null}
+                            </div>
+                            <div className="space-y-1">
+                              <Label htmlFor={`pm-step-sla-${i}`}>{s.slaMinutes}</Label>
+                              <Input
+                                id={`pm-step-sla-${i}`}
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={row.sla}
+                                onChange={(e) =>
+                                  setEditedRows(
+                                    rows.map((r, j) => (j === i ? { ...r, sla: e.target.value } : r)),
+                                  )
+                                }
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label htmlFor={`pm-step-cost-${i}`}>{s.costPerCase}</Label>
+                              <Input
+                                id={`pm-step-cost-${i}`}
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={row.cost}
+                                onChange={(e) =>
+                                  setEditedRows(
+                                    rows.map((r, j) =>
+                                      j === i ? { ...r, cost: e.target.value } : r,
+                                    ),
+                                  )
+                                }
+                              />
+                            </div>
+                            <div className="space-y-1">
+                              <Label htmlFor={`pm-step-owner-${i}`}>{s.owner}</Label>
+                              <select
+                                id={`pm-step-owner-${i}`}
+                                className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                                value={row.owner}
+                                onChange={(e) =>
+                                  setEditedRows(
+                                    rows.map((r, j) =>
+                                      j === i ? { ...r, owner: e.target.value } : r,
+                                    ),
+                                  )
+                                }
+                              >
+                                <option value="">{s.noOwner}</option>
+                                {members.map((m) => (
+                                  <option key={m.user_id} value={m.user_id}>
+                                    {m.name ? `${m.name} (${m.email})` : m.email}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                            <label className="flex items-center gap-2 pb-2 text-sm">
+                              <input
+                                type="checkbox"
+                                checked={row.isStandard}
+                                onChange={(e) =>
+                                  setEditedRows(
+                                    rows.map((r, j) =>
+                                      j === i ? { ...r, isStandard: e.target.checked } : r,
+                                    ),
+                                  )
+                                }
+                              />
+                              {s.isStandard}
+                            </label>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              className="mb-0.5"
+                              onClick={() => setEditedRows(rows.filter((_, j) => j !== i))}
+                            >
+                              {s.removeStep}
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          type="button"
+                          variant="outline"
+                          onClick={() =>
+                            setEditedRows([
+                              ...rows,
+                              { activity: '', sla: '', cost: '', owner: '', isStandard: true },
+                            ])
+                          }
+                        >
+                          {s.addStep}
+                        </Button>
+                        <Button
+                          type="button"
+                          disabled={saveStepsMut.isPending}
+                          onClick={saveSteps}
+                        >
+                          {s.saveSteps}
+                        </Button>
+                      </div>
+                      {stepsError ? <p className="text-sm text-destructive">{stepsError}</p> : null}
+                      {stepsSaved ? <p className="text-sm">{s.stepsSaved}</p> : null}
+                    </>
+                  </>
+                ) : (
+                  lockedCard()
+                )}
+              </>
+            ) : null}
+          </div>
+        </CardContent>
+      </Card>
+
+      <Card className="mb-3">
+        <CardHeader>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <CardTitle>{s.currentTitle}</CardTitle>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={analyzing}
+              onClick={() => void runComparisonAnalysis()}
+            >
+              {analyzing ? s.analyzing : s.refreshAnalysis}
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="space-y-5">
+          <p className="text-sm text-muted-foreground">{s.currentNote}</p>
           <p className="text-sm text-muted-foreground">
             {eventCount > 0
               ? s.dataReady
@@ -1137,643 +1915,283 @@ export function ProcessMiningPremium({
                   )
               : s.dataEmpty}
           </p>
-          <p className="text-sm text-muted-foreground">{s.coreDifference}</p>
-          {!overview.premium_enabled ? (
-            lockedCard()
-          ) : !hasEventData && eventCount === 0 ? (
-            <div className="flex flex-wrap gap-2">
-              <Button asChild>
-                <Link to="/app/data">{s.importCsv}</Link>
-              </Button>
-            </div>
+          {alertInfo ? (
+          <div className="flex flex-wrap items-center gap-3">
+            {alertInfo?.openCount !== null &&
+            alertInfo?.openCount !== undefined ? (
+              <span className="text-sm text-muted-foreground">
+                {s.alertCountLine.replace(
+                  '{count}',
+                  String(alertInfo.openCount),
+                )}
+              </span>
+            ) : null}
+            {alertInfo?.failed ? (
+              <span className="text-sm text-muted-foreground">
+                {s.alertEvalFailed}
+              </span>
+            ) : null}
+          </div>
+          ) : null}
+          {comparisonQ.isLoading ? (
+            <p className="text-sm text-muted-foreground">
+              {s.comparisonLoading}
+            </p>
+          ) : comparisonQ.isError || !comparison ? (
+            <ErrorState
+              message={s.comparisonFailed}
+              onRetry={() => void comparisonQ.refetch()}
+            />
           ) : (
             <>
-              <Button
-                type="button"
-                disabled={analyzing}
-                onClick={() => void runOneActionAnalysis()}
-              >
-                {analyzing ? s.analyzing : analysis ? s.analyzeAgain : s.analyzeNow}
-              </Button>
-              {analysis ? (
-                <div className="space-y-4">
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      {s.keyConclusion}
-                    </p>
-                    <p className="text-base font-semibold">{keyConclusion}</p>
-                    {analysis.partial ? (
-                      <p className="mt-1 text-sm text-destructive">{s.analyzePartial}</p>
-                    ) : null}
+              <div>
+                <p className="text-sm font-medium text-muted-foreground">
+                  {s.conclusionTitle}
+                </p>
+                <p className="text-base font-semibold">{conclusion}</p>
+              </div>
+              <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-5">
+                {summaryMetrics.map((metric) => (
+                  <div key={metric.label} className="rounded-md border p-3">
+                    <dt className="text-muted-foreground">{metric.label}</dt>
+                    <dd className="text-lg font-semibold">{metric.value}</dd>
                   </div>
-                  {nextActions.length > 0 ? (
-                    <div>
-                      <p className="mb-2 font-medium">{s.nextActions}</p>
-                      <ol className="list-decimal space-y-2 pl-5">
-                        {nextActions.slice(0, 3).map((action) => (
-                          <li key={action.title}>
-                            <span className="font-medium">{action.title}</span>
-                            <span className="block text-sm text-muted-foreground">
-                              {s.evidence}: {action.evidence}
-                            </span>
+                ))}
+              </dl>
+              <div className="grid gap-4 lg:grid-cols-2">
+                <div className="min-w-0">
+                  <h3 className="mb-2 font-medium">{s.standardFlowTitle}</h3>
+                  {!comparison.has_standard_process ? (
+                    <EmptyState message={s.noStandardBody} />
+                  ) : (
+                    <ol className="space-y-1">
+                      {[...comparison.standard_steps]
+                        .sort((a, b) => a.sort_order - b.sort_order)
+                        .map((step, i, arr) => (
+                          <li key={step.activity}>
+                            <div
+                              className={`rounded-md border p-3 ${
+                                comparison.has_event_data &&
+                                !actualActivities.has(step.activity)
+                                  ? 'border-amber-500/60 bg-amber-500/5'
+                                  : ''
+                              }`}
+                            >
+                              <p className="flex flex-wrap items-center gap-2 font-medium">
+                                {i + 1}. {act(step.activity)}
+                                {comparison.has_event_data &&
+                                !actualActivities.has(step.activity) ? (
+                                  <Badge variant="warning">
+                                    {s.badgeNotInActual}
+                                  </Badge>
+                                ) : null}
+                              </p>
+                              <p className="mt-1 text-sm text-muted-foreground">
+                                {s.slaMinutes}:{' '}
+                                {step.sla_minutes === null
+                                  ? '—'
+                                  : fmtDuration(step.sla_minutes * 60, lang)}
+                                {' · '}
+                                {s.costPerCase}:{' '}
+                                {step.cost_per_case === null
+                                  ? '—'
+                                  : fmtVnd(Math.round(step.cost_per_case))}
+                                {' · '}
+                                {s.owner}:{' '}
+                                {ownerName(step.owner_user_id) ?? s.noOwner}
+                              </p>
+                            </div>
+                            {i < arr.length - 1 ? (
+                              <ArrowDown
+                                className="mx-auto my-0.5 h-4 w-4 text-muted-foreground"
+                                aria-hidden
+                              />
+                            ) : null}
+                          </li>
+                        ))}
+                    </ol>
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <h3 className="mb-2 font-medium">{s.actualFlowTitle}</h3>
+                  {!comparison.has_event_data ? (
+                    <EmptyState message={s.noEventsBody} />
+                  ) : (
+                    <>
+                      <ol className="space-y-1">
+                        {comparison.actual_steps.map((step, i, arr) => (
+                          <li key={step.activity}>
+                            <div
+                              className={`rounded-md border p-3 ${
+                                darkIssueActivities.has(step.activity)
+                                  ? 'border-destructive/60 bg-destructive/5'
+                                  : !step.is_standard
+                                    ? 'border-amber-500/60 bg-amber-500/5'
+                                    : ''
+                              }`}
+                            >
+                              <p className="flex flex-wrap items-center gap-2 font-medium">
+                                {act(step.activity)}
+                                {!step.is_standard ? (
+                                  <Badge variant="warning">
+                                    {s.badgeUnexpected}
+                                  </Badge>
+                                ) : null}
+                                {darkIssueActivities.has(step.activity) ? (
+                                  <Badge variant="destructive">
+                                    {s.badgeDarkIssue}
+                                  </Badge>
+                                ) : null}
+                              </p>
+                              <p className="mt-1 text-sm text-muted-foreground">
+                                {s.casesReachedShort.replace(
+                                  '{count}',
+                                  String(step.cases_reached),
+                                )}
+                                {' · '}
+                                {s.droppedAfterShort
+                                  .replace(
+                                    '{count}',
+                                    String(step.cases_dropped_after),
+                                  )
+                                  .replace('{rate}', pct(step.drop_rate_after))}
+                                {step.median_wait_into_seconds !== null
+                                  ? ` · ${s.medianWaitInto.replace(
+                                      '{duration}',
+                                      fmtDuration(
+                                        step.median_wait_into_seconds,
+                                        lang,
+                                      ),
+                                    )}`
+                                  : ''}
+                              </p>
+                            </div>
+                            {i < arr.length - 1 ? (
+                              <ArrowDown
+                                className="mx-auto my-0.5 h-4 w-4 text-muted-foreground"
+                                aria-hidden
+                              />
+                            ) : null}
                           </li>
                         ))}
                       </ol>
-                    </div>
-                  ) : null}
+                      {comparison.transitions.length > 0 ? (
+                        <div className="mt-4">
+                          <h4 className="mb-2 text-sm font-medium">
+                            {s.transitionsTitle}
+                          </h4>
+                          <ul className="space-y-2">
+                            {comparison.transitions.map((tr) => {
+                              const isBottleneck = bottleneckTransitions.has(
+                                `${tr.from_activity}→${tr.to_activity}`,
+                              )
+                              return (
+                                <li
+                                  key={`${tr.from_activity}→${tr.to_activity}`}
+                                  className={`rounded-md border p-3 text-sm ${
+                                    tr.is_backward || tr.is_repeat
+                                      ? 'border-amber-500/60 bg-amber-500/5'
+                                      : isBottleneck
+                                        ? 'border-destructive/60 bg-destructive/5'
+                                        : ''
+                                  }`}
+                                >
+                                  <p className="flex flex-wrap items-center gap-2 font-medium">
+                                    {act(tr.from_activity)} →{' '}
+                                    {act(tr.to_activity)}
+                                    {isBottleneck ? (
+                                      <Badge variant="destructive">
+                                        {s.badgeBottleneck}
+                                      </Badge>
+                                    ) : null}
+                                    {tr.is_backward ? (
+                                      <Badge variant="warning">
+                                        {s.badgeBackward}
+                                      </Badge>
+                                    ) : null}
+                                    {tr.is_repeat ? (
+                                      <Badge variant="warning">
+                                        {s.badgeRepeat}
+                                      </Badge>
+                                    ) : null}
+                                    {!tr.is_standard_transition &&
+                                    !tr.is_backward &&
+                                    !tr.is_repeat ? (
+                                      <Badge variant="outline">
+                                        {s.badgeNonStandardTransition}
+                                      </Badge>
+                                    ) : null}
+                                  </p>
+                                  <p className="mt-1 text-muted-foreground">
+                                    {s.transitionMeta
+                                      .replace('{count}', String(tr.count))
+                                      .replace(
+                                        '{median}',
+                                        fmtDuration(
+                                          tr.median_wait_seconds,
+                                          lang,
+                                        ),
+                                      )
+                                      .replace(
+                                        '{share}',
+                                        pct(tr.share_of_total_wait),
+                                      )}
+                                  </p>
+                                </li>
+                              )
+                            })}
+                          </ul>
+                        </div>
+                      ) : null}
+                    </>
+                  )}
                 </div>
-              ) : null}
+              </div>
+              <div>
+                <h3 className="font-medium">{s.issuesStateTitle}</h3>
+                <p className="mb-3 mt-1 text-sm text-muted-foreground">
+                  {s.issuesStateNote}
+                </p>
+                {comparison.issues.length === 0 ? (
+                  <EmptyState message={s.noIssues} />
+                ) : (
+                  <ul className="space-y-3">
+                    {comparison.issues.map(issueStateCard)}
+                  </ul>
+                )}
+              </div>
             </>
           )}
-          <Button
-            type="button"
-            variant="ghost"
-            className="px-0"
-            aria-expanded={showAdvanced}
-            onClick={() => setShowAdvanced(!showAdvanced)}
-          >
-            {showAdvanced ? s.hideDetails : s.showDetails}
-            <ChevronDown
-              className={`ml-1 h-4 w-4 transition-transform ${showAdvanced ? 'rotate-180' : ''}`}
-              aria-hidden
-            />
-          </Button>
         </CardContent>
       </Card>
 
-      {showAdvanced ? (
-        <>
-
-      {section(
-        'dark_pattern_impact',
-        s.darkTitle,
-        darkQ.isLoading ? (
-          <p className="text-sm text-muted-foreground">{s.loading}</p>
-        ) : darkQ.isError || !darkQ.data ? (
-          <ErrorState message={s.loadFailed} onRetry={() => void darkQ.refetch()} />
-        ) : (
-          <>
-            <p className="text-sm text-muted-foreground">{s.darkNote}</p>
-            <div className="space-y-2 rounded-md border p-3 text-sm">
-              <p className="font-medium">
-                {s.darkSummary
-                  .replace('{total}', String(darkQ.data.summary.total))
-                  .replace('{unreviewed}', String(darkQ.data.summary.unreviewed))
-                  .replace('{confirmed}', String(darkQ.data.summary.confirmed))
-                  .replace('{dismissed}', String(darkQ.data.summary.dismissed))
-                  .replace(
-                    '{falsePositive}',
-                    String(darkQ.data.summary.false_positive),
-                  )}
-              </p>
-              {darkQ.data.summary.evaluated > 0 ? (
-                <p className="text-muted-foreground">
-                  {s.darkConfirmedMapping
-                    .replace('{evaluated}', String(darkQ.data.summary.evaluated))
-                    .replace('{unreviewed}', String(darkQ.data.summary.unreviewed))
-                    .replace('{confirmed}', String(darkQ.data.summary.confirmed))
-                    .replace(
-                      '{mapped}',
-                      String(darkQ.data.summary.evaluated_mapped_to_step),
-                    )
-                    .replace(
-                      '{unmapped}',
-                      String(darkQ.data.summary.evaluated_unmapped_to_step),
-                    )}
-                </p>
-              ) : null}
-              {darkQ.data.summary.unreviewed > 0 ? (
-                <>
-                  <p className="font-medium">{s.darkPendingTitle}</p>
-                  <p className="text-muted-foreground">
-                    {s.darkPendingBody.replace(
-                      '{count}',
-                      String(darkQ.data.summary.unreviewed),
-                    )}
-                  </p>
-                  <Button asChild variant="outline" size="sm">
-                    <Link to="/app/findings">{s.reviewFindings}</Link>
-                  </Button>
-                </>
-              ) : null}
-            </div>
-            <dl className="grid gap-2 text-sm md:grid-cols-2">
-              <div>
-                <dt className="text-muted-foreground">{s.avgOrderValue}</dt>
-                <dd className="font-medium">
-                  {darkQ.data.average_order_value === null
-                    ? s.noRevenueData
-                    : fmtVnd(Math.round(darkQ.data.average_order_value))}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">{s.completedWithRevenue}</dt>
-                <dd className="font-medium">
-                  {darkQ.data.completed_cases_with_revenue}
-                </dd>
-              </div>
-            </dl>
-            {darkQ.data.items.length === 0 ? (
-              <EmptyState
-                message={
-                  darkQ.data.summary.total === 0
-                    ? s.darkNoFindings
-                    : s.noDarkItems
-                }
-              />
-            ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{s.finding}</TableHead>
-                      <TableHead>{s.darkStatus}</TableHead>
-                      <TableHead>{s.matchedStep}</TableHead>
-                      <TableHead>{s.reachedStep}</TableHead>
-                      <TableHead>{s.droppedAfter}</TableHead>
-                      <TableHead>{s.dropRate}</TableHead>
-                      <TableHead>{s.revenueAtRisk}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {darkQ.data.items.slice(0, 10).map((item) => (
-                      <TableRow key={item.finding_id}>
-                        <TableCell className="font-medium">
-                          {findingTitle(item.title)}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={item.is_preliminary ? 'warning' : 'success'}>
-                            {item.is_preliminary ? s.darkPreliminary : s.darkConfirmed}
-                          </Badge>
-                          <span className="mt-1 block text-xs text-muted-foreground">
-                            {s.darkConfidence.replace(
-                              '{confidence}',
-                              String(item.confidence),
-                            )}
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          {item.matched_step ? act(item.matched_step) : s.unmappedStep}
-                        </TableCell>
-                        <TableCell>{item.cases_reached_step ?? '—'}</TableCell>
-                        <TableCell>{item.cases_dropped_after_step ?? '—'}</TableCell>
-                        <TableCell>{pct(item.drop_rate_after_step)}</TableCell>
-                        <TableCell>
-                          {item.revenue_at_risk_estimate === null
-                            ? '—'
-                            : `${fmtVnd(Math.round(item.revenue_at_risk_estimate))}${item.is_preliminary ? ` (${s.preliminaryShort})` : ''}`}
-                        </TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-            {darkQ.data.average_order_value === null &&
-            darkQ.data.items.length > 0 ? (
-              <p className="text-sm text-muted-foreground">{s.noRevenueData}</p>
-            ) : null}
-          </>
-        ),
-      )}      <p className="mb-3 mt-5 font-medium">{s.extraTools}</p>
-
-      {section(
-        'journey_segments',
-        s.journeyTitle,
-        journeyQ.isLoading ? (
-          <p className="text-sm text-muted-foreground">{s.loading}</p>
-        ) : journeyQ.isError || !journeyQ.data ? (
-          <ErrorState message={s.loadFailed} onRetry={() => void journeyQ.refetch()} />
-        ) : (
-          <>
-            <p className="text-sm text-muted-foreground">{s.journeyNote}</p>
-            <dl className="grid gap-2 text-sm md:grid-cols-3">
-              <div>
-                <dt className="text-muted-foreground">{s.totalSessions}</dt>
-                <dd className="text-lg font-semibold">{journeyQ.data.total_sessions}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">{s.completedSessions}</dt>
-                <dd className="text-lg font-semibold">
-                  {journeyQ.data.completed_sessions}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">{s.conversionRate}</dt>
-                <dd className="text-lg font-semibold">
-                  {pct(journeyQ.data.conversion_rate)}
-                </dd>
-              </div>
-            </dl>
-            {journeyQ.data.segments.length === 0 ? (
-              <EmptyState message={s.noSegments} />
-            ) : (
-              <div className="overflow-x-auto">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>{s.dimension}</TableHead>
-                      <TableHead>{s.segmentValue}</TableHead>
-                      <TableHead>{s.sessions}</TableHead>
-                      <TableHead>{s.completed}</TableHead>
-                      <TableHead>{s.conversionRate}</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {journeyQ.data.segments.slice(0, 12).map((seg) => (
-                      <TableRow key={`${seg.dimension}-${seg.value}`}>
-                        <TableCell>{dimensionLabel(seg.dimension)}</TableCell>
-                        <TableCell className="font-medium">
-                          {seg.value === 'unknown' ? s.unknownValue : seg.value}
-                        </TableCell>
-                        <TableCell>{seg.sessions}</TableCell>
-                        <TableCell>{seg.completed_sessions}</TableCell>
-                        <TableCell>{pct(seg.conversion_rate)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            )}
-            <div>
-              <h3 className="mb-2 font-medium">{s.droppedTitle}</h3>
-              {journeyQ.data.dropped_sessions.length === 0 ? (
-                <p className="text-sm text-muted-foreground">{s.noDropped}</p>
-              ) : (
-                <ul className="space-y-2">
-                  {journeyQ.data.dropped_sessions.slice(0, 5).map((session) => {
-                    const key = `${session.case_id}-${session.session_index}`
-                    const open = openSession === key
-                    return (
-                      <li key={key} className="rounded-md border p-3">
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <p className="text-sm">
-                            <span className="font-mono text-xs">{session.case_id}</span>
-                            {' · '}
-                            {s.lastActivity}:{' '}
-                            {session.last_activity ? act(session.last_activity) : '—'}
-                            {' · '}
-                            {s.funnelReached}: {session.funnel_steps_reached}
-                            {' · '}
-                            {s.endedAt}: {fmtDate(session.ended_at, timeZone)}
-                          </p>
-                          <Button
-                            type="button"
-                            variant="outline"
-                            size="sm"
-                            aria-expanded={open}
-                            onClick={() => setOpenSession(open ? null : key)}
-                          >
-                            {open ? s.hideTimeline : s.viewTimeline}
-                          </Button>
-                        </div>
-                        {open ? (
-                          <ol className="mt-3 list-decimal space-y-1 pl-5 text-sm">
-                            {session.timeline.map((event) => (
-                              <li key={event.event_id}>
-                                <span className="font-medium">{act(event.activity)}</span>
-                                {' · '}
-                                {fmtDate(event.timestamp, timeZone)}
-                                {event.page_url ? (
-                                  <>
-                                    {' · '}
-                                    <span className="text-muted-foreground">
-                                      {s.pageUrl}: {event.page_url}
-                                    </span>
-                                  </>
-                                ) : null}
-                              </li>
-                            ))}
-                          </ol>
-                        ) : null}
-                      </li>
-                    )
-                  })}
-                </ul>
-              )}
-            </div>
-          </>
-        ),
-      )}
-
-      {section(
-        'simulation',
-        s.simulationTitle,
-        <>
-          <p className="text-sm text-muted-foreground">{s.simulationNote}</p>
-          <div className="grid items-end gap-3 md:grid-cols-2">
-            {transitions.length > 0 ? (
-              <div className="space-y-1">
-                <Label>{s.transition}</Label>
-                <Select
-                  value={simTransition || '0'}
-                  onValueChange={setSimTransition}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {transitions.map((tr, i) => (
-                      <SelectItem key={i} value={String(i)}>
-                        {act(tr.from_activity)} → {act(tr.to_activity)} ({tr.count})
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            ) : (
-              <>
-                <p className="text-sm text-muted-foreground md:col-span-2">
-                  {s.noTransitions}
-                </p>
-                <div className="space-y-1">
-                  <Label>{s.fromStep}</Label>
-                  <Select value={simFrom} onValueChange={setSimFrom}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {stepOptions.map((a) => (
-                        <SelectItem key={a} value={a}>
-                          {act(a)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-                <div className="space-y-1">
-                  <Label>{s.toStep}</Label>
-                  <Select value={simTo} onValueChange={setSimTo}>
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {stepOptions.map((a) => (
-                        <SelectItem key={a} value={a}>
-                          {act(a)}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
-                </div>
-              </>
-            )}
-            <div className="space-y-1">
-              <Label htmlFor="pm-sim-percent">{s.waitReduction}</Label>
-              <Input
-                id="pm-sim-percent"
-                type="number"
-                min="0"
-                max="100"
-                step="any"
-                value={simPercent}
-                onChange={(e) => setSimPercent(e.target.value)}
-              />
-            </div>
-            <label className="flex items-center gap-2 pb-2 text-sm">
-              <input
-                type="checkbox"
-                checked={simRemoveRepeats}
-                onChange={(e) => setSimRemoveRepeats(e.target.checked)}
-              />
-              {s.removeRepeats}
-            </label>
-          </div>
-          <Button type="button" disabled={simMut.isPending} onClick={runSimulation}>
-            {s.runSimulation}
-          </Button>
-          {simError ? <p className="text-sm text-destructive">{simError}</p> : null}
-          {simResult ? (
-            <dl className="grid gap-2 text-sm md:grid-cols-2">
-              <div>
-                <dt className="text-muted-foreground">{s.transition}</dt>
-                <dd className="font-medium">
-                  {act(simResult.from_activity)} → {act(simResult.to_activity)} ·{' '}
-                  {s.simTransitionCount}: {simResult.transition_count}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">{s.simCurrentWait}</dt>
-                <dd className="font-medium">
-                  {fmtDuration(simResult.current_total_wait_seconds, lang)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">{s.simSaved}</dt>
-                <dd className="font-medium">
-                  {fmtDuration(simResult.estimated_saved_seconds, lang)}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">{s.simNewWait}</dt>
-                <dd className="font-medium">
-                  {fmtDuration(simResult.estimated_new_total_wait_seconds, lang)}
-                </dd>
-              </div>
-              {simResult.estimated_repeat_saved_seconds > 0 ? (
-                <div>
-                  <dt className="text-muted-foreground">{s.simRepeatSaved}</dt>
-                  <dd className="font-medium">
-                    {fmtDuration(simResult.estimated_repeat_saved_seconds, lang)}
-                  </dd>
-                </div>
-              ) : null}
-              <div>
-                <dt className="text-muted-foreground">{s.simCostSaved}</dt>
-                <dd className="font-medium">
-                  {simResult.estimated_cost_saved === null
-                    ? s.simNoCost
-                    : fmtVnd(Math.round(simResult.estimated_cost_saved))}
-                </dd>
-              </div>
-            </dl>
-          ) : null}
-        </>,
-      )}
-
-      {section(
-        'remediation',
-        s.remediationTitle,
-        <>
-          <p className="text-sm text-muted-foreground">{s.remediationNote}</p>
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="space-y-1">
-              <Label htmlFor="pm-remediation-days">{s.dueInDays}</Label>
-              <Input
-                id="pm-remediation-days"
-                type="number"
-                min="1"
-                max="365"
-                step="1"
-                className="w-36"
-                value={dueDays}
-                onChange={(e) => setDueDays(e.target.value)}
-              />
-            </div>
-            <Button
-              type="button"
-              disabled={remMut.isPending}
-              onClick={createRemediation}
-            >
-              {s.createRemediation}
-            </Button>
-          </div>
-          {remError ? <p className="text-sm text-destructive">{remError}</p> : null}
-          {remResult ? (
-            <div className="space-y-2 text-sm">
-              <p className="font-medium">
-                {remResult.created ? s.remediationCreated : s.remediationExists}
-              </p>
-              {lang === 'en' ? <p>{remResult.title}</p> : null}
-              <p>
-                {s.status}: {statusLabel(remResult.status)}
-                {remResult.due_date
-                  ? ` · ${s.remediationDue}: ${remResult.due_date}`
-                  : ''}
-                {assigneeName ? ` · ${s.remediationAssignee}: ${assigneeName}` : ''}
-              </p>
-              <Button asChild variant="outline">
-                <Link to="/app/recommendations">{s.viewRecommendations}</Link>
-              </Button>
-            </div>
-          ) : null}
-        </>,
-      )}
-
-      {section(
-        'step_config',
-        s.stepConfigTitle,
-        <>
-          <p className="text-sm text-muted-foreground">{s.stepConfigNote}</p>
-          <div className="space-y-2">
-            {rows.map((row, i) => (
-              <div
-                key={i}
-                className="grid items-end gap-2 md:grid-cols-[2fr_1fr_1fr_1.5fr_auto_auto]"
-              >
-                <div className="space-y-1">
-                  <Label htmlFor={`pm-step-activity-${i}`}>{s.activity}</Label>
-                  <Input
-                    id={`pm-step-activity-${i}`}
-                    value={act(row.activity)}
-                    onChange={(e) =>
-                      setEditedRows(
-                        rows.map((r, j) =>
-                          j === i ? { ...r, activity: e.target.value } : r,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor={`pm-step-sla-${i}`}>{s.slaMinutes}</Label>
-                  <Input
-                    id={`pm-step-sla-${i}`}
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={row.sla}
-                    onChange={(e) =>
-                      setEditedRows(
-                        rows.map((r, j) => (j === i ? { ...r, sla: e.target.value } : r)),
-                      )
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor={`pm-step-cost-${i}`}>{s.costPerCase}</Label>
-                  <Input
-                    id={`pm-step-cost-${i}`}
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={row.cost}
-                    onChange={(e) =>
-                      setEditedRows(
-                        rows.map((r, j) =>
-                          j === i ? { ...r, cost: e.target.value } : r,
-                        ),
-                      )
-                    }
-                  />
-                </div>
-                <div className="space-y-1">
-                  <Label htmlFor={`pm-step-owner-${i}`}>{s.owner}</Label>
-                  <select
-                    id={`pm-step-owner-${i}`}
-                    className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                    value={row.owner}
-                    onChange={(e) =>
-                      setEditedRows(
-                        rows.map((r, j) =>
-                          j === i ? { ...r, owner: e.target.value } : r,
-                        ),
-                      )
-                    }
-                  >
-                    <option value="">{s.noOwner}</option>
-                    {members.map((m) => (
-                      <option key={m.user_id} value={m.user_id}>
-                        {m.name ? `${m.name} (${m.email})` : m.email}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <label className="flex items-center gap-2 pb-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={row.isStandard}
-                    onChange={(e) =>
-                      setEditedRows(
-                        rows.map((r, j) =>
-                          j === i ? { ...r, isStandard: e.target.checked } : r,
-                        ),
-                      )
-                    }
-                  />
-                  {s.isStandard}
-                </label>
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="mb-0.5"
-                  onClick={() => setEditedRows(rows.filter((_, j) => j !== i))}
-                >
-                  {s.removeStep}
-                </Button>
-              </div>
-            ))}
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                setEditedRows([
-                  ...rows,
-                  { activity: '', sla: '', cost: '', owner: '', isStandard: true },
-                ])
-              }
-            >
-              {s.addStep}
-            </Button>
-            <Button
-              type="button"
-              disabled={saveStepsMut.isPending}
-              onClick={saveSteps}
-            >
-              {s.saveSteps}
-            </Button>
-          </div>
-          {stepsError ? <p className="text-sm text-destructive">{stepsError}</p> : null}
-          {stepsSaved ? <p className="text-sm">{s.stepsSaved}</p> : null}
-        </>,
-      )}
-
-
-        </>
-      ) : null}
+      <Card className="mb-3">
+        <CardHeader>
+          <CardTitle>{s.solutionsTitle}</CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <p className="text-sm text-muted-foreground">{s.solutionsNote}</p>
+          {comparisonQ.isLoading ? (
+            <p className="text-sm text-muted-foreground">
+              {s.comparisonLoading}
+            </p>
+          ) : comparisonQ.isError || !comparison ? (
+            <ErrorState
+              message={s.comparisonFailed}
+              onRetry={() => void comparisonQ.refetch()}
+            />
+          ) : !comparison.has_standard_process ||
+            !comparison.has_event_data ? (
+            <EmptyState message={s.solutionsMissing} />
+          ) : comparison.issues.length === 0 ? (
+            <EmptyState message={s.noSolutions} />
+          ) : (
+            <ul className="space-y-3">
+              {comparison.issues.map(solutionCard)}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
     </>
   )
 }

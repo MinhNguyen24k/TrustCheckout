@@ -1459,6 +1459,81 @@ def _revenue_value(attributes: dict) -> float | None:
     return None
 
 
+def _average_order_value(events: list[Event]) -> tuple[float | None, int]:
+    """(average order value, completed cases with revenue).
+
+    One revenue value per completed case: duplicate completion
+    events must not weight one order several times. Only
+    ``revenue`` / ``amount`` / ``value`` attributes on Order
+    Completed events count; no such data yields ``(None, 0)``."""
+    revenue_by_case: dict[str, float] = {}
+    for event in events:
+        if event.activity != ORDER_COMPLETED or event.case_id in revenue_by_case:
+            continue
+        value = _revenue_value(event.attributes or {})
+        if value is not None:
+            revenue_by_case[event.case_id] = value
+    revenue_values = list(revenue_by_case.values())
+    average = statistics.mean(revenue_values) if revenue_values else None
+    return average, len(revenue_values)
+
+
+async def _website_findings(
+    db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID
+) -> list[Finding]:
+    """Every finding for the website, all statuses."""
+    return list(
+        (
+            await db.execute(
+                select(Finding)
+                .join(DetectionRun, Finding.detection_run_id == DetectionRun.id)
+                .where(
+                    Finding.organization_id == organization_id,
+                    DetectionRun.website_id == website_id,
+                )
+            )
+        ).scalars()
+    )
+
+
+def _evaluated_findings(findings: list[Finding]) -> list[Finding]:
+    """Confirmed + unreviewed (preliminary); dismissed and
+    false-positive findings are excluded from evaluation."""
+    return [
+        finding
+        for finding in findings
+        if finding.status in (FindingStatus.CONFIRMED, FindingStatus.UNREVIEWED)
+    ]
+
+
+def _matched_step_by_finding(findings: list[Finding]) -> dict[str, str | None]:
+    links = dark_pattern_links(findings, {"by_total_wait": []}, {"skipped_steps": []})
+    return {link["finding_id"]: link["matched_step"] for link in links}
+
+
+def _dark_step_cases(traces: list, step: str) -> tuple[int, int]:
+    """(cases reaching ``step``, cases dropping after it) using the
+    dark-pattern impact definition: a case drops after the step
+    when it reached the step and has no Order Completed at or
+    after first reaching it (later non-completion events may
+    exist). This deliberately differs from the process-comparison
+    actual-step drop, which requires the step to be the case's
+    last activity."""
+    reached = 0
+    dropped = 0
+    for trace in traces:
+        activities = [event.activity for event in trace.events]
+        if step not in activities:
+            continue
+        reached += 1
+        first_step = activities.index(step)
+        # Completion before reaching the step does not count
+        # as progressing beyond it.
+        if ORDER_COMPLETED not in activities[first_step:]:
+            dropped += 1
+    return reached, dropped
+
+
 async def dark_pattern_impact(
     db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID
 ) -> dict:
@@ -1479,37 +1554,11 @@ async def dark_pattern_impact(
     events = await _website_events(db, organization_id, website_id)
     traces = build_traces(events, None)
 
-    # One revenue value per completed case: duplicate completion
-    # events must not weight one order several times.
-    revenue_by_case: dict[str, float] = {}
-    for event in events:
-        if event.activity != ORDER_COMPLETED or event.case_id in revenue_by_case:
-            continue
-        value = _revenue_value(event.attributes or {})
-        if value is not None:
-            revenue_by_case[event.case_id] = value
-    revenue_values = list(revenue_by_case.values())
-    average_order_value = statistics.mean(revenue_values) if revenue_values else None
+    average_order_value, completed_cases_with_revenue = _average_order_value(events)
 
-    all_findings = list(
-        (
-            await db.execute(
-                select(Finding)
-                .join(DetectionRun, Finding.detection_run_id == DetectionRun.id)
-                .where(
-                    Finding.organization_id == organization_id,
-                    DetectionRun.website_id == website_id,
-                )
-            )
-        ).scalars()
-    )
-    findings = [
-        finding
-        for finding in all_findings
-        if finding.status in (FindingStatus.CONFIRMED, FindingStatus.UNREVIEWED)
-    ]
-    links = dark_pattern_links(findings, {"by_total_wait": []}, {"skipped_steps": []})
-    step_by_finding = {link["finding_id"]: link["matched_step"] for link in links}
+    all_findings = await _website_findings(db, organization_id, website_id)
+    findings = _evaluated_findings(all_findings)
+    step_by_finding = _matched_step_by_finding(findings)
     confirmed_findings = [
         finding for finding in findings if finding.status == FindingStatus.CONFIRMED
     ]
@@ -1551,18 +1600,7 @@ async def dark_pattern_impact(
             reached = None
             dropped = None
         else:
-            reached = 0
-            dropped = 0
-            for trace in traces:
-                activities = [event.activity for event in trace.events]
-                if step not in activities:
-                    continue
-                reached += 1
-                first_step = activities.index(step)
-                # Completion before reaching the step does not count
-                # as progressing beyond it.
-                if ORDER_COMPLETED not in activities[first_step:]:
-                    dropped += 1
+            reached, dropped = _dark_step_cases(traces, step)
         items.append(
             {
                 "finding_id": str(finding.id),
@@ -1598,7 +1636,7 @@ async def dark_pattern_impact(
         "organization_id": str(organization_id),
         "website_id": str(website_id),
         "average_order_value": average_order_value,
-        "completed_cases_with_revenue": len(revenue_values),
+        "completed_cases_with_revenue": completed_cases_with_revenue,
         "summary": summary,
         "items": items,
         "is_estimate": True,
@@ -1610,5 +1648,751 @@ async def dark_pattern_impact(
             "dropping after the step × average order value from "
             "revenue/amount/value attributes on Order Completed "
             "events; null when no such revenue data exists."
+        ),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Process comparison: standard vs actual (premium, batch 26.59)
+# ---------------------------------------------------------------------------
+#
+# One coherent comparison of the organization's declared standard
+# process (step_configs with is_standard=true, in sort_order order)
+# against the actual process in the stored events, with grouped
+# issues. Backend returns codes only (issue type, possible-cause
+# and recommended-action codes, assumption_code); the frontend
+# localizes them. Possible causes are hypotheses to check, never
+# proven causes, and predicted impact is a labelled 20% scenario,
+# never a causal guarantee.
+
+COMPARISON_SCENARIO_REDUCTION_RATE = 0.20
+COMPARISON_ASSUMPTION_CODE = "reduce_issue_20_percent"
+COMPARISON_BOTTLENECK_SHARE_MIN = 0.30
+
+_COMPARISON_CAUSES: dict[str, list[str]] = {
+    "skipped_standard_step": [
+        "standard_unrealistic",
+        "standard_complex",
+        "execution_not_followed",
+        "unclear_information",
+    ],
+    "unexpected_step": [
+        "standard_unrealistic",
+        "standard_complex",
+        "execution_not_followed",
+        "unclear_information",
+    ],
+    "backward_or_repeat": [
+        "customer_backtracking",
+        "staff_rework",
+        "unclear_information",
+        "execution_not_followed",
+    ],
+    "sla_breach": [
+        "capacity_or_handoff",
+        "standard_unrealistic",
+        "execution_not_followed",
+    ],
+    "bottleneck": [
+        "capacity_or_handoff",
+        "standard_complex",
+        "unclear_information",
+    ],
+    "dark_pattern_drop": ["dark_pattern_trust", "unclear_information"],
+    "dark_pattern_unmapped": ["dark_pattern_trust", "unclear_information"],
+}
+
+_COMPARISON_ACTIONS: dict[str, list[str]] = {
+    "skipped_standard_step": [
+        "simplify_standard",
+        "remove_or_merge_step",
+        "enforce_or_train",
+        "clarify_information",
+    ],
+    "unexpected_step": [
+        "review_step",
+        "simplify_standard",
+        "remove_or_merge_step",
+        "clarify_information",
+    ],
+    "backward_or_repeat": [
+        "fix_navigation",
+        "clarify_information",
+        "enforce_or_train",
+        "review_step",
+    ],
+    "sla_breach": ["increase_capacity", "automate_handoff", "review_step"],
+    "bottleneck": [
+        "automate_handoff",
+        "increase_capacity",
+        "simplify_standard",
+        "review_step",
+    ],
+    "dark_pattern_drop": [
+        "remove_dark_pattern",
+        "clarify_information",
+        "review_step",
+    ],
+    "dark_pattern_unmapped": [
+        "map_dark_pattern_step",
+        "remove_dark_pattern",
+        "review_step",
+    ],
+}
+
+
+def _priority_label(score: float) -> str:
+    if score >= 70:
+        return "high"
+    if score >= 40:
+        return "medium"
+    return "low"
+
+
+def _predicted_impact(
+    *,
+    total_wait_seconds: float | None = None,
+    cost_per_case: float | None = None,
+    affected_cases: int | None = None,
+    dropped_cases: int | None = None,
+    average_order_value: float | None = None,
+) -> dict:
+    """The labelled 20% scenario. Wait issues save 20% of the
+    relevant total wait, and 20% of cost_per_case x affected cases
+    when the organization configured a cost for the target step.
+    Drop issues recover 20% of the dropped cases, valued at the
+    average order value when revenue data exists. Anything not
+    computable from stored/configured data stays null."""
+    rate = COMPARISON_SCENARIO_REDUCTION_RATE
+    estimated_saved = (
+        total_wait_seconds * rate if total_wait_seconds is not None else None
+    )
+    estimated_cost = (
+        cost_per_case * affected_cases * rate
+        if cost_per_case is not None and affected_cases is not None
+        else None
+    )
+    recovered_cases = dropped_cases * rate if dropped_cases is not None else None
+    recovered_revenue = (
+        recovered_cases * average_order_value
+        if recovered_cases is not None and average_order_value is not None
+        else None
+    )
+    return {
+        "scenario_reduction_rate": rate,
+        "estimated_saved_seconds": estimated_saved,
+        "estimated_cost_saved": estimated_cost,
+        "estimated_recovered_cases": recovered_cases,
+        "estimated_recovered_revenue": recovered_revenue,
+        "assumption_code": COMPARISON_ASSUMPTION_CODE,
+    }
+
+
+def _comparison_issue(
+    *,
+    issue_type: str,
+    priority_score: float,
+    evidence: dict,
+    predicted_impact: dict,
+    activity: str | None = None,
+    from_activity: str | None = None,
+    to_activity: str | None = None,
+    owner_user_id: str | None = None,
+    finding_count: int = 0,
+    preliminary_finding_count: int = 0,
+    confirmed_finding_count: int = 0,
+) -> dict:
+    score = round(max(0.0, min(100.0, priority_score)), 2)
+    label = _priority_label(score)
+    if from_activity is not None and to_activity is not None:
+        suffix = f"{from_activity}->{to_activity}"
+    elif activity is not None:
+        suffix = activity
+    else:
+        suffix = "unmapped"
+    return {
+        "id": f"{issue_type}:{suffix}",
+        "type": issue_type,
+        "activity": activity,
+        "from_activity": from_activity,
+        "to_activity": to_activity,
+        "severity": label,
+        "priority_score": score,
+        "priority_label": label,
+        "evidence": evidence,
+        "possible_causes": list(_COMPARISON_CAUSES[issue_type]),
+        "recommended_actions": list(_COMPARISON_ACTIONS[issue_type]),
+        "predicted_impact": predicted_impact,
+        "owner_user_id": owner_user_id,
+        "finding_count": finding_count,
+        "preliminary_finding_count": preliminary_finding_count,
+        "confirmed_finding_count": confirmed_finding_count,
+    }
+
+
+async def process_comparison(
+    db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID
+) -> dict:
+    """Standard process vs actual process (premium).
+
+    Standard steps are the step_configs with ``is_standard=true``
+    in ``sort_order`` order; ``standard_order`` is that sort_order.
+    Actual cases are the stored events grouped by case_id, ordered
+    by (timestamp, event_id) via ``build_traces``.
+
+    Definitions: an actual step's cases_dropped_after counts cases
+    whose last activity is that step and which never reached Order
+    Completed (0 for Order Completed itself); wait into a step is
+    measured from the immediately previous event in the same case.
+    A transition occurrence is a repeat when its to_activity
+    already appeared earlier in the same case (self-loops
+    included) and backward when both steps are standard and
+    standard_order(to) < standard_order(from); a standard
+    transition has standard_order(to) = standard_order(from) + 1.
+    Aggregated transition flags mean at least one occurrence
+    qualified, while summary backward/repeat counts and the
+    backward_or_repeat issue evidence count qualifying occurrences
+    only. A skipped-standard-step issue's denominator is the cases
+    reaching any later standard step and its numerator those of
+    them missing the step; the summary skipped rate's denominator
+    is the cases reaching any standard step after the first one.
+    Dark-pattern issues group evaluated (confirmed + unreviewed,
+    preliminary) findings by matched step and count reach/drop/
+    revenue once per step, using the dark-pattern impact drop
+    definition (reached the step, no Order Completed at or after
+    first reaching it). With no standard process, actual steps are
+    not labelled unexpected and no skipped/backward/SLA issues are
+    raised; bottleneck and dark-pattern issues still can be.
+
+    Priority scores are deterministic 0-100 evidence weights
+    (rates/shares/drop/finding mix per issue type, documented in
+    the code); severity equals the priority label (>=70 high,
+    >=40 medium, else low) and issues sort by score descending.
+    """
+    await website_service.get_website(db, organization_id, website_id)
+    await require_premium(db, organization_id)
+    configs = await _step_configs(db, organization_id, website_id)
+    standard_configs = [c for c in configs if c.is_standard]
+    standard_by_activity = {c.activity: c for c in standard_configs}
+    config_by_activity = {c.activity: c for c in configs}
+    has_standard = bool(standard_configs)
+
+    def owner_of(activity: str | None) -> str | None:
+        config = standard_by_activity.get(activity) if activity else None
+        return str(config.owner_user_id) if config and config.owner_user_id else None
+
+    def cost_of(activity: str | None) -> float | None:
+        config = config_by_activity.get(activity) if activity else None
+        return config.cost_per_case if config else None
+
+    events = await _website_events(db, organization_id, website_id)
+    traces = build_traces(events, None)
+    case_count = len(traces)
+    average_order_value, completed_cases_with_revenue = _average_order_value(events)
+
+    # --- Actual steps and transitions -----------------------------------
+    # Per activity: event/case counts, waits into the step, and the
+    # cases whose last activity it is without completing the order.
+    activity_events: Counter = Counter()
+    activity_cases: dict[str, set[str]] = {}
+    waits_into: dict[str, list[float]] = {}
+    wait_into_observations: dict[str, list[tuple[str, float]]] = {}
+    wait_into_cases: dict[str, set[str]] = {}
+    dropped_after: Counter = Counter()
+    # Per transition: all occurrences plus the backward/repeat
+    # qualifying occurrences (an occurrence can be both).
+    transition_waits: dict[tuple[str, str], list[float]] = {}
+    transition_cases: dict[tuple[str, str], set[str]] = {}
+    qualifying_waits: dict[tuple[str, str], list[float]] = {}
+    qualifying_cases: dict[tuple[str, str], set[str]] = {}
+    backward_occurrences = 0
+    repeat_occurrences = 0
+    repeat_keys: set[tuple[str, str]] = set()
+    total_wait_all = 0.0
+
+    for trace in traces:
+        activities = trace.activities
+        completed = ORDER_COMPLETED in activities
+        for activity in activities:
+            activity_events[activity] += 1
+            activity_cases.setdefault(activity, set()).add(trace.case_id)
+        if activities and not completed and activities[-1] != ORDER_COMPLETED:
+            dropped_after[activities[-1]] += 1
+        seen: set[str] = set()
+        previous = None
+        for event in trace.events:
+            if previous is not None:
+                gap = (
+                    _as_utc(event.timestamp) - _as_utc(previous.timestamp)
+                ).total_seconds()
+                total_wait_all += gap
+                waits_into.setdefault(event.activity, []).append(gap)
+                wait_into_observations.setdefault(event.activity, []).append(
+                    (trace.case_id, gap)
+                )
+                wait_into_cases.setdefault(event.activity, set()).add(trace.case_id)
+                key = (previous.activity, event.activity)
+                transition_waits.setdefault(key, []).append(gap)
+                transition_cases.setdefault(key, set()).add(trace.case_id)
+                from_config = standard_by_activity.get(previous.activity)
+                to_config = standard_by_activity.get(event.activity)
+                is_backward = (
+                    from_config is not None
+                    and to_config is not None
+                    and to_config.sort_order < from_config.sort_order
+                )
+                is_repeat = event.activity in seen
+                if is_backward:
+                    backward_occurrences += 1
+                if is_repeat:
+                    repeat_occurrences += 1
+                    repeat_keys.add(key)
+                if is_backward or is_repeat:
+                    qualifying_waits.setdefault(key, []).append(gap)
+                    qualifying_cases.setdefault(key, set()).add(trace.case_id)
+            seen.add(event.activity)
+            previous = event
+
+    def standard_order(activity: str) -> int | None:
+        config = standard_by_activity.get(activity)
+        return config.sort_order if config else None
+
+    actual_steps = []
+    for activity, event_count in activity_events.items():
+        reached = len(activity_cases[activity])
+        dropped = dropped_after.get(activity, 0)
+        waits = waits_into.get(activity, [])
+        actual_steps.append(
+            {
+                "activity": activity,
+                "event_count": event_count,
+                "case_count": reached,
+                "cases_reached": reached,
+                "cases_dropped_after": dropped,
+                "drop_rate_after": dropped / reached if reached else 0.0,
+                "median_wait_into_seconds": (
+                    float(statistics.median(waits)) if waits else None
+                ),
+                "total_wait_into_seconds": float(sum(waits)),
+                "is_standard": activity in standard_by_activity,
+                "standard_order": standard_order(activity),
+            }
+        )
+    # Standard steps first in standard order, then the rest by
+    # volume; the frontend may reorder for display.
+    actual_steps.sort(
+        key=lambda s: (
+            0 if s["is_standard"] else 1,
+            s["standard_order"] if s["standard_order"] is not None else 0,
+            -s["event_count"],
+            s["activity"],
+        )
+    )
+    actual_by_activity = {s["activity"]: s for s in actual_steps}
+
+    transitions = []
+    for (from_activity, to_activity), waits in transition_waits.items():
+        from_order = standard_order(from_activity)
+        to_order = standard_order(to_activity)
+        transitions.append(
+            {
+                "from_activity": from_activity,
+                "to_activity": to_activity,
+                "count": len(waits),
+                "median_wait_seconds": float(statistics.median(waits)),
+                "total_wait_seconds": float(sum(waits)),
+                "share_of_total_wait": (
+                    sum(waits) / total_wait_all if total_wait_all > 0 else 0.0
+                ),
+                "is_standard_transition": (
+                    from_order is not None
+                    and to_order is not None
+                    and to_order == from_order + 1
+                ),
+                "is_backward": (
+                    from_order is not None
+                    and to_order is not None
+                    and to_order < from_order
+                ),
+                # Occurrence-based: at least one occurrence returned
+                # to an activity already seen in its case.
+                "is_repeat": (from_activity, to_activity) in repeat_keys,
+            }
+        )
+    transitions.sort(
+        key=lambda t: (
+            -t["count"],
+            -t["total_wait_seconds"],
+            t["from_activity"],
+            t["to_activity"],
+        )
+    )
+
+    issues: list[dict] = []
+
+    # --- Skipped standard steps ------------------------------------------
+    # Case -> set of standard activities it reached, and whether it
+    # completed the order at all.
+    case_standard_reached: dict[str, set[str]] = {}
+    case_completed: dict[str, bool] = {}
+    for trace in traces:
+        case_standard_reached[trace.case_id] = {
+            a for a in trace.activities if a in standard_by_activity
+        }
+        case_completed[trace.case_id] = ORDER_COMPLETED in trace.activities
+
+    skipped_cases: set[str] = set()
+    skipped_denominator_cases: set[str] = set()
+    if has_standard:
+        later_than_first = {c.activity for c in standard_configs[1:]}
+        for case_id, reached_standard in case_standard_reached.items():
+            if reached_standard & later_than_first:
+                skipped_denominator_cases.add(case_id)
+        for index, config in enumerate(standard_configs):
+            later = {c.activity for c in standard_configs[index + 1 :]}
+            denominator = {
+                case_id
+                for case_id, reached_standard in case_standard_reached.items()
+                if reached_standard & later
+            }
+            affected = {
+                case_id
+                for case_id in denominator
+                if config.activity not in case_standard_reached[case_id]
+            }
+            skipped_cases |= affected
+            if not affected:
+                continue
+            dropped = sum(1 for case_id in affected if not case_completed[case_id])
+            affected_rate = len(affected) / len(denominator)
+            drop_rate = dropped / len(affected)
+            issues.append(
+                _comparison_issue(
+                    issue_type="skipped_standard_step",
+                    activity=config.activity,
+                    # 70% how often the step is skipped among cases
+                    # that got further, 30% how often those cases
+                    # never completed the order.
+                    priority_score=70 * affected_rate + 30 * drop_rate,
+                    evidence={
+                        "affected_cases": len(affected),
+                        "denominator_cases": len(denominator),
+                        "affected_rate": affected_rate,
+                        "cases_dropped_after": dropped,
+                        "drop_rate_after": drop_rate,
+                        "revenue_at_risk_estimate": (
+                            dropped * average_order_value
+                            if average_order_value is not None
+                            else None
+                        ),
+                        "average_order_value": average_order_value,
+                    },
+                    predicted_impact=_predicted_impact(
+                        dropped_cases=dropped,
+                        average_order_value=average_order_value,
+                    ),
+                    owner_user_id=owner_of(config.activity),
+                )
+            )
+
+    # --- Unexpected steps --------------------------------------------------
+    unexpected_steps = (
+        [s for s in actual_steps if not s["is_standard"]] if has_standard else []
+    )
+    for step in unexpected_steps:
+        affected_rate = step["cases_reached"] / case_count if case_count else 0.0
+        issues.append(
+            _comparison_issue(
+                issue_type="unexpected_step",
+                activity=step["activity"],
+                # Half reach across all cases, half drop after it.
+                priority_score=50 * affected_rate + 50 * step["drop_rate_after"],
+                evidence={
+                    "affected_cases": step["cases_reached"],
+                    "denominator_cases": case_count,
+                    "affected_rate": affected_rate,
+                    "event_count": step["event_count"],
+                    "cases_reached": step["cases_reached"],
+                    "cases_dropped_after": step["cases_dropped_after"],
+                    "drop_rate_after": step["drop_rate_after"],
+                    "revenue_at_risk_estimate": (
+                        step["cases_dropped_after"] * average_order_value
+                        if average_order_value is not None
+                        else None
+                    ),
+                    "average_order_value": average_order_value,
+                },
+                predicted_impact=_predicted_impact(
+                    dropped_cases=step["cases_dropped_after"],
+                    average_order_value=average_order_value,
+                ),
+                owner_user_id=None,
+            )
+        )
+
+    # --- Backward / repeat transitions -------------------------------------
+    for (from_activity, to_activity), waits in qualifying_waits.items():
+        affected = len(qualifying_cases[(from_activity, to_activity)])
+        affected_rate = affected / case_count if case_count else 0.0
+        total_wait = float(sum(waits))
+        share = total_wait / total_wait_all if total_wait_all > 0 else 0.0
+        issues.append(
+            _comparison_issue(
+                issue_type="backward_or_repeat",
+                from_activity=from_activity,
+                to_activity=to_activity,
+                # 70% share of cases affected, 30% wait share.
+                priority_score=70 * affected_rate + 30 * share,
+                evidence={
+                    "affected_cases": affected,
+                    "denominator_cases": case_count,
+                    "affected_rate": affected_rate,
+                    "transition_count": len(waits),
+                    "median_wait_seconds": float(statistics.median(waits)),
+                    "total_wait_seconds": total_wait,
+                    "share_of_total_wait": share,
+                },
+                predicted_impact=_predicted_impact(
+                    total_wait_seconds=total_wait,
+                    cost_per_case=cost_of(to_activity),
+                    affected_cases=affected,
+                ),
+                owner_user_id=owner_of(to_activity),
+            )
+        )
+
+    # --- SLA breaches --------------------------------------------------------
+    sla_breach_step_count = 0
+    if has_standard:
+        for config in standard_configs:
+            if config.sla_minutes is None:
+                continue
+            waits = waits_into.get(config.activity, [])
+            if not waits:
+                continue
+            median_seconds = float(statistics.median(waits))
+            median_minutes = median_seconds / 60
+            if median_minutes <= config.sla_minutes:
+                continue
+            sla_breach_step_count += 1
+            # Distinct cases with at least one breaching wait into
+            # the step, over distinct cases with any wait into it.
+            breach_cases = {
+                case_id
+                for case_id, gap in wait_into_observations.get(config.activity, [])
+                if gap / 60 > config.sla_minutes
+            }
+            denominator = len(wait_into_cases.get(config.activity, set()))
+            breach_rate = len(breach_cases) / denominator if denominator else 0.0
+            excess_ratio = min(1.0, (median_minutes - config.sla_minutes) / config.sla_minutes)
+            total_wait = float(sum(waits))
+            issues.append(
+                _comparison_issue(
+                    issue_type="sla_breach",
+                    activity=config.activity,
+                    # Base 30 for breaching at all, 40% breach rate,
+                    # 30% how far the median exceeds the SLA (capped
+                    # at double the SLA).
+                    priority_score=30 + 40 * breach_rate + 30 * excess_ratio,
+                    evidence={
+                        "affected_cases": len(breach_cases),
+                        "denominator_cases": denominator,
+                        "affected_rate": breach_rate,
+                        "sla_minutes": config.sla_minutes,
+                        "median_wait_minutes": median_minutes,
+                        "median_wait_seconds": median_seconds,
+                        "total_wait_seconds": total_wait,
+                        "breach_cases": len(breach_cases),
+                        "breach_rate": breach_rate,
+                        "cases_reached": actual_by_activity.get(
+                            config.activity, {}
+                        ).get("cases_reached", 0),
+                    },
+                    predicted_impact=_predicted_impact(
+                        total_wait_seconds=total_wait,
+                        cost_per_case=cost_of(config.activity),
+                        affected_cases=len(breach_cases),
+                    ),
+                    owner_user_id=owner_of(config.activity),
+                )
+            )
+
+    # --- Bottlenecks ---------------------------------------------------------
+    for transition in transitions:
+        if transition["share_of_total_wait"] < COMPARISON_BOTTLENECK_SHARE_MIN:
+            continue
+        key = (transition["from_activity"], transition["to_activity"])
+        affected = len(transition_cases[key])
+        affected_rate = affected / case_count if case_count else 0.0
+        issues.append(
+            _comparison_issue(
+                issue_type="bottleneck",
+                from_activity=transition["from_activity"],
+                to_activity=transition["to_activity"],
+                # Share of all waiting time, lifted so the 30%
+                # threshold itself is already medium priority.
+                priority_score=25 + 75 * transition["share_of_total_wait"],
+                evidence={
+                    "affected_cases": affected,
+                    "denominator_cases": case_count,
+                    "affected_rate": affected_rate,
+                    "transition_count": transition["count"],
+                    "median_wait_seconds": transition["median_wait_seconds"],
+                    "total_wait_seconds": transition["total_wait_seconds"],
+                    "share_of_total_wait": transition["share_of_total_wait"],
+                },
+                predicted_impact=_predicted_impact(
+                    total_wait_seconds=transition["total_wait_seconds"],
+                    cost_per_case=cost_of(transition["to_activity"]),
+                    affected_cases=affected,
+                ),
+                owner_user_id=owner_of(transition["to_activity"]),
+            )
+        )
+
+    # --- Dark-pattern impact, grouped by matched step ------------------------
+    findings = _evaluated_findings(
+        await _website_findings(db, organization_id, website_id)
+    )
+    step_by_finding = _matched_step_by_finding(findings)
+    findings_by_step: dict[str | None, list[Finding]] = {}
+    for finding in findings:
+        findings_by_step.setdefault(step_by_finding.get(str(finding.id)), []).append(
+            finding
+        )
+    for step, step_findings in findings_by_step.items():
+        confirmed = sum(
+            1 for f in step_findings if f.status == FindingStatus.CONFIRMED
+        )
+        preliminary = len(step_findings) - confirmed
+        if step is None:
+            issues.append(
+                _comparison_issue(
+                    issue_type="dark_pattern_unmapped",
+                    # Unmapped findings cannot be tied to drop-off,
+                    # so they cap at medium: count (to 3) + how
+                    # much of the group is confirmed.
+                    priority_score=(
+                        20
+                        + 10 * min(1.0, len(step_findings) / 3)
+                        + 20 * (confirmed / len(step_findings))
+                    ),
+                    evidence={"finding_count": len(step_findings)},
+                    predicted_impact=_predicted_impact(),
+                    finding_count=len(step_findings),
+                    preliminary_finding_count=preliminary,
+                    confirmed_finding_count=confirmed,
+                )
+            )
+            continue
+        reached, dropped = _dark_step_cases(traces, step)
+        drop_rate = dropped / reached if reached else None
+        issues.append(
+            _comparison_issue(
+                issue_type="dark_pattern_drop",
+                activity=step,
+                # Half drop rate at the step, finding count (to 3),
+                # and confirmed share; unreviewed-only groups score
+                # lower because they are preliminary.
+                priority_score=(
+                    50 * (drop_rate or 0.0)
+                    + 20 * min(1.0, len(step_findings) / 3)
+                    + 30 * (confirmed / len(step_findings))
+                ),
+                evidence={
+                    "affected_cases": dropped,
+                    "denominator_cases": reached,
+                    "affected_rate": drop_rate,
+                    "finding_count": len(step_findings),
+                    "cases_reached": reached,
+                    "cases_dropped_after": dropped,
+                    "drop_rate_after": drop_rate,
+                    "revenue_at_risk_estimate": (
+                        dropped * average_order_value
+                        if average_order_value is not None
+                        else None
+                    ),
+                    "average_order_value": average_order_value,
+                },
+                predicted_impact=_predicted_impact(
+                    dropped_cases=dropped,
+                    average_order_value=average_order_value,
+                ),
+                owner_user_id=owner_of(step),
+                finding_count=len(step_findings),
+                preliminary_finding_count=preliminary,
+                confirmed_finding_count=confirmed,
+            )
+        )
+
+    issues.sort(key=lambda i: (-i["priority_score"], i["type"], i["id"]))
+
+    return {
+        "organization_id": str(organization_id),
+        "website_id": str(website_id),
+        "has_standard_process": has_standard,
+        "has_event_data": bool(events),
+        "case_count": case_count,
+        "event_count": len(events),
+        "average_order_value": average_order_value,
+        "completed_cases_with_revenue": completed_cases_with_revenue,
+        "standard_steps": [
+            {
+                "activity": config.activity,
+                "sort_order": config.sort_order,
+                "sla_minutes": config.sla_minutes,
+                "cost_per_case": config.cost_per_case,
+                "owner_user_id": (
+                    str(config.owner_user_id) if config.owner_user_id else None
+                ),
+                "is_standard": config.is_standard,
+            }
+            for config in standard_configs
+        ],
+        "actual_steps": actual_steps,
+        "transitions": transitions,
+        "summary": {
+            "standard_step_count": len(standard_configs),
+            "actual_step_count": len(actual_steps),
+            "skipped_standard_cases": len(skipped_cases),
+            "skipped_standard_rate": (
+                len(skipped_cases) / len(skipped_denominator_cases)
+                if skipped_denominator_cases
+                else None
+            ),
+            "unexpected_step_count": len(unexpected_steps),
+            "backward_transition_count": backward_occurrences,
+            "repeat_transition_count": repeat_occurrences,
+            "sla_breach_step_count": sla_breach_step_count,
+            "issue_count": len(issues),
+            "highest_priority_issue_type": issues[0]["type"] if issues else None,
+        },
+        "issues": issues,
+        "note": (
+            "Standard steps are step configurations marked standard, in "
+            "sort_order order; actual cases group stored events by case_id "
+            "ordered by timestamp and event_id. An actual step's dropped "
+            "cases end at that step without Order Completed; wait into a "
+            "step is from the previous event in the same case. A repeat "
+            "transition returns to an activity already seen in the case; a "
+            "backward transition goes to an earlier standard step. Skipped "
+            "rates use cases reaching a later standard step as denominator "
+            "(summary: cases reaching any standard step after the first). "
+            "Dark-pattern issues group confirmed and unreviewed "
+            "(preliminary) findings by matched step, count reach, drop and "
+            "revenue once per step, and use the dark-pattern impact drop "
+            "definition (reached the step, no Order Completed at or after "
+            "first reaching it); dismissed and false-positive findings are "
+            "excluded. Without a standard process no step is labelled "
+            "unexpected and no skipped, backward or SLA issue is raised. "
+            "Possible causes are hypotheses to check, not proven causes. "
+            "Predicted impact is a scenario assuming the issue is reduced "
+            "by 20 percent: saved seconds are 20 percent of the relevant "
+            "total wait, cost saved is 20 percent of the configured "
+            "cost_per_case times affected cases (null without a configured "
+            "cost), and recovered cases are 20 percent of dropped cases "
+            "valued at the average order value from Order Completed "
+            "revenue attributes (null without revenue data). This is an "
+            "estimate for prioritisation, not a causal guarantee."
         ),
     }

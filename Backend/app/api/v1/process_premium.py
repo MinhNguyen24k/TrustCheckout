@@ -34,6 +34,7 @@ from app.schemas.process_premium import (
     DarkPatternImpactResponse,
     JourneySegmentsResponse,
     PremiumOverviewResponse,
+    ProcessComparisonResponse,
     RemediationRequest,
     RemediationResponse,
     SimulationRequest,
@@ -212,3 +213,14 @@ async def dark_pattern_impact(
 ):
     org, _ = org_and_member
     return await process_premium_service.dark_pattern_impact(db, org.id, website_id)
+
+
+@router.get("/process-comparison", response_model=ProcessComparisonResponse)
+async def process_comparison(
+    org_id: uuid.UUID,
+    website_id: uuid.UUID,
+    org_and_member: Annotated[tuple, Depends(require_permission("process_mining.read"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, _ = org_and_member
+    return await process_premium_service.process_comparison(db, org.id, website_id)

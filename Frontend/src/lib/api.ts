@@ -16,14 +16,13 @@ import type {
   BrowserScanReport,
   BrowserScanResult,
   ChatReply,
-  DarkPatternImpactResult,
+  ProcessComparisonResult,
   Dataset,
   DetectionRun,
   Entitlements,
   EventRow,
   Finding,
   FunnelResponse,
-  JourneySegmentsResult,
   ImportJob,
   Member,
   ModuleStatus,
@@ -38,7 +37,6 @@ import type {
   ProcessAlertsEvaluateResult,
   ProcessPremiumOverview,
   ProcessRemediationResult,
-  ProcessSimulationResult,
   ProcessStepConfig,
   PublicTopic,
   Recommendation,
@@ -648,28 +646,6 @@ export const processMiningApi = {
         { step_configs: stepConfigs },
       ),
     ),
-  journeySegments: (orgId: string, websiteId: string) =>
-    req<JourneySegmentsResult>(() =>
-      api.get(
-        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/journey-segments`,
-      ),
-    ),
-  simulation: (
-    orgId: string,
-    websiteId: string,
-    body: {
-      from_activity: string
-      to_activity: string
-      wait_reduction_percent: number
-      remove_repeats: boolean
-    },
-  ) =>
-    req<ProcessSimulationResult>(() =>
-      api.post(
-        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/simulation`,
-        body,
-      ),
-    ),
   remediation: (orgId: string, websiteId: string, dueInDays: number) =>
     req<ProcessRemediationResult>(() =>
       api.post(
@@ -677,10 +653,10 @@ export const processMiningApi = {
         { due_in_days: dueInDays },
       ),
     ),
-  darkPatternImpact: (orgId: string, websiteId: string) =>
-    req<DarkPatternImpactResult>(() =>
+  processComparison: (orgId: string, websiteId: string) =>
+    req<ProcessComparisonResult>(() =>
       api.get(
-        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/dark-pattern-impact`,
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/process-comparison`,
       ),
     ),
 }

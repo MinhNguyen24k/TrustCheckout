@@ -784,58 +784,6 @@ export interface ProcessAlertsEvaluateResult extends ProcessAlertsResult {
   created: ProcessAlert[]
 }
 
-export interface JourneySegment {
-  dimension: string
-  value: string
-  sessions: number
-  completed_sessions: number
-  conversion_rate: number | null
-}
-
-export interface DroppedSession {
-  case_id: string
-  session_index: number
-  started_at: string
-  ended_at: string
-  last_activity: string | null
-  funnel_steps_reached: number
-  timeline: {
-    event_id: string
-    activity: string
-    timestamp: string
-    page_url: string | null
-    attributes: Record<string, unknown>
-  }[]
-}
-
-export interface JourneySegmentsResult {
-  organization_id: string
-  website_id: string
-  total_sessions: number
-  completed_sessions: number
-  conversion_rate: number | null
-  segments: JourneySegment[]
-  dropped_sessions: DroppedSession[]
-  note: string
-}
-
-export interface ProcessSimulationResult {
-  from_activity: string
-  to_activity: string
-  transition_count: number
-  current_total_wait_seconds: number
-  current_median_seconds: number | null
-  wait_reduction_percent: number
-  estimated_saved_seconds: number
-  estimated_new_total_wait_seconds: number
-  repeat_extra_occurrences: number
-  estimated_repeat_saved_seconds: number
-  cost_per_case: number | null
-  estimated_cost_saved: number | null
-  is_estimate: boolean
-  note: string
-}
-
 export interface ProcessRemediationResult {
   created: boolean
   recommendation_id: string
@@ -846,41 +794,92 @@ export interface ProcessRemediationResult {
   source_key: string
 }
 
-export interface DarkPatternImpactItem {
-  finding_id: string
-  title: string
-  category: string
-  severity: string
-  status: string
-  confidence: number
-  is_preliminary: boolean
-  page_url: string
-  matched_step: string | null
-  cases_reached_step: number | null
-  cases_dropped_after_step: number | null
-  drop_rate_after_step: number | null
-  average_order_value: number | null
-  revenue_at_risk_estimate: number | null
+/* ---- Process comparison: standard vs actual (batch 26.59) ---- */
+
+export interface ProcessComparisonStandardStep {
+  activity: string
+  sort_order: number
+  sla_minutes: number | null
+  cost_per_case: number | null
+  owner_user_id: string | null
+  is_standard: boolean
 }
 
-export interface DarkPatternImpactResult {
+export interface ProcessComparisonActualStep {
+  activity: string
+  event_count: number
+  case_count: number
+  cases_reached: number
+  cases_dropped_after: number
+  drop_rate_after: number | null
+  median_wait_into_seconds: number | null
+  total_wait_into_seconds: number
+  is_standard: boolean
+  standard_order: number | null
+}
+
+export interface ProcessComparisonTransition {
+  from_activity: string
+  to_activity: string
+  count: number
+  median_wait_seconds: number | null
+  total_wait_seconds: number
+  share_of_total_wait: number | null
+  is_standard_transition: boolean
+  is_backward: boolean
+  is_repeat: boolean
+}
+
+export interface ProcessComparisonIssue {
+  id: string
+  type: string
+  activity: string | null
+  from_activity: string | null
+  to_activity: string | null
+  severity: string
+  priority_score: number
+  priority_label: string
+  evidence: Record<string, number | null>
+  possible_causes: string[]
+  recommended_actions: string[]
+  predicted_impact: {
+    scenario_reduction_rate: number
+    estimated_saved_seconds: number | null
+    estimated_cost_saved: number | null
+    estimated_recovered_cases: number | null
+    estimated_recovered_revenue: number | null
+    assumption_code: string
+  }
+  owner_user_id: string | null
+  finding_count: number
+  preliminary_finding_count: number
+  confirmed_finding_count: number
+}
+
+export interface ProcessComparisonResult {
   organization_id: string
   website_id: string
+  has_standard_process: boolean
+  has_event_data: boolean
+  case_count: number
+  event_count: number
   average_order_value: number | null
   completed_cases_with_revenue: number
+  standard_steps: ProcessComparisonStandardStep[]
+  actual_steps: ProcessComparisonActualStep[]
+  transitions: ProcessComparisonTransition[]
   summary: {
-    total: number
-    unreviewed: number
-    confirmed: number
-    dismissed: number
-    false_positive: number
-    evaluated: number
-    confirmed_mapped_to_step: number
-    confirmed_unmapped_to_step: number
-    evaluated_mapped_to_step: number
-    evaluated_unmapped_to_step: number
+    standard_step_count: number
+    actual_step_count: number
+    skipped_standard_cases: number
+    skipped_standard_rate: number | null
+    unexpected_step_count: number
+    backward_transition_count: number
+    repeat_transition_count: number
+    sla_breach_step_count: number
+    issue_count: number
+    highest_priority_issue_type: string | null
   }
-  items: DarkPatternImpactItem[]
-  is_estimate: boolean
+  issues: ProcessComparisonIssue[]
   note: string
 }
