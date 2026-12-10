@@ -20,8 +20,8 @@ import { billingApi } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import { landingCopy } from '@/lib/landingCopy'
-import { isCountFeature, planDescription, planFeatureLabel } from '@/lib/planDisplay'
-import { premiumFeatureLines, processMiningPremiumLabel } from '@/lib/processMiningLevel'
+import { planCoreLines, planDescription, planExtraLines } from '@/lib/planDisplay'
+import { premiumFeatureLines, premiumTitle } from '@/lib/processMiningLevel'
 import { useTheme } from '@/lib/theme'
 import type { Plan } from '@/lib/types'
 import { PublicChatWidget } from '@/components/chat'
@@ -169,17 +169,22 @@ function Pricing({ c, lang }: { c: (typeof landingCopy)['vi']; lang: 'vi' | 'en'
                             : c.browserScansPerMonth
                         }`}
                   </li>
-                  {/* Batch 26.68: when Premium is on, the card spells
-                      out what Premium actually does (sub-lines, one
-                      on/off switch — no Premium tiers); Free shows
-                      only "Chưa kích hoạt" and no sub-lines. The
-                      nested list is small + muted so the card stays
-                      readable in light/dark. */}
-                  <li className="flex gap-2">
-                    <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
-                    <span>
-                      {processMiningPremiumLabel(plan.process_mining_premium_enabled, lang)}
-                      {plan.process_mining_premium_enabled ? (
+                  {/* Batch 26.71: core-first cards — limits, then the
+                      core line ("Mọi tính năng …" inherits the tier
+                      below), then the Premium block (title + at most
+                      3 short lines, no activation status), then any
+                      extra lines. Free shows no Premium block. */}
+                  {planCoreLines(plan.code, lang).map((line) => (
+                    <li key={line} className="flex gap-2">
+                      <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
+                      {line}
+                    </li>
+                  ))}
+                  {plan.process_mining_premium_enabled ? (
+                    <li className="flex gap-2">
+                      <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
+                      <span>
+                        {premiumTitle(lang)}
                         <ul className="mt-1.5 grid gap-1 text-[13px] leading-snug text-muted-foreground">
                           {premiumFeatureLines(lang).map((line) => (
                             <li key={line} className="flex gap-1.5">
@@ -190,17 +195,15 @@ function Pricing({ c, lang }: { c: (typeof landingCopy)['vi']; lang: 'vi' | 'en'
                             </li>
                           ))}
                         </ul>
-                      ) : null}
-                    </span>
-                  </li>
-                  {plan.features
-                    .filter((f) => !isCountFeature(f) && f !== 'Process mining')
-                    .map((f) => (
-                      <li key={f} className="flex gap-2 text-muted-foreground">
-                        <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
-                        {planFeatureLabel(f, lang)}
-                      </li>
-                    ))}
+                      </span>
+                    </li>
+                  ) : null}
+                  {planExtraLines(plan.code, lang).map((line) => (
+                    <li key={line} className="flex gap-2">
+                      <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
+                      {line}
+                    </li>
+                  ))}
                 </ul>
                 <Link
                   to={ctaTo}
@@ -212,7 +215,6 @@ function Pricing({ c, lang }: { c: (typeof landingCopy)['vi']; lang: 'vi' | 'en'
                 >
                   {user ? c.priceCtaApp : c.priceCta} <ArrowRight className="h-4 w-4" />
                 </Link>
-                <p className="mt-3 text-center text-xs text-muted-foreground">{c.trialNote}</p>
               </>
             )
             if (!featured) {
@@ -239,6 +241,11 @@ function Pricing({ c, lang }: { c: (typeof landingCopy)['vi']; lang: 'vi' | 'en'
           })}
         </div>
       )}
+      {/* Batch 26.71: the Free note is shown once below the whole
+          pricing grid, not repeated under every card. */}
+      {!isLoading && !isError && plans ? (
+        <p className="mt-4 text-center text-xs text-muted-foreground">{c.trialNote}</p>
+      ) : null}
     </div>
   )
 }

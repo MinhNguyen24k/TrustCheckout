@@ -13,6 +13,12 @@ import type { Lang } from '@/lib/i18n'
  * process config, simulation, remediation assignment and
  * dark-pattern impact): on unlocks all of them, off locks them all.
  */
+/**
+ * Batch 26.70: the pricing cards no longer show this on/off label —
+ * they show only the Premium title plus the short feature lines
+ * below. This function stays for the Admin plan table, where the
+ * on/off state is operational information, not marketing copy.
+ */
 export function processMiningPremiumLabel(enabled: boolean, lang: Lang): string {
   if (lang === 'vi') {
     return enabled
@@ -24,37 +30,35 @@ export function processMiningPremiumLabel(enabled: boolean, lang: Lang): string 
     : 'Premium process mining: Not activated'
 }
 
+/** Title shown above the Premium lines on the pricing cards (26.70). */
+export function premiumTitle(lang: Lang): string {
+  return lang === 'vi' ? 'Khai phá quy trình cao cấp' : 'Premium process mining'
+}
+
 /**
- * What Premium actually does (batch 26.68) — the sub-lines shown
- * under the premium line on the pricing cards, only when the
- * switch is on. Free shows only "Chưa kích hoạt" / "Not activated"
- * and none of these lines. Every line is a feature that really
- * shipped: automatic collection from the tracking code (26.53),
- * standard-vs-actual comparison with flowcharts (26.59–26.62),
- * anomaly alerts (26.55), dark-pattern impact on drop-off steps
- * (26.57), the "Thực trạng hiện tại" / "Giải pháp" tabs (26.60),
- * and Premium sections in manager/staff reports (26.63).
+ * What Premium actually does — at most three short sub-lines shown
+ * under the Premium title on the pricing cards (batch 26.71), only
+ * on paid plans with the switch on. Free shows no Premium block at
+ * all. Every line is a feature that really shipped: automatic
+ * collection from the tracking code (26.53) and anomaly alerts
+ * (26.55); standard-vs-actual comparison with flowcharts
+ * (26.59–26.62); dark-pattern impact on drop-off steps (26.57)
+ * and the "Thực trạng hiện tại" / "Giải pháp" tabs (26.60).
  * Premium is ONE on/off switch per plan — there are no Premium
  * tiers, so every plan with the switch on shows the same lines.
  */
 export function premiumFeatureLines(lang: Lang): string[] {
   if (lang === 'vi') {
     return [
-      'Thu thập tự động từ mã theo dõi',
-      'So sánh quy trình chuẩn/thực tế bằng flowchart',
-      'Cảnh báo bất thường',
-      'Tác động dark pattern tới bước khách không tiếp tục',
-      'Thực trạng hiện tại và Giải pháp',
-      'Báo cáo Cao cấp trong báo cáo quản lý/nhân viên',
+      'Thu thập tự động & cảnh báo bất thường',
+      'So sánh chuẩn – thực tế',
+      'Tác động dark pattern & giải pháp',
     ]
   }
   return [
-    'Automatic collection from the tracking code',
-    'Standard vs actual process comparison with flowcharts',
-    'Anomaly alerts',
-    'Dark-pattern impact on steps where customers drop off',
-    'Current state and Solutions',
-    'Premium sections in manager/staff reports',
+    'Automatic collection & anomaly alerts',
+    'Standard vs actual process',
+    'Dark-pattern impact & solutions',
   ]
 }
 

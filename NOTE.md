@@ -1,8 +1,43 @@
-# TrustCheckout batch 26.62–26.69 (gộp, push một lần)
+# TrustCheckout batch 26.62–26.71 (gộp, push một lần)
 
 Giải nén đè lên `trustcheckout-git2`, chạy `git status` và dừng nếu
 thấy `.env` hoặc database, rồi commit/push một lần. Chưa push, chưa
 deploy, chưa live-verified.
+
+## 26.71 — Thẻ giá ngắn gọn, trọng tâm, cốt lõi
+
+- Thẻ giá không còn liệt kê lại 8 tính năng chung trên mọi gói.
+  Mỗi thẻ chỉ còn giới hạn (số tổ chức, lượt quét trình duyệt/
+  tháng) + dòng cốt lõi theo gói:
+  - Free: kiểm toán website & phát hiện dark pattern; hành trình
+    khách hàng.
+  - Starter: mọi tính năng Free + khối Khai phá quy trình cao cấp.
+  - Growth: mọi tính năng Starter + khối Khai phá quy trình cao cấp.
+  - Enterprise: mọi tính năng Growth + hỗ trợ ưu tiên & giới hạn
+    tùy chỉnh.
+- Khối Cao cấp chỉ còn tiêu đề “Khai phá quy trình cao cấp” /
+  “Premium process mining” và tối đa 3 dòng ngắn: thu thập tự
+  động & cảnh báo bất thường; so sánh chuẩn – thực tế; tác động
+  dark pattern & giải pháp. Không ghi trạng thái kích hoạt. Gói
+  Free không hiện khối Cao cấp.
+- Mô tả gói rút gọn: Starter “Cho shop nhỏ mới bắt đầu.”, Growth
+  “Cho store đang phát triển.”, Enterprise “Cho doanh nghiệp
+  lớn.” (VI/EN). Free giữ “Gói Free — dùng miễn phí.” / “Free
+  plan.”
+- Sửa lỗi hiển thị: dòng “Gói Free · không cần thẻ thanh toán”
+  chỉ hiện một lần dưới lưới bảng giá ở landing, không lặp dưới
+  từng thẻ; trang Gói trong app không có dòng này.
+- Chỉ Frontend, không migration. Không đổi quyền lợi/giới hạn
+  gói, không bịa tính năng.
+
+## 26.70 — Thẻ giá ngắn hơn, bỏ chữ trạng thái Cao cấp
+
+- Bỏ chữ “Đã kích hoạt / Chưa kích hoạt” trên thẻ giá; gói trả
+  phí chỉ còn tiêu đề Cao cấp + 6 dòng ngắn, gói Free không hiện
+  khối Cao cấp. Các bullet tính năng chung được bản địa hóa/rút
+  gọn sang tiếng Việt. (Đã được thay thế một phần bởi 26.71:
+  khối Cao cấp còn 3 dòng, thẻ giá dùng cấu trúc kế thừa theo
+  gói thay vì liệt kê lại tính năng chung.)
 
 ## 26.69 — Bỏ chữ “dùng thử 14 ngày”, ghi rõ gói Free
 

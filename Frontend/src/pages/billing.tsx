@@ -6,8 +6,8 @@ import type { Plan } from '@/lib/types'
 import { useOrg } from '@/lib/auth'
 import { useOrgTimezone } from '@/lib/dates'
 import { useLang } from '@/lib/i18n'
-import { isCountFeature, planDescription, planFeatureLabel } from '@/lib/planDisplay'
-import { premiumFeatureLines, processMiningPremiumLabel } from '@/lib/processMiningLevel'
+import { planCoreLines, planDescription, planExtraLines } from '@/lib/planDisplay'
+import { premiumFeatureLines, premiumTitle } from '@/lib/processMiningLevel'
 import {
   EmptyState,
   ErrorState,
@@ -476,12 +476,16 @@ export function BillingPage() {
                               : s.browserScansPerMonth
                           }`}
                     </li>
-                    {/* Batch 26.68: same Premium sub-lines as the
-                        landing card — only when the switch is on;
-                        Free shows only "Chưa kích hoạt". */}
-                    <li>
-                      {processMiningPremiumLabel(plan.process_mining_premium_enabled, lang)}
-                      {plan.process_mining_premium_enabled ? (
+                    {/* Batch 26.71: core-first cards, same as landing —
+                        limits, core line, Premium block (title + at
+                        most 3 short lines, no activation status),
+                        then extra lines. Free shows no Premium block. */}
+                    {planCoreLines(plan.code, lang).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
+                    {plan.process_mining_premium_enabled ? (
+                      <li>
+                        {premiumTitle(lang)}
                         <ul className="mt-1 grid gap-1 pl-3 text-[13px] leading-snug text-muted-foreground">
                           {premiumFeatureLines(lang).map((line) => (
                             <li key={line} className="flex gap-1.5">
@@ -492,15 +496,11 @@ export function BillingPage() {
                             </li>
                           ))}
                         </ul>
-                      ) : null}
-                    </li>
-                    {plan.features
-                      .filter((f) => !isCountFeature(f) && f !== 'Process mining')
-                      .map((f) => (
-                        <li key={f} className="text-muted-foreground">
-                          {planFeatureLabel(f, lang)}
-                        </li>
-                      ))}
+                      </li>
+                    ) : null}
+                    {planExtraLines(plan.code, lang).map((line) => (
+                      <li key={line}>{line}</li>
+                    ))}
                   </ul>
                   <Button
                     className="w-full"
