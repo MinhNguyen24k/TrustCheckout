@@ -38,6 +38,8 @@ async def create_organization(
         slug=slugify(name),
         description=description,
         created_by_id=owner.id,
+        created_by_name=owner.name,
+        created_by_email=owner.email,
     )
     db.add(org)
     await db.flush()

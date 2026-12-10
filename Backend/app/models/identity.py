@@ -244,10 +244,19 @@ class Organization(Base):
     description: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Who created the org (batch #14): set at creation, backfilled
     # from the earliest OWNER membership by migration 0017. Nullable
-    # — orgs with no owner membership (or a deleted creator) show "—".
+    # — orgs with no owner membership show "—".
     created_by_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    # Creator snapshot (batch 26.67): name/email as recorded at
+    # creation (backfilled by migration 0028 for creators who still
+    # exist, refreshed when the creator account is deleted). Keeps
+    # the historical creator visible in Admin after the account is
+    # gone instead of collapsing into "unknown creator". Nullable —
+    # orgs whose creator was already deleted before 0028 honestly
+    # have no snapshot.
+    created_by_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    created_by_email: Mapped[str | None] = mapped_column(String(320), nullable=True)
 
     members: Mapped[list[OrganizationMember]] = relationship(
         "OrganizationMember", back_populates="organization", cascade="all, delete-orphan"

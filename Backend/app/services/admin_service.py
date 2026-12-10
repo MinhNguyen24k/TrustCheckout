@@ -427,6 +427,17 @@ async def delete_user(db: AsyncSession, user_id: uuid.UUID, actor_id: uuid.UUID)
             ),
         )
     email, name = user.email, user.name
+    # Batch 26.67: refresh the creator snapshot on orgs this user
+    # created, so Admin keeps showing who created them (marked as
+    # a deleted account) after created_by_id is nulled by the FK.
+    created_orgs = (
+        (await db.execute(select(Organization).where(Organization.created_by_id == user.id)))
+        .scalars()
+        .all()
+    )
+    for created_org in created_orgs:
+        created_org.created_by_name = name
+        created_org.created_by_email = email
     record_admin_action(
         db,
         actor_id,
@@ -542,7 +553,17 @@ async def _org_summary(db: AsyncSession, org: Organization) -> dict:
                 "id": str(creator_user.id),
                 "name": creator_user.name,
                 "email": creator_user.email,
+                "account_deleted": False,
             }
+    if creator is None and (org.created_by_name or org.created_by_email):
+        # Batch 26.67: creator account is gone — fall back to the
+        # snapshot so the org stays grouped under its real creator.
+        creator = {
+            "id": None,
+            "name": org.created_by_name or org.created_by_email,
+            "email": org.created_by_email or "",
+            "account_deleted": True,
+        }
     return {
         "id": str(org.id),
         "name": org.name,
@@ -557,8 +578,9 @@ async def _org_summary(db: AsyncSession, org: Organization) -> dict:
         ),
         "subscription_end_at": _iso(subscription.end_at) if subscription else None,
         "created_at": _iso(org.created_at),
-        # Batch #14: who created the org (None when unknown — the
-        # creator was deleted, or the org predates migration 0017).
+        # Batch #14/26.67: who created the org (snapshot with
+        # account_deleted=True when the creator account is gone;
+        # None only when truly unknown).
         "created_by": creator,
     }
 

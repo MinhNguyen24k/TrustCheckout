@@ -549,7 +549,7 @@ export interface AdminOrganization {
   subscription_billing_period?: string | null
   subscription_end_at?: string | null
   created_at?: string | null
-  created_by?: { id: string; name: string; email: string } | null
+  created_by?: { id: string | null; name: string; email: string; account_deleted?: boolean } | null
   description?: string | null
   member_list?: {
     user_id: string

@@ -1,38 +1,56 @@
-# TrustCheckout batch 26.62–26.66 (gộp)
+# TrustCheckout batch 26.62–26.67 (gộp, push một lần)
 
-## 26.62 — Flowchart quy trình thực tế
-- Hộp bước rộng hơn, số liệu tách hai dòng ngắn, nhãn cạnh có nền/halo và khoảng cách lớn hơn để không dính/chồng chữ.
-- Cạnh đi ngược/lặp/self-loop và cạnh bỏ qua cột được tách làn.
+Giải nén đè lên `trustcheckout-git2`, chạy `git status` và dừng nếu
+thấy `.env` hoặc database, rồi commit/push một lần. Chưa push, chưa
+deploy, chưa live-verified.
 
-## 26.63 — Báo cáo Cao cấp
-- Khi tạo báo cáo tổng hợp/tóm tắt quản lý, nếu tổ chức đang kích hoạt Cao cấp thì snapshot lưu thêm Thực trạng hiện tại + Giải pháp.
-- Chưa kích hoạt Cao cấp: báo cáo thường vẫn tạo bình thường, không chứa dữ liệu Cao cấp.
-- Báo cáo quản lý tóm tắt vấn đề ưu tiên; báo cáo nhân viên có flowchart/bảng chi tiết. Web/PDF/CSV/JSON dùng cùng snapshot bất biến.
+## 26.67 — Người tạo tổ chức được lưu bình thường, chỉ Chủ tổ chức thay đổi
 
-## 26.64 — Mẫu CSV vòng đời đơn
-- Mẫu tải về dùng cột chuẩn `event_id,case_id,activity,timestamp,page_url,resource,resource_role,revenue`.
-- Có ví dụ đơn thành công, thanh toán thất bại rồi thử lại, hỗ trợ/hoàn tiền; UTF-8 BOM + CRLF cho Excel.
+- Thêm snapshot người tạo `organizations.created_by_name` /
+  `created_by_email` (migration `0028_org_creator_snapshot`).
+  Tổ chức mới (tự đăng ký hoặc admin tạo hộ kèm gói) ghi snapshot
+  ngay khi tạo; khi xóa tài khoản người tạo, snapshot được làm mới
+  trước khi FK `created_by_id` bị null.
+- Quản trị > Tổ chức và nhóm Gói & thanh toán: tổ chức vẫn nằm dưới
+  nhóm người tạo gốc, kèm nhãn “đã xóa tài khoản” / “account
+  deleted” VI/EN. Cấp thêm Chủ tổ chức không đổi người tạo lịch sử
+  và không chuyển tổ chức sang nhóm người được cấp.
+- Migration backfill snapshot cho tổ chức mà người tạo còn tồn tại.
+  Render chạy `alembic upgrade head` trong startCommand nên migration
+  tự chạy khi deploy; chạy tay bằng
+  `cd Backend && alembic upgrade head` nếu cần.
+- Giới hạn legacy: tổ chức mà người tạo đã bị xóa TRƯỚC migration
+  này (như Demo Company) không khôi phục được từ log — hệ thống
+  không có log tạo tổ chức; `admin.user_deleted` chỉ ghi người bị
+  xóa, `admin.organization_owner_granted` chỉ ghi Chủ mới, không
+  log nào xác định duy nhất tổ chức + người tạo gốc. Các tổ chức đó
+  giữ “Không rõ người tạo” một cách trung thực, không suy đoán từ
+  Owner hiện tại.
 
-## 26.65 — Xóa người dùng là Chủ tổ chức duy nhất
-- Trong Cài đặt tổ chức > Thành viên, Chủ tổ chức hiện tại có thể thêm thành viên với vai trò Chủ tổ chức và nâng thành viên hiện có lên Chủ tổ chức.
-- Quản trị viên tổ chức không thấy lựa chọn Chủ tổ chức; backend vẫn chặn nếu gọi API trực tiếp.
-- Lỗi xóa người dùng do Chủ tổ chức duy nhất đã Việt hóa/Anh hóa, nêu tên tổ chức và cách xử lý: cấp thêm Chủ tổ chức hoặc xóa tổ chức trong tab Tổ chức trước.
-- Các lỗi xóa/khóa/cấp-thu hồi quyền quản trị nền tảng liên quan cũng được bản địa hóa trên giao diện.
-- Không tự xóa/chuyển tổ chức và không nới guard xóa người dùng.
+## Các batch trước trong zip này
 
-## 26.66 — Quản trị nền tảng cấp thêm Chủ tổ chức + lỗi đỏ theo ngôn ngữ
-- Trong Quản trị > Tổ chức, mở chi tiết tổ chức, phần Thành viên có form nhập email để cấp vai trò Chủ tổ chức cho tài khoản đã có: chưa là thành viên thì thêm mới với vai trò Chủ tổ chức, đã là thành viên thì nâng vai trò. Có xác nhận trước khi cấp; chỉ quản trị nền tảng thực hiện được, ghi nhật ký thao tác quản trị và nhật ký hoạt động của tổ chức.
-- Dùng để xử lý tổ chức không xóa được vì lịch sử thanh toán (đơn đã trả / gói trả phí còn hiệu lực) mà người dùng là Chủ tổ chức duy nhất cũng không xóa được: cấp thêm Chủ tổ chức trước, rồi xóa người dùng cũ. Không xóa lịch sử thanh toán, không nới guard xóa tổ chức/người dùng.
-- Toàn bộ thông báo lỗi chữ đỏ và thông báo thao tác trong trang Quản trị (Người dùng, Tổ chức, Gói & thanh toán, Gói dịch vụ, Sức khỏe & nhật ký) đổi theo ngôn ngữ giao diện Việt/Anh, kể cả lỗi đã hiện trước khi chuyển ngôn ngữ: lỗi được lưu dạng gốc và dịch lúc hiển thị. Lỗi nghiệp vụ đã biết được map sang VI/EN (giữ tên tổ chức/gói khi cần); lỗi lạ hiện thông báo chung theo ngôn ngữ, không lộ nguyên văn tiếng Anh của backend khi giao diện tiếng Việt.
-- Nhãn vai trò thành viên (Chủ tổ chức/Quản trị viên/Người xem/Nhà phân tích) cũng hiển thị theo ngôn ngữ.
+- 26.62: flowchart quy trình thực tế không còn dính/chồng chữ.
+- 26.63: báo cáo có phần Cao cấp Thực trạng hiện tại + Giải pháp
+  khi tổ chức đang kích hoạt Cao cấp lúc tạo báo cáo.
+- 26.64: mẫu CSV vòng đời đơn dùng cột chuẩn `case_id` /
+  `resource_role` + `revenue`.
+- 26.65: Chủ tổ chức cấp thêm Chủ tổ chức trong Cài đặt; lỗi xóa
+  người dùng Owner duy nhất được bản địa hóa.
+- 26.66: quản trị nền tảng cấp Chủ tổ chức bằng email; lỗi đỏ/thông
+  báo Quản trị đổi theo ngôn ngữ giao diện.
 
-## Kiểm chứng
-- Backend `test_admin.py` + `test_organizations.py`: 68 passed (thêm test cấp Chủ tổ chức: thêm thành viên mới, nâng thành viên hiện có, email không tồn tại, không phải quản trị nền tảng bị chặn, ghi cả hai nhật ký, cấp lại cho Owner hiện tại không đổi).
-- Ruff các file backend/test đã sửa (check + format): passed.
-- Frontend typecheck + build: passed.
-- Oxlint `admin.tsx` + `api.ts`: 0 warnings/errors.
-- Các kiểm chứng 26.62–26.64 giữ nguyên từ batch trước.
-- Chưa push, chưa deploy, chưa live-verified; chưa render trực quan trong trình duyệt thật.
+## Kiểm chứng (26.67)
 
-## Cách dùng
-Giải nén đè `trustcheckout-git2`, chạy `git status` và dừng nếu thấy `.env` hoặc database, sau đó commit/push một lần.
+- Backend `test_admin.py` + `test_organizations.py`: 70 passed,
+  gồm test mới: cấp Owner khác → xóa creator → Admin vẫn thấy
+  tên/email creator + `account_deleted`; org legacy không snapshot
+  vẫn unknown.
+- Migration `0028` chạy `alembic upgrade head` trên SQLite tạm:
+  passed tới head. Chưa chạy trên PostgreSQL/Render thật.
+- Ruff check + format các file backend/test/migration đã sửa: passed.
+- Frontend typecheck + build: passed. Oxlint `admin.tsx` +
+  `types.ts`: 0 warnings/errors.
+- Quét song ngữ: nhóm người tạo ở tab Tổ chức + Gói & thanh toán,
+  dòng Người tạo trong chi tiết tổ chức ở cả hai tab, nhãn
+  “đã xóa tài khoản” / “account deleted”. Chưa render trực quan
+  trong trình duyệt thật.

@@ -97,6 +97,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     createdBy: 'Người tạo',
     organizationsCreated: 'Tổ chức đã tạo',
     unknownCreator: 'Không rõ người tạo',
+    creatorAccountDeleted: 'đã xóa tài khoản',
     expandUser: 'Xem tổ chức người dùng đã tạo',
     collapseUser: 'Thu gọn tổ chức người dùng đã tạo',
     deleteOrg: 'Xóa tổ chức',
@@ -325,6 +326,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     createdBy: 'Created by',
     organizationsCreated: 'Organizations created',
     unknownCreator: 'Unknown creator',
+    creatorAccountDeleted: 'account deleted',
     expandUser: 'Expand organizations created by user',
     collapseUser: 'Collapse organizations created by user',
     deleteOrg: 'Delete organization',
@@ -993,8 +995,8 @@ export function AdminPage() {
   const orgGroups = (() => {
     const map = new Map<string, { key: string; name: string; email: string; orgs: AdminOrganization[] }>()
     for (const o of orgsQuery.data?.items ?? []) {
-      const key = o.created_by?.id ?? 'unknown'
-      if (!map.has(key)) map.set(key, { key, name: o.created_by?.name ?? s.unknownCreator, email: o.created_by?.email ?? '', orgs: [] })
+      const key = o.created_by?.id ?? (o.created_by?.email ? `deleted:${o.created_by.email}` : 'unknown')
+      if (!map.has(key)) map.set(key, { key, name: o.created_by ? `${o.created_by.name}${o.created_by.account_deleted ? ` (${s.creatorAccountDeleted})` : ''}` : s.unknownCreator, email: o.created_by?.email ?? '', orgs: [] })
       map.get(key)!.orgs.push(o)
     }
     return [...map.values()]
@@ -1008,8 +1010,8 @@ export function AdminPage() {
       if (sub.status !== 'active') continue
       if (sub.end_at && new Date(sub.end_at).getTime() <= subsQuery.dataUpdatedAt) continue
       const creator = orgCreator.get(sub.organization_id)
-      const key = creator?.id ?? 'unknown'
-      if (!map.has(key)) map.set(key, { key, name: creator?.name ?? s.unknownCreator, email: creator?.email ?? '', subs: [] })
+      const key = creator?.id ?? (creator?.email ? `deleted:${creator.email}` : 'unknown')
+      if (!map.has(key)) map.set(key, { key, name: creator ? `${creator.name}${creator.account_deleted ? ` (${s.creatorAccountDeleted})` : ''}` : s.unknownCreator, email: creator?.email ?? '', subs: [] })
       map.get(key)!.subs.push(sub)
     }
     return [...map.values()]
@@ -2293,7 +2295,7 @@ export function AdminPage() {
                   <p className="text-sm text-muted-foreground">
                     {s.createdBy}:{' '}
                     {orgDetailQuery.data.created_by
-                      ? `${orgDetailQuery.data.created_by.name} (${orgDetailQuery.data.created_by.email})`
+                      ? `${orgDetailQuery.data.created_by.name} (${orgDetailQuery.data.created_by.email})${orgDetailQuery.data.created_by.account_deleted ? ` — ${s.creatorAccountDeleted}` : ''}`
                       : '—'}
                   </p>
                   <div>
@@ -2738,7 +2740,7 @@ export function AdminPage() {
                                   <p className="text-sm text-muted-foreground">
                                     {s.createdBy}:{' '}
                                     {subOrgDetailQuery.data.created_by
-                                      ? `${subOrgDetailQuery.data.created_by.name} (${subOrgDetailQuery.data.created_by.email})`
+                                      ? `${subOrgDetailQuery.data.created_by.name} (${subOrgDetailQuery.data.created_by.email})${subOrgDetailQuery.data.created_by.account_deleted ? ` — ${s.creatorAccountDeleted}` : ''}`
                                       : '—'}
                                   </p>
                                   <div>

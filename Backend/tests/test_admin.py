@@ -1113,3 +1113,60 @@ def test_admin_grant_organization_owner_forbidden_for_non_platform_admin(client,
         json={"email": target_email},
     )
     assert response.status_code == 403, response.text
+
+
+def test_admin_creator_snapshot_survives_creator_deletion(client, tmp_path):
+    """Batch 26.67: after granting another Owner and deleting the
+    creator, Admin still shows the historical creator (snapshot,
+    account_deleted=True) instead of "unknown creator"."""
+    admin_email = make_admin(client, tmp_path)
+    _client, org, owner_email = authed_org(client)
+    new_owner_email = unique_email("newowner")
+    register_verified(client, new_owner_email)
+    login(client, admin_email)
+    owner_id = _admin_user_id(client, owner_email)
+
+    response = client.post(
+        f"/api/v1/admin/organizations/{org['id']}/owner",
+        json={"email": new_owner_email},
+    )
+    assert response.status_code == 200, response.text
+    assert client.delete(f"/api/v1/admin/users/{owner_id}").status_code == 200
+
+    body = client.get("/api/v1/admin/organizations").json()
+    creator = body["items"][0]["created_by"]
+    assert creator is not None
+    assert creator["id"] is None
+    assert creator["email"] == owner_email
+    assert creator["name"] == "Test User"
+    assert creator["account_deleted"] is True
+
+    detail = client.get(f"/api/v1/admin/organizations/{org['id']}").json()
+    assert detail["created_by"]["email"] == owner_email
+    assert detail["created_by"]["account_deleted"] is True
+    # Current ownership is untouched: the granted Owner remains.
+    roles = {m["email"]: m["role"] for m in detail["member_list"]}
+    assert roles == {new_owner_email: "owner"}
+
+
+def test_admin_legacy_org_without_creator_snapshot_is_unknown(client, tmp_path):
+    """Batch 26.67: an org with no creator link and no snapshot
+    (creator deleted before migration 0028) honestly shows None."""
+    from app.models.identity import Organization
+
+    admin_email = make_admin(client, tmp_path)
+    _client, org, _owner_email = authed_org(client)
+    engine = create_engine(f"sqlite:///{_db_file(tmp_path)}")
+    with Session(engine) as session:
+        row = session.get(Organization, uuid.UUID(org["id"]))
+        row.created_by_id = None
+        row.created_by_name = None
+        row.created_by_email = None
+        session.commit()
+    engine.dispose()
+
+    login(client, admin_email)
+    body = client.get("/api/v1/admin/organizations").json()
+    assert body["items"][0]["created_by"] is None
+    detail = client.get(f"/api/v1/admin/organizations/{org['id']}").json()
+    assert detail["created_by"] is None
