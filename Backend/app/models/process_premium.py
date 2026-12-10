@@ -1,17 +1,15 @@
 """Process Mining premium features (batch 26.44).
 
 NEW capabilities layered on top of the existing Process Mining,
-gated by ``plans.process_mining_level`` (admin-editable; the
-existing DFG / variants / bottlenecks / conformance / case-times /
-insights / compare endpoints are NOT gated at any level):
-
-* level 1 — no premium feature;
-* level 2 — automatic event collection (tracking snippet + ingest)
-  and process alerts;
-* level 3 — journey segments / dropped-session timelines, standard
-  process step configuration (SLA / cost / owner) and simulation;
-* level 4 — automatic remediation tasks and dark-pattern impact
-  (dropped cases / revenue at risk estimate).
+gated by the ``plans.process_mining_premium_enabled`` switch
+(admin-editable, batch 26.45: on unlocks every premium feature,
+off locks them all; the existing DFG / variants / bottlenecks /
+conformance / case-times / insights / compare endpoints are NOT
+gated on any plan): automatic event collection (tracking snippet
++ ingest), process alerts, journey segments / dropped-session
+timelines, standard process step configuration (SLA / cost /
+owner), simulation, automatic remediation tasks and dark-pattern
+impact (dropped cases / revenue at risk estimate).
 
 Tables:
 
@@ -93,7 +91,7 @@ class TrackingKey(Base, OrganizationScopedMixin):
 
 
 class ProcessStepConfig(Base, OrganizationScopedMixin):
-    """One step of the org's standard process (level 3+).
+    """One step of the org's standard process (premium).
 
     ``activity`` is the canonical activity name (normalised the
     same way imported/tracked events are). ``sla_minutes`` is the
@@ -142,7 +140,7 @@ class ProcessStepConfig(Base, OrganizationScopedMixin):
 
 
 class ProcessAlert(Base, OrganizationScopedMixin):
-    """One alert raised from the real event data (level 2+).
+    """One alert raised from the real event data (premium).
 
     ``detail`` carries the numbers and the threshold that fired, so
     the alert can always be explained. ``dedupe_key`` encodes

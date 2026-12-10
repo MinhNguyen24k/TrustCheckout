@@ -527,10 +527,10 @@ export const processMiningApi = {
       ),
     ),
 
-  /* Premium features (batch 26.44): NEW features gated by the plan
-   * level; below-level calls return 403, so the UI must only call
-   * these when the overview says the feature is unlocked. The
-   * overview itself is available at every level. */
+  /* Premium features (batch 26.45): NEW features gated by the
+   * plan's premium switch; calls while it is off return 403, so
+   * the UI must only call these when the overview says premium is
+   * activated. The overview itself is available on every plan. */
   premiumOverview: (orgId: string, websiteId: string) =>
     req<ProcessPremiumOverview>(() =>
       api.get(

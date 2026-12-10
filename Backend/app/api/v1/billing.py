@@ -246,6 +246,7 @@ async def get_entitlements(
         websites_limit=entitlements["websites_limit"],
         browser_scans_used_this_month=entitlements["browser_scans_used_this_month"],
         browser_scans_limit=entitlements["browser_scans_limit"],
+        process_mining_premium_enabled=entitlements["process_mining_premium_enabled"],
         organizations_used=entitlements["organizations_used"],
         organizations_limit=entitlements["organizations_limit"],
     )

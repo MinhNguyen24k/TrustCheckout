@@ -404,9 +404,9 @@ export interface Plan {
   is_sample: boolean
   /** "Best value" badge (batch 26.29); exactly one plan. */
   is_featured: boolean
-  /** Premium-feature level 1-4 for the NEW Process Mining features
-   * (batch 26.44); existing analyses are on every plan. */
-  process_mining_level: number
+  /** Premium switch for the NEW Process Mining features
+   * (batch 26.45); existing analyses are on every plan. */
+  process_mining_premium_enabled: boolean
 }
 
 export interface Subscription {
@@ -470,8 +470,8 @@ export interface Entitlements {
   /** Browser scans used this month vs the plan limit; null = unlimited. */
   browser_scans_used_this_month: number
   browser_scans_limit: number | null
-  /** Premium-feature level of the current plan (batch 26.44). */
-  process_mining_level: number
+  /** Premium switch of the current plan (batch 26.45). */
+  process_mining_premium_enabled: boolean
   /** Organizations the requesting user owns vs their cap (batch #22). */
   organizations_used: number | null
   organizations_limit: number | null
@@ -707,9 +707,9 @@ export interface NotificationList {
   unread_count: number
 }
 
-/* ---------------- Process Mining premium (batch 26.44) ----------------
- * NEW features gated by plans.process_mining_level; the existing
- * mining views stay available at every level. */
+/* ---------------- Process Mining premium (batch 26.45) ----------------
+ * NEW features gated by the plans.process_mining_premium_enabled
+ * switch; the existing mining views stay available on every plan. */
 
 export interface ProcessPremiumFeatures {
   tracking: boolean
@@ -744,7 +744,7 @@ export interface ProcessAlert {
 export interface ProcessPremiumOverview {
   organization_id: string
   website_id: string
-  level: number
+  premium_enabled: boolean
   features: ProcessPremiumFeatures
   website_verified: boolean
   tracking_key: {

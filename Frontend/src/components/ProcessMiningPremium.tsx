@@ -5,11 +5,7 @@ import { Check, Copy, Lock } from 'lucide-react'
 import { orgApi, processMiningApi } from '@/lib/api'
 import { useLang, type Lang } from '@/lib/i18n'
 import { fmtDuration } from '@/lib/duration'
-import {
-  PROCESS_PREMIUM_FEATURE_LEVELS,
-  processMiningLevelLabel,
-  type ProcessPremiumFeature,
-} from '@/lib/processMiningLevel'
+import type { ProcessPremiumFeature } from '@/lib/processMiningLevel'
 import type {
   ProcessAlert,
   ProcessRemediationResult,
@@ -39,23 +35,22 @@ import {
 } from '@/components/ui/table'
 
 /**
- * Process Mining premium tab (batch 26.44). The plan level gates
- * only these NEW features — every existing mining analysis stays
- * available on every plan. Locked features render an upgrade card
- * and never call their (403) endpoints; only the overview is
- * fetched at every level.
+ * Process Mining premium tab (batch 26.45). The plan's premium
+ * switch gates only these NEW features — every existing mining
+ * analysis stays available on every plan. While the switch is off
+ * the features render an upgrade card and never call their (403)
+ * endpoints; only the overview is fetched on every plan.
  */
 
 const STRINGS: Record<Lang, Record<string, string>> = {
   vi: {
-    currentLevel: 'Mức tính năng cao cấp hiện tại',
-    levelNote:
-      'Mọi phân tích Khai phá quy trình hiện có (tổng quan, sơ đồ, điểm nghẽn, nhân sự, tuân thủ, so sánh trước/sau) dùng được ở mọi gói. Mức này chỉ mở thêm các tính năng cao cấp mới bên dưới.',
-    unlocked: 'Đã mở',
-    locked: 'Chưa mở',
-    requiredLevel: 'Cần mức',
+    currentPremium: 'Tính năng cao cấp Khai phá quy trình',
+    premiumNote:
+      'Mọi phân tích Khai phá quy trình hiện có (tổng quan, sơ đồ, điểm nghẽn, nhân sự, tuân thủ, so sánh trước/sau) dùng được ở mọi gói. Kích hoạt tính năng cao cấp sẽ mở thêm toàn bộ tính năng mới bên dưới.',
+    unlocked: 'Đã kích hoạt',
+    locked: 'Chưa kích hoạt',
     upgrade: 'Nâng cấp gói',
-    lockedBody: 'Tính năng này chưa mở trong gói hiện tại của tổ chức.',
+    lockedBody: 'Tính năng cao cấp chưa được kích hoạt trong gói hiện tại của tổ chức.',
     actionFailed: 'Thao tác không thành công. Vui lòng thử lại.',
     loadFailed: 'Không tải được dữ liệu tính năng cao cấp.',
     loading: 'Đang tải…',
@@ -201,14 +196,13 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     noDarkItems: 'Chưa có phát hiện dark pattern đã xác nhận nào cho website này.',
   },
   en: {
-    currentLevel: 'Current premium-feature level',
-    levelNote:
-      'Every existing Process Mining analysis (overview, diagram, bottlenecks, staff, conformance, before/after comparison) is available on every plan. This level only unlocks the new premium features below.',
-    unlocked: 'Unlocked',
-    locked: 'Locked',
-    requiredLevel: 'Requires level',
+    currentPremium: 'Process Mining premium features',
+    premiumNote:
+      'Every existing Process Mining analysis (overview, diagram, bottlenecks, staff, conformance, before/after comparison) is available on every plan. Activating premium unlocks all the new features below.',
+    unlocked: 'Activated',
+    locked: 'Not activated',
     upgrade: 'Upgrade plan',
-    lockedBody: 'This feature is not included in your organization’s current plan.',
+    lockedBody: 'Premium features are not activated on your organization’s current plan.',
     actionFailed: 'The action failed. Please try again.',
     loadFailed: 'Could not load the premium-feature data.',
     loading: 'Loading…',
@@ -704,14 +698,10 @@ export function ProcessMiningPremium({
     return <ErrorState message={s.loadFailed} onRetry={() => void overviewQ.refetch()} />
   }
 
-  const lockedCard = (feature: ProcessPremiumFeature) => (
+  const lockedCard = () => (
     <div className="space-y-3">
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <Lock className="h-4 w-4" aria-hidden /> {s.lockedBody}
-      </p>
-      <p className="text-sm">
-        {s.requiredLevel} {PROCESS_PREMIUM_FEATURE_LEVELS[feature]}:{' '}
-        {processMiningLevelLabel(PROCESS_PREMIUM_FEATURE_LEVELS[feature], lang)}
       </p>
       <Button asChild>
         <Link to="/app/billing">{s.upgrade}</Link>
@@ -730,14 +720,12 @@ export function ProcessMiningPremium({
           {features[feature] ? (
             <Badge variant="success">{s.unlocked}</Badge>
           ) : (
-            <Badge variant="outline">
-              {s.locked} · {s.requiredLevel} {PROCESS_PREMIUM_FEATURE_LEVELS[feature]}
-            </Badge>
+            <Badge variant="outline">{s.locked}</Badge>
           )}
         </CardTitle>
       </CardHeader>
       <CardContent className="space-y-4">
-        {features[feature] ? body : lockedCard(feature)}
+        {features[feature] ? body : lockedCard()}
       </CardContent>
     </Card>
   )
@@ -759,12 +747,12 @@ export function ProcessMiningPremium({
       <Card className="mb-6">
         <CardHeader>
           <CardTitle>
-            {s.currentLevel}: {overview.level} —{' '}
-            {processMiningLevelLabel(overview.level, lang)}
+            {s.currentPremium}:{' '}
+            {overview.premium_enabled ? s.unlocked : s.locked}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">{s.levelNote}</p>
+          <p className="text-sm text-muted-foreground">{s.premiumNote}</p>
           <ul className="grid gap-3 md:grid-cols-2">
             {FEATURE_ORDER.map((feature) => (
               <li key={feature} className="rounded-md border p-3">
@@ -773,10 +761,7 @@ export function ProcessMiningPremium({
                   {features[feature] ? (
                     <Badge variant="success">{s.unlocked}</Badge>
                   ) : (
-                    <Badge variant="outline">
-                      {s.locked} · {s.requiredLevel}{' '}
-                      {PROCESS_PREMIUM_FEATURE_LEVELS[feature]}
-                    </Badge>
+                    <Badge variant="outline">{s.locked}</Badge>
                   )}
                 </div>
                 <p className="mt-1 text-sm text-muted-foreground">{featureDesc[feature]}</p>

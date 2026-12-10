@@ -300,14 +300,13 @@ def buy_plan(
                 os.environ[key] = value
 
 
-def set_free_plan_process_mining_level(tmp_path, level: int) -> None:
-    """Set the Free plan's Process Mining premium level in the test DB.
+def set_free_plan_process_mining_premium(tmp_path, enabled: bool) -> None:
+    """Set the Free plan's Process Mining premium switch in the test DB.
 
-    Batch 26.44: the level gates only the NEW premium features
-    (1 none, 2 tracking + alerts, 3 + segments/step config/
-    simulation, 4 + remediation/dark-pattern impact); the
-    existing mining views work at every level. Tests raise the
-    level here instead of buying a plan.
+    Batch 26.45: the switch gates only the NEW premium features
+    (on = all of them, off = none); the existing mining views
+    work on every plan. Tests flip the switch here instead of
+    buying a plan.
     """
     from sqlalchemy import select
     from sqlalchemy.orm import Session
@@ -330,10 +329,10 @@ def set_free_plan_process_mining_level(tmp_path, level: int) -> None:
                 description="Try TrustCheckout for free.",
                 features=[],
                 is_sample=True,
-                process_mining_level=level,
+                process_mining_premium_enabled=enabled,
             )
             session.add(plan)
         else:
-            plan.process_mining_level = level
+            plan.process_mining_premium_enabled = enabled
         session.commit()
     engine.dispose()

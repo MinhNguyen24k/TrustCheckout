@@ -1,9 +1,8 @@
 """Process Mining premium features (batch 26.44).
 
-The premium level gates only the NEW features (tracking/alerts
-at 2, segments/step-config/simulation at 3, remediation/
-dark-pattern impact at 4); the existing mining views working at
-level 1 is pinned in test_process_mining.py. Numbers asserted
+The premium switch gates only the NEW features (on = all of
+them, off = none); the existing mining views working with
+premium off is pinned in test_process_mining.py. Numbers asserted
 here come from events seeded/ingested in the test itself.
 """
 
@@ -21,15 +20,15 @@ from tests.conftest import (
     create_website,
     login,
     register_verified,
-    set_free_plan_process_mining_level,
+    set_free_plan_process_mining_premium,
     unique_email,
 )
 
 BASE_TIME = datetime(2026, 11, 2, 10, 0, tzinfo=UTC)
 
 
-def _setup(client, tmp_path, level=4, verified=True):
-    set_free_plan_process_mining_level(tmp_path, level)
+def _setup(client, tmp_path, premium_enabled=True, verified=True):
+    set_free_plan_process_mining_premium(tmp_path, premium_enabled)
     _, org, owner_email = authed_org(client)
     website = create_website(client, org["id"])["website"]
     if verified:
@@ -116,13 +115,13 @@ FULL_FUNNEL = [
 ]
 
 
-def test_overview_and_premium_level_gates(client, tmp_path):
-    org, website, _ = _setup(client, tmp_path, level=1)
+def test_overview_and_premium_switch_gates(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path, premium_enabled=False)
     base = _base(org, website)
     overview = client.get(f"{base}/overview")
     assert overview.status_code == 200, overview.text
     body = overview.json()
-    assert body["level"] == 1
+    assert body["premium_enabled"] is False
     assert body["features"] == {
         "tracking": False,
         "alerts": False,
@@ -140,7 +139,7 @@ def test_overview_and_premium_level_gates(client, tmp_path):
     }
     assert body["recent_alerts"] == []
     assert body["step_configs"] == []
-    # Every premium feature is really blocked below its level.
+    # Every premium feature is really blocked while premium is off.
     assert client.post(f"{base}/tracking-key").status_code == 403
     assert client.get(f"{base}/alerts").status_code == 403
     assert client.post(f"{base}/alerts/evaluate").status_code == 403
@@ -151,26 +150,17 @@ def test_overview_and_premium_level_gates(client, tmp_path):
     assert client.post(f"{base}/remediation", json={}).status_code == 403
     assert client.get(f"{base}/dark-pattern-impact").status_code == 403
 
-    set_free_plan_process_mining_level(tmp_path, 2)
-    features = client.get(f"{base}/overview").json()["features"]
-    assert features["tracking"] is True and features["alerts"] is True
-    assert features["journey_segments"] is False
-    assert client.get(f"{base}/journey-segments").status_code == 403
-    assert client.post(f"{base}/remediation", json={}).status_code == 403
-
-    set_free_plan_process_mining_level(tmp_path, 3)
-    features = client.get(f"{base}/overview").json()["features"]
-    assert features["journey_segments"] is True
-    assert features["step_config"] is True
-    assert features["simulation"] is True
-    assert features["remediation"] is False
-    assert client.get(f"{base}/dark-pattern-impact").status_code == 403
-
-    set_free_plan_process_mining_level(tmp_path, 4)
-    assert all(client.get(f"{base}/overview").json()["features"].values())
+    # Switching premium on unlocks every premium feature at once.
+    set_free_plan_process_mining_premium(tmp_path, True)
+    overview = client.get(f"{base}/overview").json()
+    assert overview["premium_enabled"] is True
+    assert all(overview["features"].values())
+    assert client.get(f"{base}/alerts").status_code == 200
+    assert client.get(f"{base}/journey-segments").status_code == 200
+    assert client.get(f"{base}/dark-pattern-impact").status_code == 200
 
     # A Viewer may read the overview but may not write keys/config
-    # or trigger alert evaluation/remediation, even at level 4.
+    # or trigger alert evaluation/remediation, even with premium on.
     viewer_email = unique_email("viewer")
     register_verified(client, viewer_email)
     add = client.post(
@@ -193,7 +183,7 @@ def _ingest(client, key, events, **headers):
 
 
 def test_tracking_key_lifecycle_and_ingest(client, tmp_path):
-    org, website, _ = _setup(client, tmp_path, level=2)
+    org, website, _ = _setup(client, tmp_path, premium_enabled=True)
     base = _base(org, website)
     created = client.post(f"{base}/tracking-key")
     assert created.status_code == 201, created.text
@@ -291,7 +281,7 @@ def test_tracking_key_lifecycle_and_ingest(client, tmp_path):
 
 
 def test_ingest_blocked_unverified_and_below_level(client, tmp_path):
-    org, website, _ = _setup(client, tmp_path, level=2, verified=False)
+    org, website, _ = _setup(client, tmp_path, premium_enabled=True, verified=False)
     base = _base(org, website)
     assert client.get(f"{base}/overview").json()["website_verified"] is False
     key = client.post(f"{base}/tracking-key").json()["tracking_key"]
@@ -305,15 +295,15 @@ def test_ingest_blocked_unverified_and_below_level(client, tmp_path):
     assert _ingest(client, key, [event]).status_code == 403
 
     _mark_verified(tmp_path, website["id"])
-    set_free_plan_process_mining_level(tmp_path, 1)
-    # Downgraded below level 2: ingest is blocked, but the key can
+    set_free_plan_process_mining_premium(tmp_path, False)
+    # Premium switched off: ingest is blocked, but the key can
     # still be revoked.
     assert _ingest(client, key, [event]).status_code == 403
     assert client.delete(f"{base}/tracking-key").json() == {"revoked": True}
 
 
 def test_alerts_evaluate_dedupe_and_notification(client, tmp_path):
-    org, website, owner_email = _setup(client, tmp_path, level=3)
+    org, website, owner_email = _setup(client, tmp_path, premium_enabled=True)
     base = _base(org, website)
     rows: list[dict] = []
     # 20 cases view a product; 9 reach the cart (55% drop), all 9
@@ -373,7 +363,7 @@ def test_alerts_evaluate_dedupe_and_notification(client, tmp_path):
 
 
 def test_step_config_validation(client, tmp_path):
-    org, website, owner_email = _setup(client, tmp_path, level=3)
+    org, website, owner_email = _setup(client, tmp_path, premium_enabled=True)
     base = _base(org, website)
     owner_id = _user_id(tmp_path, owner_email)
     put = client.put(
@@ -419,7 +409,7 @@ def test_step_config_validation(client, tmp_path):
 
 
 def test_journey_segments_and_dropped_timeline(client, tmp_path):
-    org, website, _ = _setup(client, tmp_path, level=3)
+    org, website, _ = _setup(client, tmp_path, premium_enabled=True)
     base = _base(org, website)
     rows = []
     rows += _funnel_rows("m1", FULL_FUNNEL, 0, attributes={"device": "mobile", "source": "google"})
@@ -454,7 +444,7 @@ def test_journey_segments_and_dropped_timeline(client, tmp_path):
 
 
 def test_simulation_estimate_and_cost_null_without_config(client, tmp_path):
-    org, website, _ = _setup(client, tmp_path, level=3)
+    org, website, _ = _setup(client, tmp_path, premium_enabled=True)
     base = _base(org, website)
     rows = [
         {"case_id": "s1", "activity": "Product Viewed", "minutes": 0},
@@ -506,7 +496,7 @@ def test_simulation_estimate_and_cost_null_without_config(client, tmp_path):
 
 
 def test_remediation_creates_assigned_task_once(client, tmp_path):
-    org, website, owner_email = _setup(client, tmp_path, level=4)
+    org, website, owner_email = _setup(client, tmp_path, premium_enabled=True)
     base = _base(org, website)
     owner_id = _user_id(tmp_path, owner_email)
     rows = []
@@ -589,7 +579,7 @@ def _seed_finding(tmp_path, org, website, status: str, page_url: str) -> str:
 
 
 def test_dark_pattern_impact_and_revenue_null(client, tmp_path):
-    org, website, _ = _setup(client, tmp_path, level=4)
+    org, website, _ = _setup(client, tmp_path, premium_enabled=True)
     base = _base(org, website)
     rows = []
     # c1 reaches checkout and completes (revenue 200k); c2 completes
@@ -649,7 +639,7 @@ def test_tracking_ingest_cors_preflight_from_shop_domain(client, tmp_path):
     shop origin is answered and the ingest response carries
     Access-Control-Allow-Origin, while other paths keep the
     frontend-only CORS policy."""
-    org, website, _ = _setup(client, tmp_path, level=2)
+    org, website, _ = _setup(client, tmp_path, premium_enabled=True)
     key = client.post(f"{_base(org, website)}/tracking-key").json()["tracking_key"]
     preflight = client.options(
         "/api/v1/tracking/events",

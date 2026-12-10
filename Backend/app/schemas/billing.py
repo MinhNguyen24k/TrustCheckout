@@ -47,9 +47,9 @@ class PlanResponse(BaseModel):
     features: list[str]
     is_sample: bool
     is_featured: bool = False
-    # Process Mining premium level 1-4 (batch 26.44; gates
-    # only the new premium features, never the existing views).
-    process_mining_level: int = 1
+    # Process Mining premium switch (batch 26.45; gates only the
+    # new premium features, never the existing views).
+    process_mining_premium_enabled: bool = False
 
 
 class SubscriptionResponse(BaseModel):
@@ -123,8 +123,8 @@ class EntitlementsResponse(BaseModel):
     # this as a "Browser scans used/limit" line.
     browser_scans_used_this_month: int
     browser_scans_limit: int | None
-    # Process Mining premium level of the current plan (26.44).
-    process_mining_level: int = 1
+    # Process Mining premium switch of the current plan (26.45).
+    process_mining_premium_enabled: bool = False
     # Organization usage is per USER (batch #22): how many orgs the
     # requesting user owns vs the cap from the best plan across
     # those orgs. None when the caller has no user context.

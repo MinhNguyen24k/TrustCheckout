@@ -292,11 +292,44 @@
   -webkit-mask-image: linear-gradient(90deg, transparent 0%, black 14%, black 92%, transparent 100%);
 }
 
+
+/* Premium Process Mining tab (batch 26.45): a gentle gold shimmer
+ * sweep + twinkling sparkle so the tab catches the eye without
+ * shouting. Stops under prefers-reduced-motion below. */
+@keyframes tc-premium-shimmer {
+  from { background-position: 200% 0; }
+  to { background-position: -200% 0; }
+}
+
+.tc-premium-tab {
+  font-weight: 600;
+  background-image: linear-gradient(
+    110deg,
+    transparent 35%,
+    rgba(245, 197, 66, 0.28) 50%,
+    transparent 65%
+  );
+  background-size: 200% 100%;
+  animation: tc-premium-shimmer 3.2s ease-in-out infinite;
+}
+
+@keyframes tc-premium-twinkle {
+  0%, 100% { transform: scale(1) rotate(0deg); opacity: 0.85; }
+  50% { transform: scale(1.18) rotate(12deg); opacity: 1; }
+}
+
+.tc-premium-sparkle {
+  color: #d97706;
+  animation: tc-premium-twinkle 1.8s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .tc-hero-progress,
   .tc-tab-progress,
   .tc-fade-slide,
-  .tc-marquee-track {
+  .tc-marquee-track,
+  .tc-premium-tab,
+  .tc-premium-sparkle {
     animation: none !important;
   }
   .tc-showcase-panel {

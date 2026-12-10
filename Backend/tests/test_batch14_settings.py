@@ -31,7 +31,7 @@ from tests.conftest import (
     authed_org,
     create_website,
     register_verified,
-    set_free_plan_process_mining_level,
+    set_free_plan_process_mining_premium,
     unique_email,
 )
 from tests.test_email import (
@@ -293,7 +293,7 @@ def test_journey_timeout_default_comes_from_org_settings(client):
 
 
 def test_process_mining_timeout_default_comes_from_org_settings(client, tmp_path):
-    set_free_plan_process_mining_level(tmp_path, 1)  # existing views ungated (26.44)
+    set_free_plan_process_mining_premium(tmp_path, False)  # existing views ungated (26.45)
     _, org, _ = authed_org(client)
     website = create_website(client, org["id"])["website"]
     _import_csv(client, org["id"], website["id"], _GAP_ROWS)

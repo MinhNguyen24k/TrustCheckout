@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { dataApi, processMiningApi } from '@/lib/api'
+import { billingApi, dataApi, processMiningApi } from '@/lib/api'
+import { Lock, Sparkles } from 'lucide-react'
 import type { EventRow } from '@/lib/types'
 import { useOrg } from '@/lib/auth'
 import { useOrgTimezone } from '@/lib/dates'
@@ -45,7 +46,7 @@ import {
 const STRINGS: Record<Lang, Record<string, string>> = {
   vi: {
     title: 'Khai phá quy trình',
-    tabOverview: 'Tổng quan', tabDiagram: 'Sơ đồ quy trình', tabBottlenecks: 'Điểm nghẽn & lặp lại', tabPeople: 'Nhân sự & bàn giao', tabConformance: 'Tuân thủ & đơn hàng', tabCompare: 'So sánh trước/sau', tabPremium: 'Cao cấp',
+    tabOverview: 'Tổng quan', tabDiagram: 'Sơ đồ quy trình', tabBottlenecks: 'Điểm nghẽn & lặp lại', tabPeople: 'Nhân sự & bàn giao', tabConformance: 'Tuân thủ & đơn hàng', tabCompare: 'So sánh trước/sau', tabPremium: 'Cao cấp', tabPremiumLocked: 'Cao cấp (chưa kích hoạt)',
     desc: 'Vòng đời đơn từ xem sản phẩm tới giao hàng, hoàn tiền và hỗ trợ: điểm nghẽn, lặp lại, nhân sự và độ phù hợp quy trình chuẩn.',
     pickWebsite: 'Chọn website',
     dataset: 'Bộ dữ liệu (không bắt buộc)',
@@ -190,7 +191,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   },
   en: {
     title: 'Process Mining',
-    tabOverview: 'Overview', tabDiagram: 'Process diagram', tabBottlenecks: 'Bottlenecks & repeats', tabPeople: 'Staff & handovers', tabConformance: 'Conformance & cases', tabCompare: 'Before/after comparison', tabPremium: 'Premium',
+    tabOverview: 'Overview', tabDiagram: 'Process diagram', tabBottlenecks: 'Bottlenecks & repeats', tabPeople: 'Staff & handovers', tabConformance: 'Conformance & cases', tabCompare: 'Before/after comparison', tabPremium: 'Premium', tabPremiumLocked: 'Premium (not activated)',
     desc: 'Order lifecycle from product view to delivery, refunds and support: bottlenecks, repeats, staff and conformance.',
     pickWebsite: 'Choose a website',
     dataset: 'Dataset (optional)',
@@ -686,9 +687,11 @@ export function ProcessMiningPage() {
     lang === 'vi' ? (FINDING_TITLE_VI[title] ?? title) : title
   const fmtFitness = (v: number) => `${(v * 100).toFixed(1)}%`
   const { org, orgsLoading } = useOrg()
-  // Batch 26.44: every existing mining analysis is available on
-  // every plan; the plan level only gates the NEW premium features
-  // in the Premium tab (see ProcessMiningPremium).
+  // Batch 26.45: every existing mining analysis is available on
+  // every plan; the plan's premium switch only gates the NEW
+  // premium features in the Premium tab (see ProcessMiningPremium).
+  // The tab itself sparkles to draw the eye and shows a lock while
+  // premium is not activated.
   const timeZone = useOrgTimezone()
   const { data: websites } = useWebsites()
 
@@ -748,6 +751,14 @@ export function ProcessMiningPage() {
     queryFn: () => processMiningApi.caseTimes(org!.id, websiteId!, params),
     enabled: !!org && !!websiteId,
   })
+
+  const entitlementsQ = useQuery({
+    queryKey: ['billing-entitlements', org?.id],
+    queryFn: () => billingApi.entitlements(org!.id),
+    enabled: !!org,
+  })
+  const premiumEnabled =
+    entitlementsQ.data?.process_mining_premium_enabled ?? false
 
   const { data: datasetsData } = useQuery({
     queryKey: ['datasets', org?.id],
@@ -1186,14 +1197,36 @@ export function ProcessMiningPage() {
                 type="button"
                 role="tab"
                 aria-selected={tab === key}
+                aria-label={
+                  key === 'premium' && !premiumEnabled
+                    ? s.tabPremiumLocked
+                    : undefined
+                }
                 onClick={() => setTab(key)}
                 className={`whitespace-nowrap rounded-t-md border border-b-0 px-4 py-2 text-sm font-medium transition-colors ${
+                  key === 'premium'
+                    ? 'tc-premium-tab'
+                    : ''
+                } ${
                   tab === key
                     ? 'bg-card text-foreground shadow-[inset_0_-2px_0_var(--teal)]'
                     : 'border-transparent text-muted-foreground hover:text-foreground'
                 }`}
               >
-                {label}
+                {key === 'premium' ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Sparkles
+                      className="tc-premium-sparkle h-4 w-4"
+                      aria-hidden
+                    />
+                    {label}
+                    {!premiumEnabled ? (
+                      <Lock className="h-3.5 w-3.5" aria-hidden />
+                    ) : null}
+                  </span>
+                ) : (
+                  label
+                )}
               </button>
             ))}
           </div>

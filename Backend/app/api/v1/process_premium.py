@@ -1,15 +1,15 @@
 """Process Mining premium API (batch 26.44).
 
-NEW features gated by ``plans.process_mining_level`` — the
-existing mining views in ``process_mining.py`` stay available at
-every level. Base path:
+NEW features gated by the ``plans.process_mining_premium_enabled``
+switch — the existing mining views in ``process_mining.py`` stay
+available on every plan. Base path:
 ``/organizations/{org_id}/websites/{website_id}/process-mining/premium``
 
 Permissions: reads need ``process_mining.read`` (every role);
 alert evaluation and remediation need ``process_mining.manage``
 (Owner/Admin/Analyst); tracking-key and step-configuration
-writes need ``org.update`` (Owner/Admin). Below-level calls
-return 403 from the service gate.
+writes need ``org.update`` (Owner/Admin). Calls while the
+switch is off return 403 from the service gate.
 
 The public ingest ``POST /tracking/events`` is authenticated by
 the ``X-TrustCheckout-Key`` header instead of a user session.

@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi, api, toApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
-import { processMiningLevelLabel } from '@/lib/processMiningLevel'
+import { processMiningPremiumLabel } from '@/lib/processMiningLevel'
 import type {
   AdminCustomerDetail,
   AdminOrgActivity,
@@ -163,7 +163,9 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     planName: 'Tên gói',
     features: 'Tính năng (mỗi dòng một tính năng)',
     maxBrowserScans: 'Số lần quét trình duyệt/tháng (để trống = không giới hạn)',
-    processMiningLevel: 'Mức tính năng cao cấp Khai phá quy trình',
+    processMiningPremium: 'Tính năng cao cấp Khai phá quy trình',
+    premiumActivated: 'Đã kích hoạt',
+    premiumNotActivated: 'Chưa kích hoạt',
     deletePlan: 'Xóa gói',
     deletePlanConfirm:
       'Xóa gói “{name}”? Chỉ xóa được gói do quản trị tạo và chưa từng có gói đăng ký hay đơn thanh toán nào.',
@@ -339,7 +341,9 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     planName: 'Plan name',
     features: 'Features (one per line)',
     maxBrowserScans: 'Browser scans/month (blank = unlimited)',
-    processMiningLevel: 'Process Mining premium-feature level',
+    processMiningPremium: 'Process Mining premium features',
+    premiumActivated: 'Activated',
+    premiumNotActivated: 'Not activated',
     deletePlan: 'Delete plan',
     deletePlanConfirm:
       'Delete plan "{name}"? Only admin-created plans with no subscriptions or payment orders can be deleted.',
@@ -574,7 +578,7 @@ export function AdminPage() {
   const [priceYearly, setPriceYearly] = useState('')
   const [maxOrgs, setMaxOrgs] = useState('')
   const [maxBrowserScans, setMaxBrowserScans] = useState('')
-  const [pmLevel, setPmLevel] = useState('1')
+  const [pmPremium, setPmPremium] = useState(false)
   const [planDesc, setPlanDesc] = useState('')
   const [planFeatures, setPlanFeatures] = useState('')
   const [formError, setFormError] = useState<string | null>(null)
@@ -588,7 +592,7 @@ export function AdminPage() {
   const [newPlanPriceYearly, setNewPlanPriceYearly] = useState('')
   const [newPlanOrgs, setNewPlanOrgs] = useState('')
   const [newPlanBrowserScans, setNewPlanBrowserScans] = useState('')
-  const [newPlanPmLevel, setNewPlanPmLevel] = useState('1')
+  const [newPlanPmPremium, setNewPlanPmPremium] = useState(false)
   const [newPlanDesc, setNewPlanDesc] = useState('')
   const [newPlanFeatures, setNewPlanFeatures] = useState('')
   const [createPlanError, setCreatePlanError] = useState<string | null>(null)
@@ -1123,7 +1127,7 @@ export function AdminPage() {
         ? ''
         : String(plan.max_browser_scans_per_month),
     )
-    setPmLevel(String(plan.process_mining_level ?? 1))
+    setPmPremium(plan.process_mining_premium_enabled ?? false)
     setPlanDesc(plan.description)
     setPlanFeatures((plan.features ?? []).join('\n'))
     setFormError(null)
@@ -1167,7 +1171,7 @@ export function AdminPage() {
       setFormError(`${s.maxBrowserScans}: >= 0`)
       return
     }
-    body.process_mining_level = Number(pmLevel)
+    body.process_mining_premium_enabled = pmPremium
     if (planDesc.trim()) body.description = planDesc.trim()
     body.features = parseFeatures(planFeatures)
     updatePlan.mutate(body)
@@ -1212,7 +1216,7 @@ export function AdminPage() {
       price_yearly_vnd: priceYearlyNum,
       max_organizations: orgs,
       max_browser_scans_per_month: scans,
-      process_mining_level: Number(newPlanPmLevel),
+      process_mining_premium_enabled: newPlanPmPremium,
       description: newPlanDesc.trim() || newPlanName.trim(),
       features: parseFeatures(newPlanFeatures),
     })
@@ -2757,19 +2761,19 @@ export function AdminPage() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label htmlFor="new-plan-pm-level">{s.processMiningLevel}</Label>
-                      <select
-                        id="new-plan-pm-level"
-                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                        value={newPlanPmLevel}
-                        onChange={(e) => setNewPlanPmLevel(e.target.value)}
-                      >
-                        {[1, 2, 3, 4].map((lvl) => (
-                          <option key={lvl} value={lvl}>
-                            {processMiningLevelLabel(lvl, lang)}
-                          </option>
-                        ))}
-                      </select>
+                      <Label htmlFor="new-plan-pm-premium">{s.processMiningPremium}</Label>
+                      <label className="flex items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm">
+                        <input
+                          id="new-plan-pm-premium"
+                          type="checkbox"
+                          role="switch"
+                          aria-checked={newPlanPmPremium}
+                          className="h-4 w-4 accent-primary"
+                          checked={newPlanPmPremium}
+                          onChange={(e) => setNewPlanPmPremium(e.target.checked)}
+                        />
+                        {newPlanPmPremium ? s.premiumActivated : s.premiumNotActivated}
+                      </label>
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="new-plan-desc">{s.description}</Label>
@@ -2846,7 +2850,7 @@ export function AdminPage() {
                       <TableHead>{s.priceYearly}</TableHead>
                       <TableHead>{s.maxBrowserScans}</TableHead>
                       <TableHead>{s.maxOrgs}</TableHead>
-                      <TableHead>{s.processMiningLevel}</TableHead>
+                      <TableHead>{s.processMiningPremium}</TableHead>
                       <TableHead>{s.actions}</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -2874,7 +2878,7 @@ export function AdminPage() {
                             : p.max_organizations}
                         </TableCell>
                         <TableCell>
-                          {processMiningLevelLabel(p.process_mining_level, lang)}
+                          {processMiningPremiumLabel(p.process_mining_premium_enabled, lang)}
                         </TableCell>
                         <TableCell>
                           <div className="flex flex-nowrap gap-1">
@@ -2974,19 +2978,19 @@ export function AdminPage() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <Label htmlFor="plan-pm-level">{s.processMiningLevel}</Label>
-                      <select
-                        id="plan-pm-level"
-                        className="w-full rounded-md border border-input bg-background px-3 py-2 text-sm"
-                        value={pmLevel}
-                        onChange={(e) => setPmLevel(e.target.value)}
-                      >
-                        {[1, 2, 3, 4].map((lvl) => (
-                          <option key={lvl} value={lvl}>
-                            {processMiningLevelLabel(lvl, lang)}
-                          </option>
-                        ))}
-                      </select>
+                      <Label htmlFor="plan-pm-premium">{s.processMiningPremium}</Label>
+                      <label className="flex items-center gap-2 rounded-md border border-input bg-background px-3 py-2 text-sm">
+                        <input
+                          id="plan-pm-premium"
+                          type="checkbox"
+                          role="switch"
+                          aria-checked={pmPremium}
+                          className="h-4 w-4 accent-primary"
+                          checked={pmPremium}
+                          onChange={(e) => setPmPremium(e.target.checked)}
+                        />
+                        {pmPremium ? s.premiumActivated : s.premiumNotActivated}
+                      </label>
                     </div>
                     <div className="space-y-1">
                       <Label htmlFor="plan-desc">{s.description}</Label>

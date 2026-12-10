@@ -31,7 +31,7 @@ from tests.conftest import (
     create_website,
     login,
     register,
-    set_free_plan_process_mining_level,
+    set_free_plan_process_mining_premium,
     unique_email,
     verify,
 )
@@ -60,7 +60,7 @@ def test_demo_dataset_matches_the_test_fixture():
 
 
 def test_full_business_flow_end_to_end(client, tmp_path, monkeypatch):
-    set_free_plan_process_mining_level(tmp_path, 1)  # existing views ungated (26.44)
+    set_free_plan_process_mining_premium(tmp_path, False)  # existing views ungated (26.45)
     # -- Workflow 1: register, verify, login, organization. ----------
     email = unique_email("e2e-owner")
     body = register(client, email)

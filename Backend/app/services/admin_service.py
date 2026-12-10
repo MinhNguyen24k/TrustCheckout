@@ -825,6 +825,7 @@ _PLAN_FIELDS: tuple[str, ...] = (
     "price_yearly_vnd",
     "max_browser_scans_per_month",
     "max_organizations",
+    "process_mining_premium_enabled",
     "description",
     "features",
 )
@@ -851,6 +852,7 @@ async def create_plan(db: AsyncSession, actor_id: uuid.UUID, data: dict) -> Plan
         max_audits_per_month=None,
         max_browser_scans_per_month=data.get("max_browser_scans_per_month"),
         max_organizations=data.get("max_organizations"),
+        process_mining_premium_enabled=bool(data.get("process_mining_premium_enabled")),
         description=data["description"],
         features=list(data.get("features") or []),
         is_sample=False,

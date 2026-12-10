@@ -96,13 +96,12 @@ MAX_WEBSITES_PER_ORGANIZATION = 1
 # Honesty rule for ``features`` (batch #21, 2026-12-06): the lists
 # are DISPLAY-ONLY. Enforced entitlements are the
 # one-website-per-org rule, ``max_browser_scans_per_month`` and
-# the Process Mining premium level ``process_mining_level``
-# (batch 26.44: it gates only the NEW premium features — 1 none,
-# 2 automatic collection + alerts, 3 + journey segments / step
-# configuration / simulation, 4 + remediation + dark-pattern
-# impact; the existing mining views are never gated. See
-# ``check_process_mining_level``). The pricing cards render
-# the level from that field, so feature bullets stay generic and
+# the Process Mining premium switch
+# ``process_mining_premium_enabled`` (batch 26.45: on unlocks every
+# NEW premium feature, off locks them all; the existing mining
+# views are never gated. See ``check_process_mining_premium``).
+# The pricing cards render the switch from that field, so feature
+# bullets stay generic and
 # must never imply a gate that is not enforced.
 # Descriptions must not state numbers that can drift — the limits
 # live in ``max_organizations`` / ``max_browser_scans_per_month``
@@ -121,7 +120,7 @@ ANALYSIS_FEATURES: list[str] = [
 
 PLANS: dict[str, dict] = {
     "free": {
-        "process_mining_level": 1,
+        "process_mining_premium_enabled": False,
         "name": "Free",
         "price_monthly_vnd": 0,
         "price_yearly_vnd": 0,
@@ -137,7 +136,7 @@ PLANS: dict[str, dict] = {
         "features": list(ANALYSIS_FEATURES),
     },
     "starter": {
-        "process_mining_level": 2,
+        "process_mining_premium_enabled": True,
         "name": "Starter",
         "price_monthly_vnd": 299_000,
         "price_yearly_vnd": 299_000 * YEARLY_MONTHS_CHARGED,
@@ -147,7 +146,7 @@ PLANS: dict[str, dict] = {
         "features": list(ANALYSIS_FEATURES),
     },
     "growth": {
-        "process_mining_level": 3,
+        "process_mining_premium_enabled": True,
         "name": "Growth",
         "price_monthly_vnd": 799_000,
         "price_yearly_vnd": 799_000 * YEARLY_MONTHS_CHARGED,
@@ -157,7 +156,7 @@ PLANS: dict[str, dict] = {
         "features": list(ANALYSIS_FEATURES),
     },
     "enterprise": {
-        "process_mining_level": 4,
+        "process_mining_premium_enabled": True,
         "name": "Enterprise",
         "price_monthly_vnd": 2_990_000,
         "price_yearly_vnd": 2_990_000 * YEARLY_MONTHS_CHARGED,
@@ -214,7 +213,7 @@ async def ensure_plans_seeded(db: AsyncSession) -> dict[str, Plan]:
                 features=spec["features"],
                 is_sample=True,
                 is_featured=(code == "growth"),
-                process_mining_level=spec["process_mining_level"],
+                process_mining_premium_enabled=spec["process_mining_premium_enabled"],
             )
             db.add(plan)
             existing[code] = plan
@@ -332,7 +331,7 @@ async def get_entitlements(
         "websites_limit": MAX_WEBSITES_PER_ORGANIZATION,
         "browser_scans_used_this_month": await _count_browser_scans_this_month(db, organization_id),
         "browser_scans_limit": plan.max_browser_scans_per_month,
-        "process_mining_level": plan.process_mining_level,
+        "process_mining_premium_enabled": plan.process_mining_premium_enabled,
     }
     # Organization usage is per USER, not per org, so it is only
     # filled in when the caller passes the requesting user (the
@@ -469,30 +468,29 @@ async def check_browser_scan_limit(db: AsyncSession, organization_id: uuid.UUID)
         )
 
 
-async def check_process_mining_level(
-    db: AsyncSession, organization_id: uuid.UUID, required_level: int
-) -> None:
-    """Raise 403 when the org's plan level is below ``required_level``.
+async def check_process_mining_premium(db: AsyncSession, organization_id: uuid.UUID) -> None:
+    """Raise 403 when the org's plan has premium switched off.
 
-    Batch 26.44: ``process_mining_level`` gates only the NEW
-    premium Process Mining features (1 = none, 2 = automatic
-    event collection + process alerts, 3 = + journey segments,
-    standard-step SLA/cost/owner configuration and simulation,
-    4 = + automatic remediation tasks and dark-pattern impact).
-    The existing mining views (DFG, variants, bottlenecks,
-    conformance, case-times, insights, compare) are available at
-    every level and never call this. The level lives on the plan
-    row and is admin-editable; seeded defaults rise with price
-    (Free 1, Starter 2, Growth 3, Enterprise 4).
+    Batch 26.45: ``process_mining_premium_enabled`` is a plain
+    on/off switch gating only the NEW premium Process Mining
+    features (automatic event collection, process alerts, journey
+    segments, standard-step SLA/cost/owner configuration,
+    simulation, automatic remediation tasks and dark-pattern
+    impact) — on unlocks all of them, off locks all of them. The
+    existing mining views (DFG, variants, bottlenecks,
+    conformance, case-times, insights, compare) are available on
+    every plan and never call this. The switch lives on the plan
+    row and is admin-editable; seeded defaults: Free off,
+    Starter/Growth/Enterprise on.
     """
     plan, _ = await get_current_plan(db, organization_id)
-    if plan.process_mining_level < required_level:
+    if not plan.process_mining_premium_enabled:
         raise HTTPException(
             status_code=403,
             detail=(
-                f"Process Mining premium level {required_level} requires a higher plan "
-                f"(current plan {plan.name} includes level "
-                f"{plan.process_mining_level}). Upgrade the plan to unlock it."
+                "Process Mining premium features are not activated on "
+                f"the current plan ({plan.name}). Upgrade the plan to "
+                "unlock them."
             ),
         )
 
@@ -510,7 +508,7 @@ def plan_response(plan: Plan) -> dict:
         "features": list(plan.features or []),
         "is_sample": plan.is_sample,
         "is_featured": plan.is_featured,
-        "process_mining_level": plan.process_mining_level,
+        "process_mining_premium_enabled": plan.process_mining_premium_enabled,
     }
 
 

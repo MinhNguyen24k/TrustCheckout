@@ -1,16 +1,16 @@
 """Process Mining premium features (batch 26.44).
 
-NEW capabilities gated by ``plans.process_mining_level``
-(admin-editable). The existing mining views (DFG, variants,
-bottlenecks, conformance, case-times, insights, compare) are
-available at every level and never call the gate here.
-
-* level 1 — no premium feature;
-* level 2 — automatic event collection (tracking snippet +
-  ``POST /api/v1/tracking/events``) and process alerts;
-* level 3 — journey segments + dropped-session timelines,
-  standard-step configuration (SLA / cost / owner), simulation;
-* level 4 — automatic remediation tasks, dark-pattern impact.
+NEW capabilities gated by the
+``plans.process_mining_premium_enabled`` switch (admin-editable,
+batch 26.45: on unlocks every premium feature, off locks them
+all). The existing mining views (DFG, variants, bottlenecks,
+conformance, case-times, insights, compare) are available on
+every plan and never call the gate here. Premium features:
+automatic event collection (tracking snippet +
+``POST /api/v1/tracking/events``), process alerts, journey
+segments + dropped-session timelines, standard-step configuration
+(SLA / cost / owner), simulation, automatic remediation tasks
+and dark-pattern impact.
 
 Honesty rules: every number comes from stored events or from
 values the organization itself configured. Estimates (simulation,
@@ -62,17 +62,18 @@ from app.services.process_mining_service import (
     dark_pattern_links,
 )
 
-# Feature -> minimum plan level. The single source of truth for
-# the premium gate; the overview response renders booleans from it.
-FEATURE_LEVELS: dict[str, int] = {
-    "tracking": 2,
-    "alerts": 2,
-    "journey_segments": 3,
-    "step_config": 3,
-    "simulation": 3,
-    "remediation": 4,
-    "dark_pattern_impact": 4,
-}
+# Premium feature keys. The single source of truth for the
+# overview response's feature booleans: the plan switch turns
+# every one of them on or off together (batch 26.45).
+PREMIUM_FEATURES: tuple[str, ...] = (
+    "tracking",
+    "alerts",
+    "journey_segments",
+    "step_config",
+    "simulation",
+    "remediation",
+    "dark_pattern_impact",
+)
 
 # The automatically-collected events live in one dataset per
 # website, recognisable by this source marker.
@@ -104,19 +105,19 @@ ORDER_COMPLETED = "Order Completed"
 REFUND_COMPLETED = "Refund Completed"
 
 
-def features_for_level(level: int) -> dict[str, bool]:
-    return {feature: level >= required for feature, required in FEATURE_LEVELS.items()}
+def features_for_enabled(enabled: bool) -> dict[str, bool]:
+    return {feature: enabled for feature in PREMIUM_FEATURES}
 
 
-async def current_level(db: AsyncSession, organization_id: uuid.UUID) -> int:
+async def premium_enabled(db: AsyncSession, organization_id: uuid.UUID) -> bool:
     plan, _ = await billing_service.get_current_plan(db, organization_id)
-    return plan.process_mining_level
+    return plan.process_mining_premium_enabled
 
 
-async def require_level(db: AsyncSession, organization_id: uuid.UUID, required_level: int) -> int:
-    """403 below the required premium level; returns the level."""
-    await billing_service.check_process_mining_level(db, organization_id, required_level)
-    return await current_level(db, organization_id)
+async def require_premium(db: AsyncSession, organization_id: uuid.UUID) -> bool:
+    """403 while the plan's premium switch is off; returns True."""
+    await billing_service.check_process_mining_premium(db, organization_id)
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -226,11 +227,12 @@ async def _website_events(
 async def premium_overview(
     db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID
 ) -> dict:
-    """Level, feature booleans and current premium state. Readable
-    at every level (so the UI can show what an upgrade unlocks);
+    """Switch state, feature booleans and current premium state.
+    Readable on every plan (so the UI can show what an upgrade
+    unlocks);
     never exposes the plain tracking key or its hash."""
     website = await website_service.get_website(db, organization_id, website_id)
-    level = await current_level(db, organization_id)
+    enabled = await premium_enabled(db, organization_id)
     key = await _active_tracking_key(db, organization_id, website_id)
     last_event_at = None
     dataset = await _auto_dataset(db, organization_id, website_id)
@@ -242,8 +244,8 @@ async def premium_overview(
     return {
         "organization_id": str(organization_id),
         "website_id": str(website_id),
-        "level": level,
-        "features": features_for_level(level),
+        "premium_enabled": enabled,
+        "features": features_for_enabled(enabled),
         "website_verified": website.status == WebsiteStatus.VERIFIED,
         "tracking_key": {
             "key_prefix": key.key_prefix if key else None,
@@ -260,7 +262,7 @@ async def premium_overview(
 
 
 # ---------------------------------------------------------------------------
-# Tracking key + snippet (level 2)
+# Tracking key + snippet (premium)
 # ---------------------------------------------------------------------------
 
 
@@ -323,11 +325,11 @@ async def create_tracking_key(
     user_id: uuid.UUID,
     endpoint: str,
 ) -> dict:
-    """Create/rotate the website's tracking key (level 2). Any
+    """Create/rotate the website's tracking key (premium). Any
     previously active key is revoked. The plain key is returned
     exactly once — only its hash is stored."""
     await website_service.get_website(db, organization_id, website_id)
-    await require_level(db, organization_id, FEATURE_LEVELS["tracking"])
+    await require_premium(db, organization_id)
     now = datetime.now(UTC)
     rows = await db.execute(
         select(TrackingKey).where(
@@ -359,7 +361,7 @@ async def create_tracking_key(
 async def revoke_tracking_key(
     db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID
 ) -> dict:
-    """Revoke the active key. Deliberately NOT level-gated: an
+    """Revoke the active key. Deliberately NOT premium-gated: an
     organization that downgraded must still be able to switch a
     leaked key off."""
     await website_service.get_website(db, organization_id, website_id)
@@ -372,7 +374,7 @@ async def revoke_tracking_key(
 
 
 # ---------------------------------------------------------------------------
-# Public ingest (level 2)
+# Public ingest (premium)
 # ---------------------------------------------------------------------------
 
 
@@ -400,7 +402,7 @@ async def ingest_tracking_events(
     """Store snippet events into the website's automatic dataset.
 
     Checks, in order: key exists and is active (401), website is
-    verified (403), the organization's plan is level 2+ (403),
+    verified (403), the organization's plan has premium on (403),
     and every present Origin / Referer / page_url host matches
     the website domain or a subdomain (403). Activities are
     normalised with the same ``normalize_activity`` as CSV
@@ -431,7 +433,7 @@ async def ingest_tracking_events(
             status_code=403,
             detail="Website is not verified; automatic collection requires a verified website",
         )
-    await require_level(db, key.organization_id, FEATURE_LEVELS["tracking"])
+    await require_premium(db, key.organization_id)
     for header_value in (origin, referer):
         if not _host_matches(_url_host(header_value), website.domain):
             raise HTTPException(
@@ -497,7 +499,7 @@ async def ingest_tracking_events(
 
 
 # ---------------------------------------------------------------------------
-# Alerts (level 2)
+# Alerts (premium)
 # ---------------------------------------------------------------------------
 
 
@@ -629,11 +631,11 @@ async def evaluate_alerts(
     db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID
 ) -> dict:
     """Evaluate alert conditions over all the website's events
-    (level 2). New alerts are stored once per day/type/step
+    (premium). New alerts are stored once per day/type/step
     (dedupe_key) and notified to the org's owners/admins via the
     in-app bell; re-evaluating the same day creates nothing new."""
     website = await website_service.get_website(db, organization_id, website_id)
-    await require_level(db, organization_id, FEATURE_LEVELS["alerts"])
+    await require_premium(db, organization_id)
     events = await _website_events(db, organization_id, website_id)
     configs = await _step_configs(db, organization_id, website_id)
     today = datetime.now(UTC).date().isoformat()
@@ -701,7 +703,7 @@ async def evaluate_alerts(
 
 async def list_alerts(db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID) -> dict:
     await website_service.get_website(db, organization_id, website_id)
-    await require_level(db, organization_id, FEATURE_LEVELS["alerts"])
+    await require_premium(db, organization_id)
     return {
         "alerts": [
             alert_response(a) for a in await _recent_alerts(db, organization_id, website_id)
@@ -711,19 +713,19 @@ async def list_alerts(db: AsyncSession, organization_id: uuid.UUID, website_id: 
 
 
 # ---------------------------------------------------------------------------
-# Step configuration (level 3)
+# Step configuration (premium)
 # ---------------------------------------------------------------------------
 
 
 async def replace_step_configs(
     db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID, items: list
 ) -> dict:
-    """Replace the standard-step configuration (level 3).
+    """Replace the standard-step configuration (premium).
     Activities are normalised like event activities; duplicates
     after normalisation and owners outside the organization are
     422. An omitted ``sort_order`` keeps the submitted order."""
     await website_service.get_website(db, organization_id, website_id)
-    await require_level(db, organization_id, FEATURE_LEVELS["step_config"])
+    await require_premium(db, organization_id)
     activities = [normalize_activity(item.activity) for item in items]
     if len(set(activities)) != len(activities):
         raise HTTPException(status_code=422, detail="Duplicate activity in step configuration")
@@ -769,7 +771,7 @@ async def replace_step_configs(
 
 
 # ---------------------------------------------------------------------------
-# Journey segments (level 3)
+# Journey segments (premium)
 # ---------------------------------------------------------------------------
 
 
@@ -795,7 +797,7 @@ async def journey_segments(
     event timeline. The timeline is a replay of stored events —
     explicitly not a video/session recording."""
     await website_service.get_website(db, organization_id, website_id)
-    await require_level(db, organization_id, FEATURE_LEVELS["journey_segments"])
+    await require_premium(db, organization_id)
     events = await _website_events(db, organization_id, website_id)
     sessions = sessionize(events, 30)
     completed = sum(1 for s in sessions if s.completed)
@@ -864,7 +866,7 @@ async def journey_segments(
 
 
 # ---------------------------------------------------------------------------
-# Simulation (level 3)
+# Simulation (premium)
 # ---------------------------------------------------------------------------
 
 
@@ -887,7 +889,7 @@ async def simulate(
     ``cost_per_case`` for ``to_activity`` — otherwise ``null``.
     """
     await website_service.get_website(db, organization_id, website_id)
-    await require_level(db, organization_id, FEATURE_LEVELS["simulation"])
+    await require_premium(db, organization_id)
     source = normalize_activity(from_activity)
     target = normalize_activity(to_activity)
     events = await _website_events(db, organization_id, website_id)
@@ -961,7 +963,7 @@ async def simulate(
 
 
 # ---------------------------------------------------------------------------
-# Remediation (level 4)
+# Remediation (premium)
 # ---------------------------------------------------------------------------
 
 
@@ -974,19 +976,19 @@ async def create_remediation(
     due_in_days: int,
 ) -> tuple[dict, Recommendation, Website]:
     """Create (or return the existing open) recommendation task
-    from an alert / current insight (level 4).
+    from an alert / current insight (premium).
 
     Source: the given alert, else the most recent open alert,
     else the biggest bottleneck transition. The assignee is the
     step-config owner for the affected step when configured (and
     still a member). Dedupe is by ``source_key`` against open
     recommendations. The task starts ``approved`` — a manager
-    triggering level-4 remediation is the approval — and the
+    triggering premium remediation is the approval — and the
     assignee is notified by bell here; the API layer sends the
     assignment email after commit (best effort, as elsewhere).
     """
     website = await website_service.get_website(db, organization_id, website_id)
-    await require_level(db, organization_id, FEATURE_LEVELS["remediation"])
+    await require_premium(db, organization_id)
     configs = await _step_configs(db, organization_id, website_id)
     config_by_activity = {c.activity: c for c in configs}
 
@@ -1117,7 +1119,7 @@ async def create_remediation(
             from_status=None,
             to_status=RecommendationStatus.APPROVED.value,
             changed_by_id=actor_user_id,
-            note="Created by Process Mining premium remediation (level 4)",
+            note="Created by Process Mining premium remediation",
         )
     )
     if assignee_id is not None:
@@ -1140,7 +1142,7 @@ async def create_remediation(
 
 
 # ---------------------------------------------------------------------------
-# Dark-pattern impact (level 4)
+# Dark-pattern impact (premium)
 # ---------------------------------------------------------------------------
 
 
@@ -1160,7 +1162,7 @@ async def dark_pattern_impact(
     db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID
 ) -> dict:
     """Confirmed findings joined to the process step their page
-    URL points at (level 4): cases reaching that step, cases
+    URL points at (premium): cases reaching that step, cases
     dropping after it (reached the step, never completed the
     order), and an estimated revenue at risk.
 
@@ -1170,7 +1172,7 @@ async def dark_pattern_impact(
     co-location of a confirmed finding with a step, never proof
     the pattern caused the drop-off."""
     await website_service.get_website(db, organization_id, website_id)
-    await require_level(db, organization_id, FEATURE_LEVELS["dark_pattern_impact"])
+    await require_premium(db, organization_id)
     events = await _website_events(db, organization_id, website_id)
     traces = build_traces(events, None)
 

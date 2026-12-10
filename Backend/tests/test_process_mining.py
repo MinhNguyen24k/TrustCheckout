@@ -18,7 +18,7 @@ from tests.conftest import (
     create_website,
     login,
     register_verified,
-    set_free_plan_process_mining_level,
+    set_free_plan_process_mining_premium,
     unique_email,
 )
 from tests.test_journey import _import_csv
@@ -75,11 +75,11 @@ def _rows() -> list[tuple[str, str, str, str]]:
     return rows
 
 
-def _setup(client, tmp_path, level=1):
-    # Batch 26.44: the existing mining views are NOT gated by the
-    # premium level, so the exact-count tests run at level 1
-    # (Free, no premium features) unless stated.
-    set_free_plan_process_mining_level(tmp_path, level)
+def _setup(client, tmp_path, premium_enabled=False):
+    # Batch 26.45: the existing mining views are NOT gated by the
+    # premium switch, so the exact-count tests run with premium
+    # off (Free) unless stated.
+    set_free_plan_process_mining_premium(tmp_path, premium_enabled)
     _, org, _ = authed_org(client)
     website = create_website(client, org["id"])["website"]
     dataset = _import_csv(client, org["id"], website["id"], _rows())
@@ -263,7 +263,7 @@ def test_dataset_scoped_endpoints_match_website_scoped(client, tmp_path):
 
 
 def test_empty_website_returns_empty_mining_not_fabricated(client, tmp_path):
-    set_free_plan_process_mining_level(tmp_path, 1)
+    set_free_plan_process_mining_premium(tmp_path, False)
     _, org, _ = authed_org(client)
     website = create_website(client, org["id"])["website"]
     dfg = _get(client, org["id"], website["id"], "dfg").json()
@@ -446,7 +446,7 @@ def test_case_times_exact_histogram_and_averages(client, tmp_path):
 
 
 def test_case_times_empty_website_returns_nulls(client, tmp_path):
-    set_free_plan_process_mining_level(tmp_path, 1)
+    set_free_plan_process_mining_premium(tmp_path, False)
     _, org, _ = authed_org(client)
     website = create_website(client, org["id"])["website"]
     case_times = _get(client, org["id"], website["id"], "case-times").json()["case_times"]
@@ -545,11 +545,11 @@ def test_compare_rejects_same_dataset_and_foreign_dataset(client, tmp_path):
     assert cross.status_code == 404
 
 
-def test_existing_process_mining_not_gated_at_level_1(client, tmp_path):
-    """Batch 26.44: the premium level gates only the NEW premium
+def test_existing_process_mining_not_gated_when_premium_off(client, tmp_path):
+    """Batch 26.45: the premium switch gates only the NEW premium
     features. Every existing view — website- and dataset-scoped,
-    including compare — works at level 1 (Free)."""
-    org, website, dataset = _setup(client, tmp_path, level=1)
+    including compare — works with premium off (Free)."""
+    org, website, dataset = _setup(client, tmp_path, premium_enabled=False)
     base = f"/api/v1/organizations/{org['id']}/websites/{website['id']}/process-mining"
     for section in (
         "dfg",
@@ -571,7 +571,7 @@ def test_existing_process_mining_not_gated_at_level_1(client, tmp_path):
     ):
         assert client.get(f"{ds}/{section}").status_code == 200, section
     # Compare passes any gate too (same-dataset compare is 422,
-    # not 403), and a real two-dataset compare succeeds at level 1.
+    # not 403), and a real two-dataset compare succeeds with premium off.
     assert (
         client.get(
             f"{base}/compare",

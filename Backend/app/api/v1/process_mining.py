@@ -4,8 +4,8 @@ Read-only routes, organization-scoped and role-checked
 (``process_mining.read`` — every role, including Viewer).
 
 These existing views are available on every plan — they are NOT
-gated by ``plans.process_mining_level`` (batch 26.44: that level
-gates only the NEW premium features in
+gated by ``plans.process_mining_premium_enabled`` (batch 26.45:
+that switch gates only the NEW premium features in
 ``app.api.v1.process_premium``).
 
 - GET .../websites/{website_id}/process-mining/dfg — directly-follows
