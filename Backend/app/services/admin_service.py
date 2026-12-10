@@ -126,6 +126,7 @@ ACTION_USER_UNLOCKED = "admin.user_unlocked"
 ACTION_PLATFORM_ADMIN_GRANTED = "admin.platform_admin_granted"
 ACTION_PLATFORM_ADMIN_REVOKED = "admin.platform_admin_revoked"
 ACTION_ORGANIZATION_DELETED = "admin.organization_deleted"
+ACTION_ORGANIZATION_OWNER_GRANTED = "admin.organization_owner_granted"
 
 ACTIONS: frozenset[str] = frozenset(
     {
@@ -143,6 +144,7 @@ ACTIONS: frozenset[str] = frozenset(
         ACTION_PLATFORM_ADMIN_GRANTED,
         ACTION_PLATFORM_ADMIN_REVOKED,
         ACTION_ORGANIZATION_DELETED,
+        ACTION_ORGANIZATION_OWNER_GRANTED,
     }
 )
 
@@ -629,6 +631,94 @@ async def get_organization_detail(db: AsyncSession, org_id: uuid.UUID) -> dict |
         "browser_scans_limit": entitlements["browser_scans_limit"],
     }
     return detail
+
+
+async def grant_organization_owner(
+    db: AsyncSession, org_id: uuid.UUID, actor_id: uuid.UUID, email: str
+) -> dict | None:
+    """Grant Owner of an organization to an existing account
+    (batch 26.66, platform admin only — enforced by the router).
+
+    Adds the user as a member when they are not one yet, or
+    promotes an existing member to Owner. This unblocks deleting
+    a sole-Owner user when the organization itself cannot be
+    deleted because paid billing history must be preserved; it
+    never touches billing rows or the delete guards. Returns None
+    when the organization does not exist; 404 when no account has
+    the given email. Idempotent for an existing Owner (no change,
+    no duplicate log rows). Both the admin action log and the
+    organization's own activity log record an actual grant.
+    """
+    org = await db.get(Organization, org_id)
+    if org is None:
+        return None
+    target_email = normalize_email(email)
+    result = await db.execute(select(User).where(User.email == target_email))
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "No TrustCheckout account exists for this email; the person must register first."
+            ),
+        )
+    member_result = await db.execute(
+        select(OrganizationMember).where(
+            OrganizationMember.organization_id == org.id,
+            OrganizationMember.user_id == user.id,
+        )
+    )
+    member = member_result.scalar_one_or_none()
+    previous_role = member.role.value if member is not None else None
+    changed = previous_role != Role.OWNER.value
+    if changed:
+        if member is None:
+            member = OrganizationMember(organization_id=org.id, user_id=user.id, role=Role.OWNER)
+            db.add(member)
+        else:
+            member.role = Role.OWNER
+        record_admin_action(
+            db,
+            actor_id,
+            ACTION_ORGANIZATION_OWNER_GRANTED,
+            "organization",
+            org.id,
+            organization_id=org.id,
+            detail={
+                "name": org.name,
+                "email": user.email,
+                "user_id": str(user.id),
+                "previous_role": previous_role,
+                "role": Role.OWNER.value,
+            },
+        )
+        activity_log_service.record(
+            db,
+            org.id,
+            actor_id,
+            activity_log_service.ACTION_MEMBER_ADDED
+            if previous_role is None
+            else activity_log_service.ACTION_MEMBER_ROLE_CHANGED,
+            "organization_member",
+            user.id,
+            {
+                "email": user.email,
+                "role": Role.OWNER.value,
+                "previous_role": previous_role,
+                "source": "platform_admin",
+            },
+        )
+        await db.commit()
+    return {
+        "organization_id": str(org.id),
+        "organization_name": org.name,
+        "user_id": str(user.id),
+        "name": user.name,
+        "email": user.email,
+        "role": Role.OWNER.value,
+        "previous_role": previous_role,
+        "changed": changed,
+    }
 
 
 async def delete_organization(

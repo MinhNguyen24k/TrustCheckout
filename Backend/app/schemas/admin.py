@@ -163,3 +163,14 @@ class AdminPlatformAdminRequest(BaseModel):
     superadmin flag."""
 
     is_platform_admin: bool
+
+
+class AdminGrantOrganizationOwnerRequest(BaseModel):
+    """Grant organization Owner to an existing account by email
+    (batch 26.66, platform admin only). Adds the user as a member
+    when needed, or promotes an existing member to Owner — the
+    escape hatch when an organization cannot be deleted because
+    paid billing history must be preserved and its sole Owner
+    cannot be deleted either."""
+
+    email: EmailStr

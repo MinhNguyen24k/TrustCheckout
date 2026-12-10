@@ -137,13 +137,36 @@ def test_only_owner_can_promote_to_owner(client):
     members = client.get(f"/api/v1/organizations/{org['id']}/members").json()["items"]
     admin = next(m for m in members if m["email"] == admin_email)
 
-    # Admin (not owner) cannot promote anyone to owner.
+    # Admin (not owner) cannot add or promote anyone to owner.
+    candidate_email = unique_email("candidate")
+    register_verified(client, candidate_email)
     login(client, admin_email)
+    response = client.post(
+        f"/api/v1/organizations/{org['id']}/members",
+        json={"email": candidate_email, "role": "owner"},
+    )
+    assert response.status_code == 403
     response = client.patch(
         f"/api/v1/organizations/{org['id']}/members/{admin['user_id']}",
         json={"role": "owner"},
     )
     assert response.status_code == 403
+
+    # A current Owner can both add a new Owner and promote an
+    # existing member to Owner (batch 26.65 UI flow).
+    login(client, owner_email)
+    response = client.post(
+        f"/api/v1/organizations/{org['id']}/members",
+        json={"email": candidate_email, "role": "owner"},
+    )
+    assert response.status_code == 201, response.text
+    assert response.json()["role"] == "owner"
+    response = client.patch(
+        f"/api/v1/organizations/{org['id']}/members/{admin['user_id']}",
+        json={"role": "owner"},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["role"] == "owner"
 
 
 def test_last_owner_cannot_be_demoted_or_removed(client):

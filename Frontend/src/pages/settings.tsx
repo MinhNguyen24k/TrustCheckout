@@ -62,15 +62,22 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     save: 'Lưu cài đặt',
     saved: 'Đã lưu cài đặt.',
     roles: 'Vai trò & quyền',
-    rolesNote: 'Quyền được API kiểm tra trên mọi route; bảng này chỉ mô tả vai trò được phép làm gì.',
+    rolesNote:
+      'Quyền được hệ thống kiểm tra ở mọi thao tác; bảng này tóm tắt mỗi vai trò được làm gì. Vai trò Phân tích cũ không còn được gán nữa.',
+    permissions: 'Quyền hạn',
     members: 'Thành viên',
     addMember: 'Thêm thành viên',
-    addMemberHint: 'Chỉ Owner / Admin được thêm, đổi vai trò hoặc xóa thành viên.',
+    addMemberHint: 'Chỉ Chủ tổ chức / Quản trị viên được thêm, đổi vai trò hoặc xóa thành viên. Chỉ Chủ tổ chức hiện tại mới cấp thêm vai trò Chủ tổ chức.',
     email: 'Email',
     role: 'Vai trò',
     remove: 'Xóa',
     removeSelf: 'Không thể xóa chính mình',
-    removeLastOwner: 'Tổ chức phải giữ ít nhất một Owner',
+    removeLastOwner: 'Tổ chức phải giữ ít nhất một Chủ tổ chức',
+    ownerOnlyAdd: 'Chỉ Chủ tổ chức hiện tại mới thêm được một Chủ tổ chức khác.',
+    ownerOnlyPromote: 'Chỉ Chủ tổ chức hiện tại mới nâng thành viên lên Chủ tổ chức.',
+    memberEmailMissing: 'Chưa có tài khoản TrustCheckout với email này; người đó cần đăng ký trước.',
+    memberAlreadyExists: 'Người này đã là thành viên của tổ chức.',
+    analystDeprecated: 'Vai trò Phân tích không còn được gán; hãy chọn Quản trị viên hoặc Chỉ xem.',
     joinedAt: 'Tham gia lúc',
     activity: 'Nhật ký hoạt động',
     actionFilter: 'Hành động',
@@ -108,15 +115,22 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     save: 'Save settings',
     saved: 'Settings saved.',
     roles: 'Roles & permissions',
-    rolesNote: 'Permissions are enforced by the API on every route; this table only documents what each role may do.',
+    rolesNote:
+      'Permissions are checked by the system on every action; this table summarizes what each role may do. The legacy Analyst role is no longer assignable.',
+    permissions: 'Permissions',
     members: 'Members',
     addMember: 'Add member',
-    addMemberHint: 'Only Owner / Admin may add, change the role of, or remove members.',
+    addMemberHint: 'Only the Owner / an Administrator may add, change the role of, or remove members. Only a current Owner may grant the Owner role.',
     email: 'Email',
     role: 'Role',
     remove: 'Remove',
     removeSelf: 'You cannot remove yourself',
     removeLastOwner: 'An organization must keep at least one Owner',
+    ownerOnlyAdd: 'Only a current Owner can add another Owner.',
+    ownerOnlyPromote: 'Only a current Owner can promote a member to Owner.',
+    memberEmailMissing: 'No TrustCheckout account exists for this email; the person must register first.',
+    memberAlreadyExists: 'This user is already a member of the organization.',
+    analystDeprecated: 'The Analyst role is no longer assignable; choose Administrator or Viewer.',
     joinedAt: 'Joined at',
     activity: 'Activity log',
     actionFilter: 'Action',
@@ -146,10 +160,148 @@ type SettingsWire = Omit<OrgSettings, 'notification_preferences'> & {
 type RoleWire = { role: string; permissions: string[] }
 type LogWire = ActivityLogEntry & { detail?: Record<string, unknown> }
 
-/** Roles that may be granted through the UI (batch #14): admin and
- *  viewer only. Owner is the creator's system-assigned role, shown
- *  read-only; Analyst is deprecated and no longer assignable. */
+/** Roles an organization Administrator may grant. A current Owner
+ *  may additionally grant Owner (batch 26.65); the backend remains
+ *  the final authorization check. Analyst is deprecated. */
 const ASSIGNABLE_ROLES = ['admin', 'viewer']
+const OWNER_ASSIGNABLE_ROLES = ['owner', 'admin', 'viewer']
+
+const ROLE_LABELS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: {
+    owner: 'Chủ tổ chức',
+    admin: 'Quản trị viên',
+    viewer: 'Chỉ xem',
+    analyst: 'Phân tích (cũ)',
+  },
+  en: {
+    owner: 'Owner',
+    admin: 'Administrator',
+    viewer: 'Viewer',
+    analyst: 'Analyst (legacy)',
+  },
+}
+
+const ROLE_DESCRIPTIONS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: {
+    owner: 'Chủ tổ chức; Chủ tổ chức hiện tại có thể cấp thêm vai trò này cho thành viên khác.',
+    admin: 'Vai trò quản trị được gán cho thành viên.',
+    viewer: 'Chỉ xem, không sửa dữ liệu.',
+    analyst: 'Vai trò cũ, không còn được gán.',
+  },
+  en: {
+    owner: 'Organization owner; a current Owner may grant this role to another member.',
+    admin: 'Management role assigned to a member.',
+    viewer: 'Read-only; cannot change data.',
+    analyst: 'Legacy role, no longer assignable.',
+  },
+}
+
+function roleLabel(lang: 'vi' | 'en', role: string): string {
+  return ROLE_LABELS[lang][role] ?? role
+}
+
+/** Localize known backend member-management errors instead of
+ *  leaking their English API detail into the Vietnamese UI. */
+function localizeMemberError(
+  message: string,
+  strings: Record<string, string>,
+): string {
+  if (message === 'Only an Owner can add another Owner') return strings.ownerOnlyAdd
+  if (message === 'Only an Owner can promote someone to Owner') {
+    return strings.ownerOnlyPromote
+  }
+  if (message === 'An organization must keep at least one Owner') {
+    return strings.removeLastOwner
+  }
+  if (
+    message ===
+    'No TrustCheckout account exists for this email; the person must register first.'
+  ) {
+    return strings.memberEmailMissing
+  }
+  if (message === 'This user is already a member') {
+    return strings.memberAlreadyExists
+  }
+  if (message === 'Analyst is no longer assignable; use admin or viewer') {
+    return strings.analystDeprecated
+  }
+  return message
+}
+
+/**
+ * Plain-language capability summary grouped by kind of work, derived
+ * from the real permission codes the API returns for the role — so the
+ * summary can never claim more (or less) than the backend enforces.
+ * Owner and Administrator currently hold the same permission set.
+ */
+function summarizePermissions(lang: 'vi' | 'en', permissions: string[]): string[] {
+  const perms = new Set(permissions)
+  const has = (...codes: string[]) => codes.some((c) => perms.has(c))
+  const vi = lang === 'vi'
+  const lines: string[] = []
+
+  if (has('overview.read', 'journey.read', 'process_mining.read', 'risk.read')) {
+    lines.push(
+      vi
+        ? 'Xem tổng quan, hành trình khách hàng, khai phá quy trình, rủi ro, khuyến nghị và báo cáo'
+        : 'View the overview, customer journey, process mining, risk, recommendations and reports',
+    )
+  }
+  if (has('org.update', 'org.members.manage')) {
+    lines.push(
+      vi
+        ? 'Sửa cài đặt tổ chức; thêm, đổi vai trò và xóa thành viên'
+        : 'Change organization settings; add members, change their roles and remove them',
+    )
+  } else if (has('org.read')) {
+    lines.push(vi ? 'Xem thông tin tổ chức và thành viên' : 'View organization and member information')
+  }
+  if (has('website.create', 'website.update', 'website.archive')) {
+    lines.push(
+      vi ? 'Thêm, sửa và lưu trữ website' : 'Add, edit and archive websites',
+    )
+  } else if (has('website.read')) {
+    lines.push(vi ? 'Xem website' : 'View websites')
+  }
+  if (has('import.create', 'dataset.delete')) {
+    lines.push(
+      vi ? 'Nhập dữ liệu và xóa bộ dữ liệu' : 'Import data and delete datasets',
+    )
+  } else if (has('dataset.read', 'import.read')) {
+    lines.push(vi ? 'Xem dữ liệu đã nhập' : 'View imported data')
+  }
+  if (has('audit.create', 'detection.run', 'finding.review')) {
+    lines.push(
+      vi
+        ? 'Chạy kiểm toán, quét dark pattern và duyệt phát hiện'
+        : 'Run audits, scan for dark patterns and review findings',
+    )
+  } else if (has('audit.read', 'finding.read')) {
+    lines.push(
+      vi ? 'Xem kết quả kiểm toán và phát hiện' : 'View audit results and findings',
+    )
+  }
+  if (has('risk.compute', 'recommendation.generate', 'report.generate')) {
+    lines.push(
+      vi
+        ? 'Tính điểm rủi ro, tạo khuyến nghị và tạo báo cáo'
+        : 'Compute risk scores, generate recommendations and create reports',
+    )
+  }
+  if (has('billing.purchase')) {
+    lines.push(
+      vi ? 'Xem gói và mua hoặc nâng cấp gói' : 'View plans and buy or upgrade a plan',
+    )
+  } else if (has('billing.read')) {
+    lines.push(
+      vi ? 'Xem gói và lịch sử thanh toán' : 'View the plan and billing history',
+    )
+  }
+  if (has('activity_log.read')) {
+    lines.push(vi ? 'Xem nhật ký hoạt động' : 'View the activity log')
+  }
+  return lines
+}
 
 export function SettingsPage() {
   const { lang, t } = useLang()
@@ -252,7 +404,7 @@ export function SettingsPage() {
       setNewEmail('')
       void queryClient.invalidateQueries({ queryKey: ['members'] })
     },
-    onError: (err) => setMemberError(toApiError(err).message),
+    onError: (err) => setMemberError(localizeMemberError(toApiError(err).message, s)),
   })
 
   const changeRole = useMutation({
@@ -262,7 +414,7 @@ export function SettingsPage() {
       setMemberError(null)
       void queryClient.invalidateQueries({ queryKey: ['members'] })
     },
-    onError: (err) => setMemberError(toApiError(err).message),
+    onError: (err) => setMemberError(localizeMemberError(toApiError(err).message, s)),
   })
 
   const removeMember = useMutation({
@@ -271,7 +423,7 @@ export function SettingsPage() {
       setMemberError(null)
       void queryClient.invalidateQueries({ queryKey: ['members'] })
     },
-    onError: (err) => setMemberError(toApiError(err).message),
+    onError: (err) => setMemberError(localizeMemberError(toApiError(err).message, s)),
   })
 
   if (orgsLoading) return <LoadingState />
@@ -288,6 +440,9 @@ export function SettingsPage() {
   // Mirror the backend rule (organization_service.remove_member): an org
   // must keep at least one Owner. Also never offer to delete your own row.
   const ownerCount = members.filter((m) => m.role === 'owner').length
+  const currentMember = members.find((m) => m.user_id === user?.id)
+  const assignableRoles =
+    currentMember?.role === 'owner' ? OWNER_ASSIGNABLE_ROLES : ASSIGNABLE_ROLES
   const logItems = (logQuery.data?.items ?? []) as LogWire[]
   const logPages = logQuery.data?.pages ?? 1
 
@@ -436,25 +591,34 @@ export function SettingsPage() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>{s.role}</TableHead>
-                      <TableHead>Permissions</TableHead>
+                      <TableHead>{s.permissions}</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {(rolesQuery.data?.roles ?? []).map((r) => (
                       <TableRow key={r.role}>
-                        <TableCell>
-                          <Badge variant={statusVariant(r.role)}>{r.role}</Badge>
+                        <TableCell className="align-top">
+                          <Badge variant={statusVariant(r.role)}>
+                            {roleLabel(lang, r.role)}
+                          </Badge>
+                          {ROLE_DESCRIPTIONS[lang][r.role] ? (
+                            <div className="mt-1 text-xs text-muted-foreground">
+                              {ROLE_DESCRIPTIONS[lang][r.role]}
+                            </div>
+                          ) : null}
                         </TableCell>
-                        <TableCell className="text-xs">
-                          {r.permissions.join(', ')}
+                        <TableCell className="align-top text-sm">
+                          <ul className="list-disc space-y-0.5 pl-4">
+                            {summarizePermissions(lang, r.permissions).map((line) => (
+                              <li key={line}>{line}</li>
+                            ))}
+                          </ul>
                         </TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
                 </Table>
-                <p className="mt-3 text-xs text-muted-foreground">
-                  {rolesQuery.data?.note ?? s.rolesNote}
-                </p>
+                <p className="mt-3 text-xs text-muted-foreground">{s.rolesNote}</p>
               </>
             )}
           </CardContent>
@@ -489,9 +653,9 @@ export function SettingsPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {ASSIGNABLE_ROLES.map((r) => (
+                  {assignableRoles.map((r) => (
                     <SelectItem key={r} value={r}>
-                      {r}
+                      {roleLabel(lang, r)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -538,7 +702,7 @@ export function SettingsPage() {
                     </TableCell>
                     <TableCell>
                       {m.role === 'owner' ? (
-                        <Badge variant={statusVariant(m.role)}>{m.role}</Badge>
+                        <Badge variant={statusVariant(m.role)}>{roleLabel(lang, m.role)}</Badge>
                       ) : (
                         <Select
                           value={m.role}
@@ -546,13 +710,13 @@ export function SettingsPage() {
                             void changeRole.mutate({ userId: m.user_id, role })
                           }
                         >
-                          <SelectTrigger className="w-32">
+                          <SelectTrigger className="w-36">
                             <SelectValue />
                           </SelectTrigger>
                           <SelectContent>
-                            {ASSIGNABLE_ROLES.map((r) => (
+                            {assignableRoles.map((r) => (
                               <SelectItem key={r} value={r}>
-                                {r}
+                                {roleLabel(lang, r)}
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -623,7 +787,7 @@ export function SettingsPage() {
               <Table>
                 <TableHeader>
                   <TableRow>
-                    <TableHead>Action</TableHead>
+                    <TableHead>{s.actionFilter}</TableHead>
                     <TableHead>{s.entity}</TableHead>
                     <TableHead>{s.actor}</TableHead>
                     <TableHead>{s.detail}</TableHead>

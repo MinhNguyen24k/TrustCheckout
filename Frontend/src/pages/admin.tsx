@@ -103,6 +103,48 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     deleteOrgConfirm:
       'Xóa tổ chức “{name}”? Mọi dữ liệu trong tổ chức — website, kiểm toán, phát hiện, dữ liệu, báo cáo — sẽ bị xóa vĩnh viễn, không thể hoàn tác. Tổ chức còn lịch sử thanh toán đã trả thì không xóa được.',
     orgDeleted: 'Đã xóa tổ chức.',
+    deleteOrgPaidOrders:
+      'Không thể xóa tổ chức “{name}” vì tổ chức đã có đơn thanh toán đã trả. Lịch sử thanh toán phải được giữ lại. Nếu cần xóa người dùng là Chủ tổ chức duy nhất, hãy cấp thêm một Chủ tổ chức ở phần Thành viên bên dưới trước.',
+    deleteOrgActivePaidSub:
+      'Không thể xóa tổ chức “{name}” vì tổ chức đang có gói trả phí còn hiệu lực. Lịch sử thanh toán phải được giữ lại. Nếu cần xóa người dùng là Chủ tổ chức duy nhất, hãy cấp thêm một Chủ tổ chức ở phần Thành viên bên dưới trước.',
+    grantOwner: 'Cấp quyền Chủ tổ chức',
+    grantOwnerNote:
+      'Cấp vai trò Chủ tổ chức cho một tài khoản đã có trên TrustCheckout bằng email. Nếu người đó chưa là thành viên, hệ thống sẽ thêm họ vào tổ chức với vai trò Chủ tổ chức; nếu đã là thành viên, vai trò của họ sẽ được nâng lên Chủ tổ chức.',
+    grantOwnerEmail: 'Email người nhận quyền Chủ tổ chức',
+    grantOwnerConfirm:
+      'Cấp quyền Chủ tổ chức của “{org}” cho {email}? Đây là quyền cao nhất trong tổ chức.',
+    grantOwnerSaved: 'Đã cấp quyền Chủ tổ chức cho {email}.',
+    grantOwnerAlready: '{email} đã là Chủ tổ chức.',
+    grantOwnerUserNotFound:
+      'Chưa có tài khoản TrustCheckout với email này. Người đó cần đăng ký trước.',
+    roleOwner: 'Chủ tổ chức',
+    roleAdmin: 'Quản trị viên',
+    roleViewer: 'Người xem',
+    roleAnalyst: 'Nhà phân tích',
+    errGeneric: 'Đã xảy ra lỗi. Vui lòng thử lại.',
+    errValidation: 'Dữ liệu gửi lên chưa hợp lệ. Vui lòng kiểm tra lại các trường.',
+    errTimeout: 'Yêu cầu quá thời gian chờ — máy chủ không phản hồi trong 15 giây.',
+    errEmailExists: 'Đã có tài khoản với email này.',
+    errUserNotFound: 'Không tìm thấy người dùng.',
+    errOrgNotFound: 'Không tìm thấy tổ chức.',
+    errPlanNotFound: 'Không tìm thấy gói dịch vụ.',
+    errSubNotFound: 'Không tìm thấy gói đăng ký.',
+    errPlanCodeExists: 'Đã có gói với mã “{code}”.',
+    errDeletePlanSeeded:
+      'Không thể xóa gói {name}: gói mặc định (Free / Starter / Growth / Enterprise) không xóa được.',
+    errDeletePlanSubs:
+      'Không thể xóa gói {name} vì đã có gói đăng ký dùng gói này. Lịch sử thanh toán phải được giữ lại.',
+    errDeletePlanOrders:
+      'Không thể xóa gói {name} vì đã có đơn thanh toán dùng gói này. Lịch sử thanh toán phải được giữ lại.',
+    errFreePlanNoSub:
+      'Gói Free không cần gói đăng ký — đây là gói mặc định.',
+    errUnknownBillingPeriod: 'Kỳ thanh toán không hợp lệ: {value}.',
+    errEndAtFuture: 'Ngày hết hạn phải ở tương lai.',
+    errOnlyActiveSubEdit: 'Chỉ sửa được gói đăng ký đang hoạt động.',
+    errOnlyActiveSubCancel: 'Chỉ hủy được gói đăng ký đang hoạt động.',
+    errUnknownPlan: 'Không tìm thấy gói: {code}.',
+    errOrgLimit:
+      'Đã đạt giới hạn tổ chức của gói {plan} ({used}/{limit}). Hãy nâng gói để tạo thêm tổ chức.',
     all: 'Tất cả',
     order: 'Đơn hàng',
     amount: 'Số tiền',
@@ -154,6 +196,14 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     emailResetNote:
       'Đổi email sẽ đặt lại trạng thái xác minh — người dùng phải xác minh địa chỉ mới trước khi đăng nhập lại.',
     selfAction: 'Không thể tự thay đổi tài khoản của mình.',
+    deleteSoleOwner:
+      'Không thể xóa người dùng này vì họ là Chủ tổ chức duy nhất của {names}. Hãy mở từng tổ chức trong tab Tổ chức và cấp thêm một Chủ tổ chức ở phần Thành viên trước.',
+    deleteSelf: 'Không thể tự xóa tài khoản của mình.',
+    deleteLastPlatformAdmin: 'Không thể xóa quản trị viên nền tảng cuối cùng.',
+    lockSelf: 'Không thể tự khóa tài khoản của mình.',
+    changeOwnPlatformAdmin: 'Không thể tự thay đổi quyền quản trị nền tảng của mình.',
+    revokeLastPlatformAdmin:
+      'Không thể thu hồi quyền của quản trị viên nền tảng cuối cùng.',
     you: 'Bạn',
     priceYearly: 'Giá/năm (VND)',
     newUserNote:
@@ -281,6 +331,47 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     deleteOrgConfirm:
       'Delete organization "{name}"? Everything inside it — websites, audits, findings, datasets, reports — will be permanently deleted and cannot be undone. Organizations with paid billing history cannot be deleted.',
     orgDeleted: 'Organization deleted.',
+    deleteOrgPaidOrders:
+      'Cannot delete organization "{name}" because it has paid payment orders. Billing history must be preserved. To delete a sole-Owner user, grant another Owner in the Members section below first.',
+    deleteOrgActivePaidSub:
+      'Cannot delete organization "{name}" because it has an active paid subscription. Billing history must be preserved. To delete a sole-Owner user, grant another Owner in the Members section below first.',
+    grantOwner: 'Grant Owner',
+    grantOwnerNote:
+      'Grant the Owner role to an existing TrustCheckout account by email. If the person is not a member yet, they are added to the organization as Owner; if they already are a member, their role is promoted to Owner.',
+    grantOwnerEmail: 'Email of the new Owner',
+    grantOwnerConfirm:
+      'Grant Owner of "{org}" to {email}? This is the highest role in the organization.',
+    grantOwnerSaved: 'Granted Owner to {email}.',
+    grantOwnerAlready: '{email} is already an Owner.',
+    grantOwnerUserNotFound:
+      'No TrustCheckout account exists for this email. The person must register first.',
+    roleOwner: 'Owner',
+    roleAdmin: 'Administrator',
+    roleViewer: 'Viewer',
+    roleAnalyst: 'Analyst',
+    errGeneric: 'Something went wrong. Please try again.',
+    errValidation: 'The submitted data is not valid. Please check the fields.',
+    errTimeout: 'Request timed out — the server did not respond within 15 seconds.',
+    errEmailExists: 'An account with this email already exists.',
+    errUserNotFound: 'User not found.',
+    errOrgNotFound: 'Organization not found.',
+    errPlanNotFound: 'Plan not found.',
+    errSubNotFound: 'Subscription not found.',
+    errPlanCodeExists: 'A plan with code "{code}" already exists.',
+    errDeletePlanSeeded:
+      'Cannot delete the {name} plan: seeded plans (Free / Starter / Growth / Enterprise) cannot be deleted.',
+    errDeletePlanSubs:
+      'Cannot delete the {name} plan because it has subscriptions. Billing history must be preserved.',
+    errDeletePlanOrders:
+      'Cannot delete the {name} plan because it has payment orders. Billing history must be preserved.',
+    errFreePlanNoSub: 'The Free plan needs no subscription — it is the default plan.',
+    errUnknownBillingPeriod: 'Unknown billing period: {value}.',
+    errEndAtFuture: 'The end date must be in the future.',
+    errOnlyActiveSubEdit: 'Only an active subscription can be edited.',
+    errOnlyActiveSubCancel: 'Only an active subscription can be cancelled.',
+    errUnknownPlan: 'Unknown plan: {code}.',
+    errOrgLimit:
+      'Organization limit reached for the {plan} plan ({used}/{limit}). Upgrade the plan to create more organizations.',
     all: 'All',
     order: 'Order',
     amount: 'Amount',
@@ -332,6 +423,13 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     emailResetNote:
       'Changing the email resets verification — the user must verify the new address before signing in again.',
     selfAction: 'You cannot change your own account.',
+    deleteSoleOwner:
+      'Cannot delete this user because they are the sole Owner of {names}. Open each organization in the Organizations tab and grant another Owner in the Members section first.',
+    deleteSelf: 'You cannot delete your own account.',
+    deleteLastPlatformAdmin: 'Cannot delete the last platform admin.',
+    lockSelf: 'You cannot lock your own account.',
+    changeOwnPlatformAdmin: 'You cannot change your own platform-admin flag.',
+    revokeLastPlatformAdmin: 'Cannot revoke the last platform admin.',
     you: 'You',
     priceYearly: 'Price/year (VND)',
     newUserNote:
@@ -552,6 +650,162 @@ function CustomerActivity({
   )
 }
 
+
+/** Localize a stored raw admin error at render time (batch
+ *  26.66). Error state keeps the backend's raw English detail (or
+ *  a `local:<field>` code for client-side validation), and this
+ *  maps it through the CURRENT interface language — so switching
+ *  language re-translates an error that is already on screen.
+ *  Known business errors map to VI/EN copy; anything unknown
+ *  falls back to a generic localized message instead of leaking
+ *  the raw backend detail. Safe details (organization / plan
+ *  names, codes) are preserved from the matched message. */
+function localizeAdminError(
+  message: string,
+  strings: Record<string, string>,
+): string {
+  if (message.startsWith('local:')) {
+    const field = message.slice('local:'.length)
+    if (field === 'planCode') return strings.planCode
+    if (field === 'planName') return `${strings.planName}: >= 1`
+    const label = strings[field]
+    return label ? `${label}: >= 0` : strings.errGeneric
+  }
+  const soleOwner = message.match(
+    /^Cannot delete this user: they are the sole Owner of (.+)\. Add another Owner first\.$/,
+  )
+  if (soleOwner) return strings.deleteSoleOwner.replace('{names}', soleOwner[1])
+  const paidOrders = message.match(
+    /^Cannot delete organization (.+): it has paid payment orders\. Billing history must be preserved\.$/,
+  )
+  if (paidOrders) {
+    return strings.deleteOrgPaidOrders.replace('{name}', paidOrders[1])
+  }
+  const activePaidSub = message.match(
+    /^Cannot delete organization (.+): it has an active paid subscription\. Billing history must be preserved\.$/,
+  )
+  if (activePaidSub) {
+    return strings.deleteOrgActivePaidSub.replace('{name}', activePaidSub[1])
+  }
+  const planCodeExists = message.match(/^A plan with code '(.+)' already exists$/)
+  if (planCodeExists) {
+    return strings.errPlanCodeExists.replace('{code}', planCodeExists[1])
+  }
+  const deletePlanSeeded = message.match(
+    /^Cannot delete the (.+) plan: seeded plans \(Free \/ Starter \/ Growth \/ Enterprise\) cannot be deleted\.$/,
+  )
+  if (deletePlanSeeded) {
+    return strings.errDeletePlanSeeded.replace('{name}', deletePlanSeeded[1])
+  }
+  const deletePlanSubs = message.match(
+    /^Cannot delete the (.+) plan: it has subscriptions\. Billing history must be preserved\.$/,
+  )
+  if (deletePlanSubs) {
+    return strings.errDeletePlanSubs.replace('{name}', deletePlanSubs[1])
+  }
+  const deletePlanOrders = message.match(
+    /^Cannot delete the (.+) plan: it has payment orders\. Billing history must be preserved\.$/,
+  )
+  if (deletePlanOrders) {
+    return strings.errDeletePlanOrders.replace('{name}', deletePlanOrders[1])
+  }
+  const unknownPeriod = message.match(/^Unknown billing period: (.+)$/)
+  if (unknownPeriod) {
+    return strings.errUnknownBillingPeriod.replace('{value}', unknownPeriod[1])
+  }
+  const unknownPlan = message.match(/^Unknown plan: (.+)$/)
+  if (unknownPlan) {
+    return strings.errUnknownPlan.replace('{code}', unknownPlan[1])
+  }
+  const orgLimit = message.match(
+    /^Organization limit reached for the (.+) plan \((\d+)\/(\d+)\)\. Upgrade the plan to create more organizations\.$/,
+  )
+  if (orgLimit) {
+    return strings.errOrgLimit
+      .replace('{plan}', orgLimit[1])
+      .replace('{used}', orgLimit[2])
+      .replace('{limit}', orgLimit[3])
+  }
+  if (message.startsWith('No TrustCheckout account exists for this email')) {
+    return strings.grantOwnerUserNotFound
+  }
+  const known: Record<string, string> = {
+    'You cannot delete your own account': strings.deleteSelf,
+    'Cannot delete the last platform admin': strings.deleteLastPlatformAdmin,
+    'You cannot lock your own account': strings.lockSelf,
+    'You cannot change your own platform-admin flag':
+      strings.changeOwnPlatformAdmin,
+    'Cannot revoke the last platform admin': strings.revokeLastPlatformAdmin,
+    'An account with this email already exists': strings.errEmailExists,
+    'User not found': strings.errUserNotFound,
+    'Organization not found': strings.errOrgNotFound,
+    'Plan not found': strings.errPlanNotFound,
+    'Subscription not found': strings.errSubNotFound,
+    'The Free plan needs no subscription — it is the default plan':
+      strings.errFreePlanNoSub,
+    'end_at must be in the future': strings.errEndAtFuture,
+    'Only an active subscription can be edited': strings.errOnlyActiveSubEdit,
+    'Only an active subscription can be cancelled':
+      strings.errOnlyActiveSubCancel,
+    'Request validation failed': strings.errValidation,
+    'Request timed out — the server did not respond within 15 seconds':
+      strings.errTimeout,
+  }
+  return known[message] ?? strings.errGeneric
+}
+
+/** Saved-action notices are stored as `notice:<key>\n<params…>`
+ *  and localized at render time, like errors, so they also follow
+ *  a language switch after they appear. */
+function localizeAdminNotice(
+  notice: string,
+  strings: Record<string, string>,
+): string {
+  if (!notice.startsWith('notice:')) return notice
+  const [key, ...params] = notice.slice('notice:'.length).split('\n')
+  switch (key) {
+    case 'planCreated':
+      return `${strings.planCreated} ${params[0]} (${params[1]})`
+    case 'planDeleted':
+      return `${strings.planDeleted} ${params[0]}`
+    case 'featuredSaved':
+      return strings.featuredSaved
+    case 'subUpdated':
+      return strings.subUpdated
+    case 'subCancelled':
+      return strings.subCancelled
+    case 'planAssignedToOrg':
+      return strings.planAssignedToOrg
+        .replace('{name}', params[0])
+        .replace('{plan}', params[1])
+    case 'orgDeleted':
+      return `${strings.orgDeleted} ${params[0]}`
+    case 'ownerGranted':
+      return strings.grantOwnerSaved.replace('{email}', params[0])
+    case 'ownerAlready':
+      return strings.grantOwnerAlready.replace('{email}', params[0])
+    case 'userDeleted':
+      return `${strings.userDeleted} ${params[0]}`
+    case 'orgWithPlanCreated':
+      return strings.orgWithPlanCreated
+        .replace('{name}', params[0])
+        .replace('{plan}', params[1])
+    default:
+      return notice
+  }
+}
+
+function memberRoleLabel(
+  role: string,
+  strings: Record<string, string>,
+): string {
+  if (role === 'owner') return strings.roleOwner
+  if (role === 'admin') return strings.roleAdmin
+  if (role === 'viewer') return strings.roleViewer
+  if (role === 'analyst') return strings.roleAnalyst
+  return role
+}
+
 export function AdminPage() {
   const { lang } = useLang()
   const s = STRINGS[lang]
@@ -634,6 +888,10 @@ export function AdminPage() {
   const [userActionSaved, setUserActionSaved] = useState<string | null>(null)
   const [orgActionError, setOrgActionError] = useState<string | null>(null)
   const [orgActionSaved, setOrgActionSaved] = useState<string | null>(null)
+  // Grant organization Owner by email (batch 26.66).
+  const [ownerEmail, setOwnerEmail] = useState('')
+  const [ownerGrantError, setOwnerGrantError] = useState<string | null>(null)
+  const [ownerGrantSaved, setOwnerGrantSaved] = useState<string | null>(null)
 
   // Create organization + assign plan in one step (admin, users tab).
   const [newOrgName, setNewOrgName] = useState('')
@@ -786,7 +1044,7 @@ export function AdminPage() {
       setCreatePlanError(null)
       setCreatePlanSaved(true)
       setPlanActionError(null)
-      setPlanActionSaved(`${s.planCreated} ${created.name} (${created.code})`)
+      setPlanActionSaved(`notice:planCreated\n${created.name}\n${created.code}`)
       setShowAddPlan(false)
       setNewPlanCode('')
       setNewPlanName('')
@@ -808,7 +1066,7 @@ export function AdminPage() {
     mutationFn: (planId: string) => adminApi.deletePlan(planId),
     onSuccess: (deleted) => {
       setPlanActionError(null)
-      setPlanActionSaved(`${s.planDeleted} ${deleted.name}`)
+      setPlanActionSaved(`notice:planDeleted\n${deleted.name}`)
       if (editPlanId === deleted.id) setEditPlanId('')
       invalidatePlans()
     },
@@ -823,7 +1081,7 @@ export function AdminPage() {
       adminApi.updatePlan(planId, { is_featured: true }),
     onSuccess: () => {
       setPlanActionError(null)
-      setPlanActionSaved(s.featuredSaved)
+      setPlanActionSaved('notice:featuredSaved')
       invalidatePlans()
     },
     onError: (err) => {
@@ -876,9 +1134,7 @@ export function AdminPage() {
       setUserOrgAssignError(null)
       const plan = (plansQuery.data ?? []).find((pl) => pl.code === planCode)
       setUserOrgAssignSaved(
-        s.planAssignedToOrg
-          .replace('{name}', orgName)
-          .replace('{plan}', plan ? `${plan.name} (${plan.code})` : planCode),
+        `notice:planAssignedToOrg\n${orgName}\n${plan ? `${plan.name} (${plan.code})` : planCode}`,
       )
       setUserOrgPlan((prev) => ({ ...prev, [orgId]: '' }))
       invalidateSubs()
@@ -894,7 +1150,7 @@ export function AdminPage() {
       adminApi.updateSubscription(editSubId!, body),
     onSuccess: () => {
       setSubEditError(null)
-      setSubEditSaved(s.subUpdated)
+      setSubEditSaved('notice:subUpdated')
       setEditSubId(null)
       invalidateSubs()
     },
@@ -908,7 +1164,7 @@ export function AdminPage() {
     mutationFn: (subId: string) => adminApi.cancelSubscription(subId),
     onSuccess: () => {
       setSubEditError(null)
-      setSubEditSaved(s.subCancelled)
+      setSubEditSaved('notice:subCancelled')
       if (editSubId !== null) setEditSubId(null)
       invalidateSubs()
     },
@@ -962,13 +1218,31 @@ export function AdminPage() {
     mutationFn: (orgId: string) => adminApi.deleteOrganization(orgId),
     onSuccess: (deleted) => {
       setOrgActionError(null)
-      setOrgActionSaved(`${s.orgDeleted} ${deleted.name}`)
+      setOrgActionSaved(`notice:orgDeleted\n${deleted.name}`)
       if (selectedOrgId === deleted.id) setSelectedOrgId(null)
       invalidateOrgs()
     },
     onError: (err) => {
       setOrgActionError(toApiError(err).message)
       setOrgActionSaved(null)
+    },
+  })
+
+  const grantOwnerMut = useMutation({
+    mutationFn: ({ orgId, email }: { orgId: string; email: string }) =>
+      adminApi.grantOrganizationOwner(orgId, email),
+    onSuccess: (granted) => {
+      setOwnerGrantError(null)
+      setOwnerGrantSaved(
+        `notice:${granted.changed ? 'ownerGranted' : 'ownerAlready'}\n${granted.email}`,
+      )
+      setOwnerEmail('')
+      invalidateOrgs()
+      void queryClient.invalidateQueries({ queryKey: ['admin-activity'] })
+    },
+    onError: (err) => {
+      setOwnerGrantError(toApiError(err).message)
+      setOwnerGrantSaved(null)
     },
   })
 
@@ -1012,7 +1286,7 @@ export function AdminPage() {
     mutationFn: (userId: string) => adminApi.deleteUser(userId),
     onSuccess: (deleted) => {
       setUserActionError(null)
-      setUserActionSaved(`${s.userDeleted} ${deleted.email}`)
+      setUserActionSaved(`notice:userDeleted\n${deleted.email}`)
       if (selectedUserId === deleted.id) setSelectedUserId(null)
       invalidateUsers()
     },
@@ -1081,12 +1355,7 @@ export function AdminPage() {
         (p) => p.code === newOrgPlanCode,
       )
       setOrgWithPlanSaved(
-        s.orgWithPlanCreated
-          .replace('{name}', created.organization.name)
-          .replace(
-            '{plan}',
-            plan ? `${plan.name} (${plan.code})` : newOrgPlanCode,
-          ),
+        `notice:orgWithPlanCreated\n${created.organization.name}\n${plan ? `${plan.name} (${plan.code})` : newOrgPlanCode}`,
       )
       setNewOrgPlanCode('')
       invalidateUsers()
@@ -1141,11 +1410,11 @@ export function AdminPage() {
     const priceNum = Number(price)
     const priceYearlyNum = Number(priceYearly)
     if (!Number.isInteger(priceNum) || priceNum < 0) {
-      setFormError(`${s.price}: >= 0`)
+      setFormError('local:price')
       return
     }
     if (!Number.isInteger(priceYearlyNum) || priceYearlyNum < 0) {
-      setFormError(`${s.priceYearly}: >= 0`)
+      setFormError('local:priceYearly')
       return
     }
     if (planName.trim()) body.name = planName.trim()
@@ -1158,7 +1427,7 @@ export function AdminPage() {
       (!Number.isInteger(body.max_organizations) ||
         (body.max_organizations as number) < 0)
     ) {
-      setFormError(`${s.maxOrgs}: >= 0`)
+      setFormError('local:maxOrgs')
       return
     }
     body.max_browser_scans_per_month =
@@ -1168,7 +1437,7 @@ export function AdminPage() {
       (!Number.isInteger(body.max_browser_scans_per_month) ||
         (body.max_browser_scans_per_month as number) < 0)
     ) {
-      setFormError(`${s.maxBrowserScans}: >= 0`)
+      setFormError('local:maxBrowserScans')
       return
     }
     body.process_mining_premium_enabled = pmPremium
@@ -1181,32 +1450,32 @@ export function AdminPage() {
     setCreatePlanError(null)
     setCreatePlanSaved(false)
     if (!/^[a-z0-9][a-z0-9_-]*$/.test(newPlanCode.trim())) {
-      setCreatePlanError(s.planCode)
+      setCreatePlanError('local:planCode')
       return
     }
     if (!newPlanName.trim()) {
-      setCreatePlanError(`${s.planName}: >= 1`)
+      setCreatePlanError('local:planName')
       return
     }
     const priceNum = Number(newPlanPrice)
     const priceYearlyNum = Number(newPlanPriceYearly)
     if (!Number.isInteger(priceNum) || priceNum < 0) {
-      setCreatePlanError(`${s.price}: >= 0`)
+      setCreatePlanError('local:price')
       return
     }
     if (!Number.isInteger(priceYearlyNum) || priceYearlyNum < 0) {
-      setCreatePlanError(`${s.priceYearly}: >= 0`)
+      setCreatePlanError('local:priceYearly')
       return
     }
     const orgs = newPlanOrgs.trim() === '' ? null : Number(newPlanOrgs)
     if (orgs !== null && (!Number.isInteger(orgs) || orgs < 0)) {
-      setCreatePlanError(`${s.maxOrgs}: >= 0`)
+      setCreatePlanError('local:maxOrgs')
       return
     }
     const scans =
       newPlanBrowserScans.trim() === '' ? null : Number(newPlanBrowserScans)
     if (scans !== null && (!Number.isInteger(scans) || scans < 0)) {
-      setCreatePlanError(`${s.maxBrowserScans}: >= 0`)
+      setCreatePlanError('local:maxBrowserScans')
       return
     }
     createPlanMut.mutate({
@@ -1251,7 +1520,7 @@ export function AdminPage() {
         (overviewQuery.isLoading ? (
           <LoadingState />
         ) : overviewQuery.isError ? (
-          <ErrorState message={toApiError(overviewQuery.error).message} />
+          <ErrorState message={localizeAdminError(toApiError(overviewQuery.error).message, s)} />
         ) : overviewQuery.data ? (
           <div className="space-y-4">
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
@@ -1336,7 +1605,7 @@ export function AdminPage() {
         (usersQuery.isLoading ? (
           <LoadingState />
         ) : usersQuery.isError ? (
-          <ErrorState message={toApiError(usersQuery.error).message} />
+          <ErrorState message={localizeAdminError(toApiError(usersQuery.error).message, s)} />
         ) : usersQuery.data ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -1351,11 +1620,11 @@ export function AdminPage() {
                 {s.addUser}
               </Button>
               {userActionError ? (
-                <p className="text-sm text-destructive">{userActionError}</p>
+                <p className="text-sm text-destructive">{localizeAdminError(userActionError, s)}</p>
               ) : null}
               {userActionSaved ? (
                 <p className="text-sm text-green-700 dark:text-green-400">
-                  {userActionSaved}
+                  {localizeAdminNotice(userActionSaved, s)}
                 </p>
               ) : null}
             </div>
@@ -1395,7 +1664,7 @@ export function AdminPage() {
                     </div>
                   </div>
                   {addError ? (
-                    <p className="text-sm text-destructive">{addError}</p>
+                    <p className="text-sm text-destructive">{localizeAdminError(addError, s)}</p>
                   ) : null}
                   {addSaved ? (
                     <p className="text-sm text-green-700 dark:text-green-400">
@@ -1563,7 +1832,7 @@ export function AdminPage() {
                       </div>
                     </div>
                     {editError ? (
-                      <p className="mt-2 text-sm text-destructive">{editError}</p>
+                      <p className="mt-2 text-sm text-destructive">{localizeAdminError(editError, s)}</p>
                     ) : null}
                     {editSaved ? (
                       <p className="mt-2 text-sm text-green-700 dark:text-green-400">
@@ -1619,7 +1888,7 @@ export function AdminPage() {
                         {(userDetailQuery.data.organizations ?? []).map((o) => (
                           <TableRow key={o.organization_id}>
                             <TableCell>{o.organization_name}</TableCell>
-                            <TableCell>{o.role}</TableCell>
+                            <TableCell>{memberRoleLabel(o.role, s)}</TableCell>
                             <TableCell>{o.plan_code}</TableCell>
                             <TableCell>
                               {o.subscription_status ? (
@@ -1702,12 +1971,12 @@ export function AdminPage() {
                   )}
                   {userOrgAssignError ? (
                     <p className="mt-2 text-sm text-destructive">
-                      {userOrgAssignError}
+                      {localizeAdminError(userOrgAssignError, s)}
                     </p>
                   ) : null}
                   {userOrgAssignSaved ? (
                     <p className="mt-2 text-sm text-green-700 dark:text-green-400">
-                      {userOrgAssignSaved}
+                      {localizeAdminNotice(userOrgAssignSaved, s)}
                     </p>
                   ) : null}
                   </div>
@@ -1794,12 +2063,12 @@ export function AdminPage() {
                     </div>
                     {orgWithPlanError ? (
                       <p className="mt-2 text-sm text-destructive">
-                        {orgWithPlanError}
+                        {localizeAdminError(orgWithPlanError, s)}
                       </p>
                     ) : null}
                     {orgWithPlanSaved ? (
                       <p className="mt-2 text-sm text-green-700 dark:text-green-400">
-                        {orgWithPlanSaved}
+                        {localizeAdminNotice(orgWithPlanSaved, s)}
                       </p>
                     ) : null}
                   </div>
@@ -1823,7 +2092,7 @@ export function AdminPage() {
                         <LoadingState />
                       ) : customerDetailQuery.isError ? (
                         <ErrorState
-                          message={toApiError(customerDetailQuery.error).message}
+                          message={localizeAdminError(toApiError(customerDetailQuery.error).message, s)}
                         />
                       ) : customerDetailQuery.data ? (
                         <div className="space-y-4">
@@ -1865,17 +2134,17 @@ export function AdminPage() {
         (orgsQuery.isLoading ? (
           <LoadingState />
         ) : orgsQuery.isError ? (
-          <ErrorState message={toApiError(orgsQuery.error).message} />
+          <ErrorState message={localizeAdminError(toApiError(orgsQuery.error).message, s)} />
         ) : orgsQuery.data ? (
           <div className="space-y-4">
             <Card>
               <CardContent className="pt-6">
                 {orgActionError ? (
-                  <p className="mb-2 text-sm text-destructive">{orgActionError}</p>
+                  <p className="mb-2 text-sm text-destructive">{localizeAdminError(orgActionError, s)}</p>
                 ) : null}
                 {orgActionSaved ? (
                   <p className="mb-2 text-sm text-green-700 dark:text-green-400">
-                    {orgActionSaved}
+                    {localizeAdminNotice(orgActionSaved, s)}
                   </p>
                 ) : null}
                 {orgsQuery.data.items.length === 0 ? (
@@ -1925,11 +2194,14 @@ export function AdminPage() {
                         <Fragment key={o.id}>
                         <TableRow
                           className="cursor-pointer"
-                          onClick={() =>
+                          onClick={() => {
                             setSelectedOrgId(
                               selectedOrgId === o.id ? null : o.id,
                             )
-                          }
+                            setOwnerEmail('')
+                            setOwnerGrantError(null)
+                            setOwnerGrantSaved(null)
+                          }}
                         >
                           <TableCell className="font-medium">
                             <span className="flex items-center gap-1">
@@ -1947,6 +2219,9 @@ export function AdminPage() {
                                   setSelectedOrgId(
                                     selectedOrgId === o.id ? null : o.id,
                                   )
+                                  setOwnerEmail('')
+                                  setOwnerGrantError(null)
+                                  setOwnerGrantSaved(null)
                                 }}
                               >
                                 {selectedOrgId === o.id ? (
@@ -2011,7 +2286,7 @@ export function AdminPage() {
                                 <LoadingState />
                               ) : orgDetailQuery.isError ? (
                                 <ErrorState
-                                  message={toApiError(orgDetailQuery.error).message}
+                                  message={localizeAdminError(toApiError(orgDetailQuery.error).message, s)}
                                 />
                               ) : orgDetailQuery.data ? (
                                 <div className="space-y-4 py-2">
@@ -2132,7 +2407,7 @@ export function AdminPage() {
                       </Button>
                     </div>
                     {assignError ? (
-                      <p className="mt-2 text-sm text-destructive">{assignError}</p>
+                      <p className="mt-2 text-sm text-destructive">{localizeAdminError(assignError, s)}</p>
                     ) : null}
                     {assignSaved ? (
                       <p className="mt-2 text-sm text-green-700 dark:text-green-400">
@@ -2140,11 +2415,11 @@ export function AdminPage() {
                       </p>
                     ) : null}
                     {subEditError ? (
-                      <p className="mt-2 text-sm text-destructive">{subEditError}</p>
+                      <p className="mt-2 text-sm text-destructive">{localizeAdminError(subEditError, s)}</p>
                     ) : null}
                     {subEditSaved ? (
                       <p className="mt-2 text-sm text-green-700 dark:text-green-400">
-                        {subEditSaved}
+                        {localizeAdminNotice(subEditSaved, s)}
                       </p>
                     ) : null}
                   </div>
@@ -2165,11 +2440,60 @@ export function AdminPage() {
                           <TableRow key={m.user_id}>
                             <TableCell>{m.name}</TableCell>
                             <TableCell>{m.email}</TableCell>
-                            <TableCell>{m.role}</TableCell>
+                            <TableCell>{memberRoleLabel(m.role, s)}</TableCell>
                           </TableRow>
                         ))}
                       </TableBody>
                     </Table>
+                    <p className="mt-3 text-sm text-muted-foreground">
+                      {s.grantOwnerNote}
+                    </p>
+                    <div className="mt-2 flex flex-wrap items-end gap-2">
+                      <div className="space-y-1">
+                        <Label htmlFor="grant-owner-email">
+                          {s.grantOwnerEmail}
+                        </Label>
+                        <Input
+                          id="grant-owner-email"
+                          type="email"
+                          className="w-72 max-w-full"
+                          value={ownerEmail}
+                          onChange={(e) => setOwnerEmail(e.target.value)}
+                          placeholder="user@example.com"
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        disabled={!ownerEmail.trim() || grantOwnerMut.isPending}
+                        onClick={() => {
+                          const email = ownerEmail.trim()
+                          if (
+                            window.confirm(
+                              s.grantOwnerConfirm
+                                .replace('{org}', orgDetailQuery.data.name)
+                                .replace('{email}', email),
+                            )
+                          ) {
+                            grantOwnerMut.mutate({
+                              orgId: orgDetailQuery.data.id,
+                              email,
+                            })
+                          }
+                        }}
+                      >
+                        {grantOwnerMut.isPending ? s.saving : s.grantOwner}
+                      </Button>
+                    </div>
+                    {ownerGrantError ? (
+                      <p className="mt-2 text-sm text-destructive">
+                        {localizeAdminError(ownerGrantError, s)}
+                      </p>
+                    ) : null}
+                    {ownerGrantSaved ? (
+                      <p className="mt-2 text-sm text-green-700 dark:text-green-400">
+                        {localizeAdminNotice(ownerGrantSaved, s)}
+                      </p>
+                    ) : null}
                   </div>
                   <div>
                     <h3 className="mb-2 text-sm font-semibold">
@@ -2266,7 +2590,7 @@ export function AdminPage() {
               {subsQuery.isLoading ? (
                 <LoadingState />
               ) : subsQuery.isError ? (
-                <ErrorState message={toApiError(subsQuery.error).message} />
+                <ErrorState message={localizeAdminError(toApiError(subsQuery.error).message, s)} />
               ) : subGroups.length === 0 ? (
                 <EmptyState message={s.noSubs} />
               ) : (
@@ -2407,7 +2731,7 @@ export function AdminPage() {
                                 <LoadingState />
                               ) : subOrgDetailQuery.isError ? (
                                 <ErrorState
-                                  message={toApiError(subOrgDetailQuery.error).message}
+                                  message={localizeAdminError(toApiError(subOrgDetailQuery.error).message, s)}
                                 />
                               ) : subOrgDetailQuery.data ? (
                                 <div className="space-y-4 py-2">
@@ -2444,7 +2768,7 @@ export function AdminPage() {
                                           <TableRow key={m.user_id}>
                                             <TableCell>{m.name}</TableCell>
                                             <TableCell>{m.email}</TableCell>
-                                            <TableCell>{m.role}</TableCell>
+                                            <TableCell>{memberRoleLabel(m.role, s)}</TableCell>
                                           </TableRow>
                                         ))}
                                       </TableBody>
@@ -2494,11 +2818,11 @@ export function AdminPage() {
                     </TableBody>
                   </Table>
                   {subEditError ? (
-                    <p className="mt-2 text-sm text-destructive">{subEditError}</p>
+                    <p className="mt-2 text-sm text-destructive">{localizeAdminError(subEditError, s)}</p>
                   ) : null}
                   {subEditSaved ? (
                     <p className="mt-2 text-sm text-green-700 dark:text-green-400">
-                      {subEditSaved}
+                      {localizeAdminNotice(subEditSaved, s)}
                     </p>
                   ) : null}
                   {editSubId ? (
@@ -2622,7 +2946,7 @@ export function AdminPage() {
               {ordersQuery.isLoading ? (
                 <LoadingState />
               ) : ordersQuery.isError ? (
-                <ErrorState message={toApiError(ordersQuery.error).message} />
+                <ErrorState message={localizeAdminError(toApiError(ordersQuery.error).message, s)} />
               ) : ordersQuery.data?.items.length === 0 ? (
                 <EmptyState message={s.noOrders} />
               ) : (
@@ -2676,7 +3000,7 @@ export function AdminPage() {
         (plansQuery.isLoading ? (
           <LoadingState />
         ) : plansQuery.isError ? (
-          <ErrorState message={toApiError(plansQuery.error).message} />
+          <ErrorState message={localizeAdminError(toApiError(plansQuery.error).message, s)} />
         ) : plansQuery.data ? (
           <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-2">
@@ -2691,11 +3015,11 @@ export function AdminPage() {
                 {s.addPlan}
               </Button>
               {planActionError ? (
-                <p className="text-sm text-destructive">{planActionError}</p>
+                <p className="text-sm text-destructive">{localizeAdminError(planActionError, s)}</p>
               ) : null}
               {planActionSaved ? (
                 <p className="text-sm text-green-700 dark:text-green-400">
-                  {planActionSaved}
+                  {localizeAdminNotice(planActionSaved, s)}
                 </p>
               ) : null}
             </div>
@@ -2795,7 +3119,7 @@ export function AdminPage() {
                     </div>
                   </div>
                   {createPlanError ? (
-                    <p className="text-sm text-destructive">{createPlanError}</p>
+                    <p className="text-sm text-destructive">{localizeAdminError(createPlanError, s)}</p>
                   ) : null}
                   {createPlanSaved ? (
                     <p className="text-sm text-green-700 dark:text-green-400">
@@ -3012,7 +3336,7 @@ export function AdminPage() {
                     </div>
                   </div>
                   {formError ? (
-                    <p className="text-sm text-destructive">{formError}</p>
+                    <p className="text-sm text-destructive">{localizeAdminError(formError, s)}</p>
                   ) : null}
                   {formSaved ? (
                     <p className="text-sm text-green-700 dark:text-green-400">
@@ -3038,7 +3362,7 @@ export function AdminPage() {
           {healthQuery.isLoading ? (
             <LoadingState />
           ) : healthQuery.isError ? (
-            <ErrorState message={toApiError(healthQuery.error).message} />
+            <ErrorState message={localizeAdminError(toApiError(healthQuery.error).message, s)} />
           ) : healthQuery.data ? (
             <Card>
               <CardHeader>
@@ -3097,7 +3421,7 @@ export function AdminPage() {
               {activityQuery.isLoading ? (
                 <LoadingState />
               ) : activityQuery.isError ? (
-                <ErrorState message={toApiError(activityQuery.error).message} />
+                <ErrorState message={localizeAdminError(toApiError(activityQuery.error).message, s)} />
               ) : activityQuery.data?.items.length === 0 ? (
                 <EmptyState message={s.noActivity} />
               ) : (

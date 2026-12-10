@@ -963,3 +963,153 @@ def test_admin_overview_organizations_on_free(client, tmp_path):
     body = client.get("/api/v1/admin/overview").json()
     assert body["organizations"] == 2
     assert body["organizations_on_free"] == 1
+
+
+def test_admin_grant_organization_owner_adds_new_member(client, tmp_path):
+    """Batch 26.66: platform admin grants Owner by email to a user
+    who is not a member yet — the escape hatch when the org cannot
+    be deleted (paid billing history) and its sole Owner cannot be
+    deleted either. Both logs record the grant."""
+    from app.models.admin import AdminActionLog
+    from app.models.reports import ActivityLog
+
+    admin_email = make_admin(client, tmp_path)
+    _client, org, owner_email = authed_org(client)
+    # Paid history: the org itself can never be deleted.
+    _seed_billing_rows(tmp_path, org["id"], order_status=PaymentStatus.PAID)
+    new_owner_email = unique_email("newowner")
+    register_verified(client, new_owner_email)
+    login(client, admin_email)
+
+    # Sole Owner cannot be deleted while they are the only Owner.
+    owner_id = _admin_user_id(client, owner_email)
+    assert client.delete(f"/api/v1/admin/users/{owner_id}").status_code == 409
+    assert client.delete(f"/api/v1/admin/organizations/{org['id']}").status_code == 409
+
+    response = client.post(
+        f"/api/v1/admin/organizations/{org['id']}/owner",
+        json={"email": new_owner_email.upper()},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["email"] == new_owner_email
+    assert body["role"] == "owner"
+    assert body["previous_role"] is None
+    assert body["changed"] is True
+
+    detail = client.get(f"/api/v1/admin/organizations/{org['id']}").json()
+    roles = {m["email"]: m["role"] for m in detail["member_list"]}
+    assert roles[owner_email] == "owner"
+    assert roles[new_owner_email] == "owner"
+
+    # Logs: admin action log + the org's own activity log.
+    engine = create_engine(f"sqlite:///{_db_file(tmp_path)}")
+    with Session(engine) as session:
+        admin_logs = (
+            session.execute(
+                select(AdminActionLog).where(
+                    AdminActionLog.action == "admin.organization_owner_granted"
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(admin_logs) == 1
+        assert admin_logs[0].detail["email"] == new_owner_email
+        assert admin_logs[0].detail["previous_role"] is None
+        activity = (
+            session.execute(
+                select(ActivityLog).where(
+                    ActivityLog.organization_id == uuid.UUID(org["id"]),
+                    ActivityLog.action == "member.added",
+                )
+            )
+            .scalars()
+            .all()
+        )
+        assert len(activity) == 1
+        assert activity[0].detail["role"] == "owner"
+        assert activity[0].detail["source"] == "platform_admin"
+    engine.dispose()
+
+    # Idempotent for an existing Owner: no change, no new log row.
+    response = client.post(
+        f"/api/v1/admin/organizations/{org['id']}/owner",
+        json={"email": new_owner_email},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["changed"] is False
+    assert response.json()["previous_role"] == "owner"
+
+    # Now the former sole Owner can be deleted; billing history stays.
+    response = client.delete(f"/api/v1/admin/users/{owner_id}")
+    assert response.status_code == 200, response.text
+    assert client.get(f"/api/v1/admin/organizations/{org['id']}").status_code == 200
+
+
+def test_admin_grant_organization_owner_promotes_existing_member(client, tmp_path):
+    admin_email = make_admin(client, tmp_path)
+    _client, org, _owner_email = authed_org(client)
+    member_email = unique_email("member")
+    register_verified(client, member_email)
+    # Owner adds them as a plain viewer first.
+    login(client, _owner_email)
+    response = client.post(
+        f"/api/v1/organizations/{org['id']}/members",
+        json={"email": member_email, "role": "viewer"},
+    )
+    assert response.status_code == 201, response.text
+    login(client, admin_email)
+
+    response = client.post(
+        f"/api/v1/admin/organizations/{org['id']}/owner",
+        json={"email": member_email},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["previous_role"] == "viewer"
+    assert body["changed"] is True
+
+    detail = client.get(f"/api/v1/admin/organizations/{org['id']}").json()
+    roles = {m["email"]: m["role"] for m in detail["member_list"]}
+    assert roles[member_email] == "owner"
+    assert len(detail["member_list"]) == 2  # promoted, not duplicated
+
+
+def test_admin_grant_organization_owner_unknown_email_and_org(client, tmp_path):
+    admin_email = make_admin(client, tmp_path)
+    _client, org, _owner = authed_org(client)
+    login(client, admin_email)
+
+    response = client.post(
+        f"/api/v1/admin/organizations/{org['id']}/owner",
+        json={"email": unique_email("ghost")},
+    )
+    assert response.status_code == 404, response.text
+
+    response = client.post(
+        f"/api/v1/admin/organizations/{uuid.uuid4()}/owner",
+        json={"email": admin_email},
+    )
+    assert response.status_code == 404, response.text
+
+
+def test_admin_grant_organization_owner_forbidden_for_non_platform_admin(client, tmp_path):
+    # Org Owner is not a platform admin.
+    _client, org, owner_email = authed_org(client)
+    target_email = unique_email("target")
+    register_verified(client, target_email)
+    login(client, owner_email)
+    response = client.post(
+        f"/api/v1/admin/organizations/{org['id']}/owner",
+        json={"email": target_email},
+    )
+    assert response.status_code == 403, response.text
+
+    # A plain registered user is not either.
+    login(client, target_email)
+    response = client.post(
+        f"/api/v1/admin/organizations/{org['id']}/owner",
+        json={"email": target_email},
+    )
+    assert response.status_code == 403, response.text

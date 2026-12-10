@@ -41,6 +41,7 @@ from app.schemas.admin import (
     AdminAssignSubscriptionRequest,
     AdminCreateOrganizationWithPlanRequest,
     AdminCreateUserRequest,
+    AdminGrantOrganizationOwnerRequest,
     AdminLockRequest,
     AdminPlanResponse,
     AdminPlatformAdminRequest,
@@ -287,6 +288,25 @@ async def admin_cancel_subscription(
     if cancelled is None:
         raise HTTPException(status_code=404, detail="Subscription not found")
     return cancelled
+
+
+@router.post("/organizations/{org_id}/owner")
+async def admin_grant_organization_owner(
+    org_id: uuid.UUID,
+    payload: AdminGrantOrganizationOwnerRequest,
+    actor: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Grant organization Owner to an existing account by email
+    (batch 26.66). Platform admin only (router dependency). Adds
+    the user as a member when needed or promotes an existing
+    member; billing history and the delete guards are untouched,
+    so a sole-Owner user of an undeletable organization can be
+    removed after another Owner exists."""
+    granted = await admin_service.grant_organization_owner(db, org_id, actor.id, payload.email)
+    if granted is None:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    return granted
 
 
 @router.delete("/organizations/{org_id}")
