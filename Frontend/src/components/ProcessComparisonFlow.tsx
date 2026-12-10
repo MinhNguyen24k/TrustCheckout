@@ -42,14 +42,47 @@ export type ComparisonFlowLabels = {
   legend: string
 }
 
-const NODE_W = 196
-const NODE_H = 82
-const H_GAP = 74
-const V_GAP = 26
-const PAD = 24
+const NODE_W = 228
+const NODE_H = 108
+const H_GAP = 144
+const V_GAP = 44
+const PAD = 32
+const TOP_RESERVE = 68
+const BOTTOM_RESERVE = 118
 
-function truncate(text: string, max = 27) {
+function truncate(text: string, max = 30) {
   return text.length > max ? `${text.slice(0, max - 1)}…` : text
+}
+
+/** Wrap a step name onto at most two short lines so it can never
+ *  spill outside its node, however long the declared name is. */
+function wrapTitle(text: string, maxChars = 28): string[] {
+  const words = text.trim().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return ['']
+  const lines: string[] = []
+  let current = ''
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word
+    if (next.length <= maxChars || current === '') {
+      current = next
+    } else {
+      lines.push(current)
+      current = word
+      if (lines.length === 2) break
+    }
+  }
+  if (lines.length < 2 && current) lines.push(current)
+  return lines.slice(0, 2).map((line, i, arr) =>
+    i === arr.length - 1 && line.length > maxChars
+      ? truncate(line, maxChars)
+      : line,
+  )
+}
+
+/** Rough rendered width of an 11px semibold SVG label, used to
+ *  size the halo behind edge labels. */
+function labelWidth(text: string) {
+  return Math.ceil(text.length * 6.6) + 14
 }
 
 type NodeGeom = {
@@ -177,13 +210,13 @@ export function ProcessComparisonFlow({
         nodes.set(step.activity, {
           step,
           x: PAD + c * (NODE_W + H_GAP),
-          y: PAD + 26 + (diagramH - listH) / 2 + i * (NODE_H + V_GAP),
+          y: PAD + TOP_RESERVE + (diagramH - listH) / 2 + i * (NODE_H + V_GAP),
           rank: rank.get(step.activity) as number,
         })
       })
     }
     const width = PAD * 2 + ranks.length * NODE_W + (ranks.length - 1) * H_GAP
-    const height = PAD * 2 + 26 + diagramH + 64
+    const height = PAD * 2 + TOP_RESERVE + diagramH + BOTTOM_RESERVE
     return { nodes, width, height }
   }, [actualSteps, transitions])
 
@@ -317,27 +350,40 @@ export function ProcessComparisonFlow({
                   let labelY: number
                   if (t.from_activity === t.to_activity) {
                     const cx = src.x + NODE_W / 2
-                    const top = src.y - 8
-                    path = `M ${cx - 30} ${top} C ${cx - 30} ${top - 30}, ${cx + 30} ${top - 30}, ${cx + 30} ${top}`
+                    const top = src.y - 6
+                    path = `M ${cx - 34} ${top} C ${cx - 38} ${top - 42}, ${cx + 38} ${top - 42}, ${cx + 34} ${top}`
                     labelX = cx
-                    labelY = top - 34
+                    labelY = top - 48
                   } else if (dst.rank <= src.rank) {
                     const x1 = src.x + NODE_W / 2
                     const y1 = src.y + NODE_H
                     const x2 = dst.x + NODE_W / 2
                     const y2 = dst.y + NODE_H
-                    const dip = layout.height - 18 - (idx % 3) * 14
+                    // Separate lanes under the nodes keep backward /
+                    // repeat labels clear of node text and each other.
+                    const dip = layout.height - 26 - (idx % 4) * 24
                     path = `M ${x1} ${y1} C ${x1} ${dip}, ${x2} ${dip}, ${x2} ${y2 + 4}`
                     labelX = (x1 + x2) / 2
-                    labelY = dip - 5
+                    labelY = dip - 6
+                  } else if (dst.x - (src.x + NODE_W) > H_GAP + 1) {
+                    // Forward edge skipping a column: arc above the
+                    // nodes instead of crossing the node between them.
+                    const x1 = src.x + NODE_W
+                    const y1 = src.y + NODE_H / 2
+                    const x2 = dst.x
+                    const y2 = dst.y + NODE_H / 2
+                    const arcY = Math.min(src.y, dst.y) - 30 - (idx % 3) * 18
+                    path = `M ${x1} ${y1} C ${x1 + 56} ${arcY}, ${x2 - 56} ${arcY}, ${x2} ${y2}`
+                    labelX = (x1 + x2) / 2
+                    labelY = arcY + 16
                   } else {
                     const x1 = src.x + NODE_W
                     const y1 = src.y + NODE_H / 2
                     const x2 = dst.x
                     const y2 = dst.y + NODE_H / 2
-                    path = `M ${x1} ${y1} C ${x1 + 38} ${y1}, ${x2 - 38} ${y2}, ${x2} ${y2}`
+                    path = `M ${x1} ${y1} C ${x1 + 52} ${y1}, ${x2 - 52} ${y2}, ${x2} ${y2}`
                     labelX = (x1 + x2) / 2
-                    labelY = (y1 + y2) / 2 - 6
+                    labelY = (y1 + y2) / 2 - 14
                   }
                   const edgeLabel = `${t.count}×${
                     t.median_wait_seconds !== null
@@ -372,18 +418,25 @@ export function ProcessComparisonFlow({
                       >
                         <title>{`${act(t.from_activity)} → ${act(t.to_activity)}: ${edgeLabel}`}</title>
                       </path>
+                      <rect
+                        x={labelX - labelWidth(edgeLabel) / 2}
+                        y={labelY - 13}
+                        width={labelWidth(edgeLabel)}
+                        height={18}
+                        rx={5}
+                        style={{
+                          fill: 'var(--card)',
+                          stroke: 'var(--border)',
+                          strokeWidth: 1,
+                        }}
+                      />
                       <text
                         x={labelX}
                         y={labelY}
                         textAnchor="middle"
                         fontSize={11}
                         fontWeight={600}
-                        style={{
-                          fill: 'var(--foreground)',
-                          paintOrder: 'stroke',
-                          stroke: 'var(--card)',
-                          strokeWidth: 3,
-                        }}
+                        style={{ fill: 'var(--foreground)' }}
                       >
                         {edgeLabel}
                       </text>
@@ -428,39 +481,58 @@ export function ProcessComparisonFlow({
                           strokeWidth: isDark || isSelected ? 2.5 : 1.5,
                         }}
                       />
+                      {wrapTitle(act(step.activity)).map((line, lineIdx, lines) => (
+                        <text
+                          key={lineIdx}
+                          x={n.x + NODE_W / 2}
+                          y={n.y + (lines.length > 1 ? 20 + lineIdx * 16 : 26)}
+                          textAnchor="middle"
+                          fontSize={12.5}
+                          fontWeight={700}
+                          style={{ fill: 'var(--foreground)' }}
+                        >
+                          {line}
+                        </text>
+                      ))}
                       <text
                         x={n.x + NODE_W / 2}
-                        y={n.y + 20}
-                        textAnchor="middle"
-                        fontSize={12}
-                        fontWeight={700}
-                        style={{ fill: 'var(--foreground)' }}
-                      >
-                        {truncate(act(step.activity))}
-                      </text>
-                      <text
-                        x={n.x + NODE_W / 2}
-                        y={n.y + 38}
+                        y={n.y + 58}
                         textAnchor="middle"
                         fontSize={11}
                         style={{ fill: 'var(--muted-foreground)' }}
                       >
-                        {labels.reached.replace('{count}', String(step.cases_reached))}
-                        {' · '}
-                        {labels.notContinue
-                          .replace('{count}', String(step.cases_dropped_after))
-                          .replace('{rate}', pct(step.drop_rate_after))}
+                        {truncate(
+                          labels.reached.replace(
+                            '{count}',
+                            String(step.cases_reached),
+                          ),
+                          34,
+                        )}
+                      </text>
+                      <text
+                        x={n.x + NODE_W / 2}
+                        y={n.y + 75}
+                        textAnchor="middle"
+                        fontSize={11}
+                        style={{ fill: 'var(--muted-foreground)' }}
+                      >
+                        {truncate(
+                          labels.notContinue
+                            .replace('{count}', String(step.cases_dropped_after))
+                            .replace('{rate}', pct(step.drop_rate_after)),
+                          34,
+                        )}
                       </text>
                       {badges.length > 0 ? (
                         <text
                           x={n.x + NODE_W / 2}
-                          y={n.y + 58}
+                          y={n.y + 96}
                           textAnchor="middle"
                           fontSize={10.5}
                           fontWeight={700}
                           style={{ fill: isDark ? '#dc2626' : '#d97706' }}
                         >
-                          {truncate(badges.join(' · '), 36)}
+                          {truncate(badges.join(' · '), 38)}
                         </text>
                       ) : null}
                     </g>
