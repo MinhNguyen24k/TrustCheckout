@@ -36,7 +36,6 @@ import type {
   PaymentProvider,
   Plan,
   ProcessAlertsEvaluateResult,
-  ProcessAlertsResult,
   ProcessPremiumOverview,
   ProcessRemediationResult,
   ProcessSimulationResult,
@@ -629,12 +628,6 @@ export const processMiningApi = {
       api.post(
         `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/alerts/evaluate`,
         {},
-      ),
-    ),
-  listAlerts: (orgId: string, websiteId: string) =>
-    req<ProcessAlertsResult>(() =>
-      api.get(
-        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/alerts`,
       ),
     ),
   updateStepConfigs: (

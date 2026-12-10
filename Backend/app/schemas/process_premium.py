@@ -251,13 +251,31 @@ class DarkPatternImpactItemResponse(BaseModel):
     title: str
     category: str
     severity: str
+    status: str
+    confidence: int
+    is_preliminary: bool
     page_url: str
     matched_step: str | None = None
-    cases_reached_step: int
-    cases_dropped_after_step: int
+    # Null when the page cannot be tied to a process step: unknown,
+    # not a misleading zero.
+    cases_reached_step: int | None = None
+    cases_dropped_after_step: int | None = None
     drop_rate_after_step: float | None = None
     average_order_value: float | None = None
     revenue_at_risk_estimate: float | None = None
+
+
+class DarkPatternImpactSummaryResponse(BaseModel):
+    total: int
+    unreviewed: int
+    confirmed: int
+    dismissed: int
+    false_positive: int
+    evaluated: int
+    confirmed_mapped_to_step: int
+    confirmed_unmapped_to_step: int
+    evaluated_mapped_to_step: int
+    evaluated_unmapped_to_step: int
 
 
 class DarkPatternImpactResponse(BaseModel):
@@ -265,6 +283,7 @@ class DarkPatternImpactResponse(BaseModel):
     website_id: str
     average_order_value: float | None = None
     completed_cases_with_revenue: int
+    summary: DarkPatternImpactSummaryResponse
     items: list[DarkPatternImpactItemResponse]
     is_estimate: bool = True
     note: str

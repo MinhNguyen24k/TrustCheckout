@@ -659,14 +659,36 @@ def test_dark_pattern_impact_and_revenue_null(client, tmp_path):
     finding_id = _seed_finding(
         tmp_path, org, website, "confirmed", "https://shop.example.com/checkout"
     )
-    _seed_finding(tmp_path, org, website, "unreviewed", "https://shop.example.com/cart")
+    unreviewed_id = _seed_finding(
+        tmp_path, org, website, "unreviewed", "https://shop.example.com/cart"
+    )
 
     body = client.get(f"{base}/dark-pattern-impact").json()
     assert body["average_order_value"] == pytest.approx(150000)
     assert body["completed_cases_with_revenue"] == 2
     assert body["is_estimate"] is True
-    assert len(body["items"]) == 1  # unreviewed findings excluded
-    item = body["items"][0]
+    assert body["summary"] == {
+        "total": 2,
+        "unreviewed": 1,
+        "confirmed": 1,
+        "evaluated": 2,
+        "dismissed": 0,
+        "false_positive": 0,
+        "confirmed_mapped_to_step": 1,
+        "confirmed_unmapped_to_step": 0,
+        "evaluated_mapped_to_step": 2,
+        "evaluated_unmapped_to_step": 0,
+    }
+    assert len(body["items"]) == 2  # unreviewed included as preliminary
+    by_id = {entry["finding_id"]: entry for entry in body["items"]}
+    preliminary = by_id[unreviewed_id]
+    assert preliminary["status"] == "unreviewed"
+    assert preliminary["confidence"] == 90
+    assert preliminary["is_preliminary"] is True
+    assert preliminary["matched_step"] == "Added to Cart"
+    item = by_id[finding_id]
+    assert item["status"] == "confirmed"
+    assert item["is_preliminary"] is False
     assert item["finding_id"] == finding_id
     assert item["matched_step"] == "Checkout Started"
     assert item["cases_reached_step"] == 4
@@ -684,8 +706,56 @@ def test_dark_pattern_impact_and_revenue_null(client, tmp_path):
     body = client.get(f"{base}/dark-pattern-impact").json()
     assert body["average_order_value"] is None
     assert body["completed_cases_with_revenue"] == 0
-    assert body["items"][0]["revenue_at_risk_estimate"] is None
-    assert body["items"][0]["cases_dropped_after_step"] == 3
+    by_id = {entry["finding_id"]: entry for entry in body["items"]}
+    assert by_id[finding_id]["revenue_at_risk_estimate"] is None
+    assert by_id[finding_id]["cases_dropped_after_step"] == 3
+
+
+def test_dark_pattern_impact_summary_and_demo_url_mapping(client, tmp_path):
+    """Batches 26.55/26.57: unreviewed auto-scan findings are
+    evaluated preliminarily, dismissed/false-positive findings are
+    excluded, and URL mapping uses the page path — the demo hostname
+    contains "checkout" but must not map home/product/account pages
+    there."""
+    org, website, _ = _setup(client, tmp_path, premium_enabled=True)
+    base = _base(org, website)
+    demo = "https://techshop-demo-trustcheckout.vercel.app"
+    unreviewed_id = _seed_finding(
+        tmp_path, org, website, "unreviewed", f"{demo}/index.html"
+    )
+    _seed_finding(tmp_path, org, website, "dismissed", f"{demo}/cart.html")
+    _seed_finding(tmp_path, org, website, "false_positive", f"{demo}/checkout.html")
+    product_id = _seed_finding(
+        tmp_path, org, website, "confirmed", f"{demo}/product.html"
+    )
+    account_id = _seed_finding(
+        tmp_path, org, website, "confirmed", f"{demo}/account.html"
+    )
+
+    body = client.get(f"{base}/dark-pattern-impact").json()
+    assert body["summary"] == {
+        "total": 5,
+        "unreviewed": 1,
+        "confirmed": 2,
+        "evaluated": 3,
+        "dismissed": 1,
+        "false_positive": 1,
+        "confirmed_mapped_to_step": 1,
+        "confirmed_unmapped_to_step": 1,
+        "evaluated_mapped_to_step": 1,
+        "evaluated_unmapped_to_step": 2,
+    }
+    by_id = {item["finding_id"]: item for item in body["items"]}
+    assert set(by_id) == {unreviewed_id, product_id, account_id}
+    assert by_id[unreviewed_id]["status"] == "unreviewed"
+    assert by_id[unreviewed_id]["is_preliminary"] is True
+    assert by_id[unreviewed_id]["matched_step"] is None
+    assert by_id[product_id]["matched_step"] == "Product Viewed"
+    assert by_id[account_id]["matched_step"] is None
+    assert by_id[account_id]["cases_reached_step"] is None
+    assert by_id[account_id]["cases_dropped_after_step"] is None
+    assert by_id[account_id]["drop_rate_after_step"] is None
+    assert by_id[account_id]["revenue_at_risk_estimate"] is None
 
 
 def test_tracking_ingest_cors_preflight_from_shop_domain(client, tmp_path):

@@ -68,10 +68,12 @@ Definitions (see ``docs/phase8/DECISIONS.md`` for the rationale):
 
 from __future__ import annotations
 
+import re
 import statistics
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from urllib.parse import unquote, urlparse
 
 import pandas as pd
 import pm4py
@@ -807,8 +809,24 @@ def dark_pattern_links(findings: list, bottlenecks: dict, conformance: dict) -> 
     }
     links = []
     for finding in findings:
-        url = (finding.page_url or "").lower()
-        step = next((s for hint, s in _STEP_URL_HINTS if hint in url), None)
+        # Match only the page path, never the hostname: a domain such
+        # as techshop-demo-trustcheckout.vercel.app contains
+        # "checkout" and would otherwise map every page (product,
+        # account, home) to Checkout Started. Token matching also
+        # avoids accidental hits inside unrelated words.
+        raw_url = (finding.page_url or "").strip()
+        parse_target = raw_url if "://" in raw_url else f"//{raw_url}"
+        path = unquote(urlparse(parse_target).path or "").lower()
+        normalized_path = re.sub(r"[^a-z0-9]+", "-", path).strip("-")
+        padded_path = f"-{normalized_path}-" if normalized_path else ""
+        step = next(
+            (
+                s
+                for hint, s in _STEP_URL_HINTS
+                if f"-{hint}-" in padded_path
+            ),
+            None,
+        )
         overlap = None
         if step in top_steps:
             overlap = "bottleneck"

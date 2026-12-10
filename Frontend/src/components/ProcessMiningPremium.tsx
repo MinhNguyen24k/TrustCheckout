@@ -46,7 +46,8 @@ import {
 
 const STRINGS: Record<Lang, Record<string, string>> = {
   vi: {
-    currentPremium: 'Cao cấp',
+    currentPremium: 'Bước 2 — Cao cấp',
+    step1Title: 'Bước 1 — Thu dữ liệu tự động',
     dataReady: 'Dữ liệu: {events} sự kiện · {cases} đơn/phiên gốc · mới nhất {latest}',
     dataEmpty: 'Dữ liệu: chưa có sự kiện',
     connectionPremiumInactive: 'Chưa kết nối — gói chưa kích hoạt Cao cấp',
@@ -77,7 +78,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     analyzing: 'Đang phân tích…',
     analyzeAgain: 'Phân tích lại',
     analyzeHow:
-      'Hệ thống dùng dữ liệu sự kiện hiện có của website (từ CSV đã nhập hoặc mã thu dữ liệu). Bạn không phải điền biểu mẫu: cảnh báo được rà soát theo ngưỡng mặc định, hành trình được tính từ phiên mua hàng, mô phỏng thử giảm 20% thời gian chờ ở chuyển đổi nghẽn nhất, và dark pattern đã xác nhận được đối chiếu với bước khách rớt.',
+      'Hệ thống dùng dữ liệu sự kiện hiện có của website (từ CSV đã nhập hoặc mã thu dữ liệu). Bạn không phải điền biểu mẫu: cảnh báo được rà soát theo ngưỡng mặc định, hành trình được tính từ phiên mua hàng, mô phỏng thử giảm 20% thời gian chờ ở chuyển đổi nghẽn nhất, và dark pattern đã xác nhận cùng phát hiện chờ xác nhận (đánh giá sơ bộ) được đối chiếu với bước khách rớt.',
     noDataTitle: 'Chưa có dữ liệu để phân tích',
     noDataBody:
       'Chỉ cần chọn một trong hai cách: nhập một file CSV sự kiện ở Quản lý dữ liệu, hoặc tạo mã thu dữ liệu và gắn vào website — một lần gắn mã là sự kiện tự chảy về và trang tự được quét dark pattern, không cần extension. Sau đó quay lại đây và bấm Phân tích ngay.',
@@ -94,7 +95,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     resultSimulationBody: 'Nếu giảm 20% thời gian chờ ở {from} → {to}, ước tính tiết kiệm {saved} trên tổng chờ hiện tại {current}. Đây là ước tính từ dữ liệu thật, không phải cam kết.',
     resultSimulationNone: 'Chưa có chuyển đổi nào để mô phỏng.',
     resultDark: 'Tác động dark pattern',
-    resultDarkNone: 'Chưa có dark pattern đã xác nhận trùng bước rớt khách, nên chưa kết luận được tác động. Phát hiện tự quét từ mã thu dữ liệu nằm ở mục Dark Pattern, chờ bạn xác nhận.',
+    resultDarkNone: 'Chưa có dark pattern đã xác nhận hoặc đang chờ xác nhận trùng bước rớt khách, nên chưa kết luận được tác động.',
     resultDarkSome: '{title} trùng bước {step}: {dropped}/{reached} đơn rớt sau bước này ({rate}). Đây là trùng vị trí quan sát được, không khẳng định dark pattern gây ra việc rớt khách.',
     analyzePartial: 'Một phần phân tích chưa tải được; các kết luận còn lại vẫn dựa trên dữ liệu thật. Bấm Phân tích lại để thử lại.',
     advancedTitle: 'Tùy chọn nâng cao (không bắt buộc)',
@@ -120,10 +121,10 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     featRemediation: 'Khắc phục & giao việc',
     featRemediationDesc: 'Tạo việc khắc phục từ cảnh báo/điểm nghẽn và giao cho người chịu trách nhiệm.',
     featDarkImpact: 'Tác động dark pattern',
-    featDarkImpactDesc: 'Nối dark pattern đã xác nhận với bước rớt khách và doanh thu có thể mất (ước tính).',
+    featDarkImpactDesc: 'Nối dark pattern đã xác nhận và phát hiện chờ xác nhận (sơ bộ) với bước rớt khách và doanh thu có thể mất (ước tính).',
     trackingTitle: 'Thu dữ liệu tự động',
     trackingNote:
-      'Gắn đoạn mã vào website của chính bạn — gắn được mã đã chứng minh bạn có quyền quản trị website, không cần xác thực riêng. Một lần gắn mã, hệ thống tự thu sự kiện và tự quét dark pattern trên các trang có mã; phát hiện chờ bạn xác nhận ở mục Dark Pattern. Extension chỉ còn cần cho trang chưa gắn mã hoặc khi muốn quét thủ công. Hệ thống chỉ nhận dữ liệu có khóa đúng và tên miền khớp website đã khai báo. Nếu khóa bị lộ, hãy tạo khóa mới hoặc thu hồi khóa cũ.',
+      'Gắn đoạn mã vào website của chính bạn — gắn được mã đã chứng minh bạn có quyền quản trị website, không cần xác thực riêng. Một lần gắn mã, hệ thống tự thu sự kiện và tự quét dark pattern trên các trang có mã; phát hiện được đánh giá tác động sơ bộ ngay và chờ bạn xác nhận/bác bỏ ở mục Dark Pattern khi cần. Extension chỉ còn cần cho trang chưa gắn mã hoặc khi muốn quét thủ công. Hệ thống chỉ nhận dữ liệu có khóa đúng và tên miền khớp website đã khai báo. Nếu khóa bị lộ, hãy tạo khóa mới hoặc thu hồi khóa cũ.',
     keyPrefix: 'Khóa hiện tại',
     noKey: 'Chưa có khóa thu dữ liệu.',
     lastUsed: 'Khóa dùng lần cuối',
@@ -143,21 +144,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     copy: 'Sao chép',
     copied: 'Đã sao chép',
     copyFailed: 'Không sao chép tự động được — hãy chọn và sao chép thủ công.',
-    alertsTitle: 'Cảnh báo quy trình',
-    evaluateAlerts: 'Kiểm tra cảnh báo',
-    evaluatedNew: 'Đã kiểm tra: tạo thêm {count} cảnh báo mới.',
-    noAlerts: 'Chưa có cảnh báo nào. Bấm “Kiểm tra cảnh báo” để rà soát dữ liệu hiện tại.',
-    severity: 'Mức độ',
     status: 'Trạng thái',
-    createdAt: 'Tạo lúc',
-    sevHigh: 'Cao',
-    sevMedium: 'Trung bình',
-    sevLow: 'Thấp',
-    statusOpen: 'Đang mở',
-    statusResolved: 'Đã xử lý',
-    statusDismissed: 'Đã bỏ qua',
-    thresholdsNote:
-      'Ngưỡng cảnh báo: một chuyển đổi chiếm từ {share}% tổng thời gian chờ, tỷ lệ hoàn tiền từ {refund}% số đơn hoàn tất, hoặc từ {drop}% đơn rớt giữa hai bước liên tiếp; vi phạm SLA theo cấu hình quy trình chuẩn.',
     alertBottleneck: 'Điểm nghẽn {from} → {to} chiếm {share}% tổng thời gian chờ',
     alertSla: 'Bước {activity} chờ trung vị {median} phút, vượt SLA {sla} phút',
     alertRefund: 'Tỷ lệ hoàn tiền {rate}% số đơn hoàn tất',
@@ -233,7 +220,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     viewRecommendations: 'Xem trong mục Khuyến nghị',
     darkTitle: 'Tác động dark pattern lên bước rớt',
     darkNote:
-      'Doanh thu có thể mất là ước tính từ giá trị đơn trung bình và số đơn rớt sau bước trùng dark pattern. Đây là quan sát trùng vị trí, không khẳng định dark pattern gây ra việc rớt khách.',
+      'Phát hiện chờ xác nhận được đánh giá ngay dưới nhãn sơ bộ; bạn có thể xác nhận/bác bỏ sau để chốt kết quả. Doanh thu có thể mất là ước tính từ giá trị đơn trung bình và số đơn rớt sau bước trùng dark pattern. Đây là quan sát trùng vị trí, không khẳng định dark pattern gây ra việc rớt khách.',
     avgOrderValue: 'Giá trị đơn trung bình',
     completedWithRevenue: 'Đơn hoàn tất có dữ liệu doanh thu',
     noRevenueData: 'Chưa có dữ liệu doanh thu nên chưa ước tính được doanh thu có thể mất.',
@@ -243,10 +230,27 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     droppedAfter: 'Đơn rớt sau bước',
     dropRate: 'Tỷ lệ rớt sau bước',
     revenueAtRisk: 'Doanh thu có thể mất (ước tính)',
-    noDarkItems: 'Chưa có phát hiện dark pattern đã xác nhận nào cho website này.',
+    noDarkItems: 'Chưa có phát hiện dark pattern nào đang được đánh giá cho website này.',
+    darkSummary:
+      'Đã tìm thấy {total} phát hiện: {unreviewed} chờ xác nhận · {confirmed} đã xác nhận · {dismissed} đã bác bỏ · {falsePositive} báo sai.',
+    darkPendingTitle: 'Đang đánh giá sơ bộ các phát hiện chờ xác nhận',
+    darkPendingBody:
+      'Có {count} phát hiện chờ xác nhận đang được nối với bước rớt và ước tính doanh thu sơ bộ ngay trong bảng dưới. Đây chưa phải kết luận chắc chắn; phát hiện đã bác bỏ hoặc báo sai không được tính.',
+    reviewFindings: 'Sang Phát hiện Dark Pattern để xác nhận/bác bỏ',
+    darkNoFindings:
+      'Chưa tìm thấy phát hiện dark pattern nào cho website này. Hãy gắn mã thu dữ liệu và mở các trang cần quét, hoặc quét thủ công bằng extension.',
+    darkConfirmedMapping:
+      'Đang đánh giá {evaluated} phát hiện ({unreviewed} chờ xác nhận — sơ bộ · {confirmed} đã xác nhận): {mapped} gắn được bước quy trình, {unmapped} chưa gắn được bước nên chưa tính số đơn rớt/doanh thu cho các phát hiện đó.',
+    unmappedStep: 'Chưa gắn được bước',
+    darkStatus: 'Trạng thái',
+    darkPreliminary: 'Chờ xác nhận — đánh giá sơ bộ',
+    darkConfirmed: 'Đã xác nhận',
+    darkConfidence: 'Độ tin cậy {confidence}%',
+    preliminaryShort: 'sơ bộ',
   },
   en: {
-    currentPremium: 'Premium',
+    currentPremium: 'Step 2 — Premium',
+    step1Title: 'Step 1 — Automatic data collection',
     dataReady: 'Data: {events} events · {cases} cases · latest {latest}',
     dataEmpty: 'Data: no events yet',
     connectionPremiumInactive: 'Not connected — Premium is not activated',
@@ -277,7 +281,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     analyzing: 'Analyzing…',
     analyzeAgain: 'Analyze again',
     analyzeHow:
-      'The system uses this website’s existing event data (from an imported CSV or the tracking snippet). You fill in no forms: alerts are checked against the default thresholds, the journey is computed from purchase sessions, the simulation tries cutting waiting time by 20% on the most congested transition, and confirmed dark patterns are matched against the drop-off step.',
+      'The system uses this website’s existing event data (from an imported CSV or the tracking snippet). You fill in no forms: alerts are checked against the default thresholds, the journey is computed from purchase sessions, the simulation tries cutting waiting time by 20% on the most congested transition, and confirmed plus awaiting-review dark patterns (preliminary) are matched against the drop-off step.',
     noDataTitle: 'No data to analyze yet',
     noDataBody:
       'Pick just one of two ways: import an event CSV in Data Management, or create a tracking key and add the snippet to your website — one snippet and events flow in automatically while pages are scanned for dark patterns, no extension needed. Then come back here and click Analyze now.',
@@ -294,7 +298,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     resultSimulationBody: 'Cutting waiting time by 20% on {from} → {to} would save an estimated {saved} of the current {current} total wait. This is an estimate from real data, not a guarantee.',
     resultSimulationNone: 'There is no transition to simulate yet.',
     resultDark: 'Dark-pattern impact',
-    resultDarkNone: 'No confirmed dark pattern matches a drop-off step yet, so no impact can be concluded. Auto-scanned findings from the snippet wait for your review under Dark Patterns.',
+    resultDarkNone: 'No confirmed or awaiting-review dark pattern matches a drop-off step yet, so no impact can be concluded.',
     resultDarkSome: '{title} matches the {step} step: {dropped}/{reached} cases drop after it ({rate}). This is observed co-location; it does not claim the pattern caused the drop-off.',
     analyzePartial: 'Part of the analysis could not be loaded; the remaining conclusions still come from real data. Click Analyze again to retry.',
     advancedTitle: 'Advanced options (optional)',
@@ -320,10 +324,10 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     featRemediation: 'Remediation & assignment',
     featRemediationDesc: 'Create a remediation task from an alert/bottleneck and assign it to the responsible person.',
     featDarkImpact: 'Dark-pattern impact',
-    featDarkImpactDesc: 'Link confirmed dark patterns to the drop-off step and revenue at risk (estimate).',
+    featDarkImpactDesc: 'Link confirmed and awaiting-review (preliminary) dark patterns to the drop-off step and revenue at risk (estimate).',
     trackingTitle: 'Automatic data collection',
     trackingNote:
-      'Add the snippet to your own website — being able to add it already proves you administer the site, so no separate verification is needed. One snippet collects events and auto-scans tagged pages for dark patterns; findings wait for your review under Dark Patterns. The extension is only needed for untagged pages or manual scans. Only data with the correct key and a domain matching the declared website is accepted. If the key leaks, rotate or revoke it.',
+      'Add the snippet to your own website — being able to add it already proves you administer the site, so no separate verification is needed. One snippet collects events and auto-scans tagged pages for dark patterns; findings are assessed preliminarily right away and wait for your confirm/dismiss review under Dark Patterns when needed. The extension is only needed for untagged pages or manual scans. Only data with the correct key and a domain matching the declared website is accepted. If the key leaks, rotate or revoke it.',
     keyPrefix: 'Current key',
     noKey: 'No tracking key yet.',
     lastUsed: 'Key last used',
@@ -343,21 +347,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     copy: 'Copy',
     copied: 'Copied',
     copyFailed: 'Automatic copy failed — please select and copy manually.',
-    alertsTitle: 'Process alerts',
-    evaluateAlerts: 'Check for alerts',
-    evaluatedNew: 'Checked: {count} new alert(s) created.',
-    noAlerts: 'No alerts yet. Click “Check for alerts” to scan the current data.',
-    severity: 'Severity',
     status: 'Status',
-    createdAt: 'Created',
-    sevHigh: 'High',
-    sevMedium: 'Medium',
-    sevLow: 'Low',
-    statusOpen: 'Open',
-    statusResolved: 'Resolved',
-    statusDismissed: 'Dismissed',
-    thresholdsNote:
-      'Alert thresholds: one transition holding at least {share}% of total waiting time, a refund rate of at least {refund}% of completed orders, or at least {drop}% of cases dropping between consecutive steps; SLA breaches follow the standard-process config.',
     alertBottleneck: 'Bottleneck {from} → {to} holds {share}% of total waiting time',
     alertSla: 'Step {activity} median wait {median} min exceeds SLA {sla} min',
     alertRefund: 'Refund rate {rate}% of completed orders',
@@ -433,7 +423,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     viewRecommendations: 'View in Recommendations',
     darkTitle: 'Dark-pattern impact on the drop-off step',
     darkNote:
-      'Revenue at risk is estimated from the average order value and cases dropping after the step matching a dark pattern. This is observed co-location; it does not claim the pattern caused the drop-off.',
+      'Awaiting-review findings are assessed right away under a preliminary label; you can confirm or dismiss them later to firm up the result. Revenue at risk is estimated from the average order value and cases dropping after the step matching a dark pattern. This is observed co-location; it does not claim the pattern caused the drop-off.',
     avgOrderValue: 'Average order value',
     completedWithRevenue: 'Completed cases with revenue data',
     noRevenueData: 'No revenue data yet, so revenue at risk cannot be estimated.',
@@ -443,7 +433,23 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     droppedAfter: 'Cases dropped after step',
     dropRate: 'Drop rate after step',
     revenueAtRisk: 'Revenue at risk (estimate)',
-    noDarkItems: 'No confirmed dark-pattern findings for this website yet.',
+    noDarkItems: 'No dark-pattern findings are being evaluated for this website yet.',
+    darkSummary:
+      'Found {total} findings: {unreviewed} awaiting review · {confirmed} confirmed · {dismissed} dismissed · {falsePositive} false positives.',
+    darkPendingTitle: 'Awaiting-review findings are being assessed preliminarily',
+    darkPendingBody:
+      '{count} awaiting-review finding(s) are already linked to a drop-off step with preliminary revenue estimates in the table below. This is not a certain conclusion; dismissed and false-positive findings are excluded.',
+    reviewFindings: 'Confirm/dismiss in Dark Pattern Findings',
+    darkNoFindings:
+      'No dark-pattern findings for this website yet. Add the tracking snippet and open the pages to scan, or scan manually with the extension.',
+    darkConfirmedMapping:
+      'Evaluating {evaluated} finding(s) ({unreviewed} awaiting review — preliminary · {confirmed} confirmed): {mapped} map to a process step, {unmapped} do not map to a step yet, so dropped cases/revenue are not calculated for those findings.',
+    unmappedStep: 'No process step matched',
+    darkStatus: 'Status',
+    darkPreliminary: 'Awaiting review — preliminary assessment',
+    darkConfirmed: 'Confirmed',
+    darkConfidence: 'Confidence {confidence}%',
+    preliminaryShort: 'preliminary',
   },
 }
 
@@ -568,24 +574,7 @@ export function ProcessMiningPremium({
     }
   }
 
-  /* ---- alerts ---- */
-  const alertsQ = useQuery({
-    queryKey: ['pm-premium-alerts', orgId, websiteId],
-    queryFn: () => processMiningApi.listAlerts(orgId, websiteId),
-    enabled: features?.alerts === true && openSection === 'alerts',
-  })
-  const [evaluatedCount, setEvaluatedCount] = useState<number | null>(null)
-  const evaluateMut = useMutation({
-    mutationFn: () => processMiningApi.evaluateAlerts(orgId, websiteId),
-    onSuccess: (data) => {
-      setEvaluatedCount(data.created.length)
-      queryClient.setQueryData(['pm-premium-alerts', orgId, websiteId], {
-        alerts: data.alerts,
-        thresholds: data.thresholds,
-      })
-      void invalidateOverview()
-    },
-  })
+  /* ---- alerts (evaluated behind Phân tích ngay) ---- */
   const alertTitle = (a: ProcessAlert): string => {
     const d = a.detail ?? {}
     const numOf = (k: string) => (typeof d[k] === 'number' ? (d[k] as number) : null)
@@ -616,8 +605,6 @@ export function ProcessMiningPremium({
     }
     return lang === 'en' ? a.title : s.alertGeneric
   }
-  const severityLabel = (sev: string) =>
-    sev === 'high' ? s.sevHigh : sev === 'low' ? s.sevLow : s.sevMedium
   const statusLabel = (status: string) =>
     status === 'open'
       ? s.statusOpen
@@ -815,10 +802,6 @@ export function ProcessMiningPremium({
       partial: [alertsR, darkR].some((r) => r.status === 'rejected'),
     })
     if (alertsR.status === 'fulfilled') {
-      queryClient.setQueryData(['pm-premium-alerts', orgId, websiteId], {
-        alerts: alertsR.value.alerts,
-        thresholds: alertsR.value.thresholds,
-      })
       void invalidateOverview()
     }
     setAnalyzing(false)
@@ -870,12 +853,6 @@ export function ProcessMiningPremium({
     )
   }
 
-  const thresholds = alertsQ.data?.thresholds ?? {}
-  const thresholdPct = (key: string, fallback: number) =>
-    typeof thresholds[key] === 'number'
-      ? Math.round((thresholds[key] as number) * 100)
-      : fallback
-  const alerts = alertsQ.data?.alerts ?? overview.recent_alerts
   const assigneeName = remResult?.assignee_id
     ? (members.find((m) => m.user_id === remResult.assignee_id)?.name ??
       members.find((m) => m.user_id === remResult.assignee_id)?.email ??
@@ -921,7 +898,13 @@ export function ProcessMiningPremium({
       const rank = (sev: string) => (sev === 'high' ? 0 : sev === 'medium' ? 1 : 2)
       return rank(a.severity) - rank(b.severity)
     })
-  const darkItem = analysis?.dark?.items.find((item) => item.cases_dropped_after_step > 0)
+  const darkItem =
+    analysis?.dark?.items.find(
+      (item) => !item.is_preliminary && (item.cases_dropped_after_step ?? 0) > 0,
+    ) ??
+    analysis?.dark?.items.find(
+      (item) => (item.cases_dropped_after_step ?? 0) > 0,
+    )
   const nextActions: { title: string; evidence: string }[] = []
   if (analysis && openAlerts.length > 0) {
     nextActions.push({
@@ -937,8 +920,24 @@ export function ProcessMiningPremium({
           : `Review “${findingTitle(darkItem.title)}” at ${darkItem.matched_step ? act(darkItem.matched_step) : '—'}`,
       evidence:
         lang === 'vi'
-          ? `${darkItem.cases_dropped_after_step}/${darkItem.cases_reached_step} đơn rớt sau bước (${pct(darkItem.drop_rate_after_step)}); trùng vị trí, chưa chứng minh nguyên nhân${darkItem.revenue_at_risk_estimate === null ? '; chưa có dữ liệu doanh thu để ước tính tiền có thể mất' : `; doanh thu có thể mất ước tính ${fmtVnd(Math.round(darkItem.revenue_at_risk_estimate))}`}`
-          : `${darkItem.cases_dropped_after_step}/${darkItem.cases_reached_step} cases drop after the step (${pct(darkItem.drop_rate_after_step)}); co-location only, not proven causation${darkItem.revenue_at_risk_estimate === null ? '; no revenue data to estimate money at risk' : `; estimated revenue at risk ${fmtVnd(Math.round(darkItem.revenue_at_risk_estimate))}`}`,
+          ? `${darkItem.is_preliminary ? 'Chờ xác nhận — đánh giá sơ bộ; ' : 'Đã xác nhận; '}${darkItem.cases_dropped_after_step}/${darkItem.cases_reached_step} đơn rớt sau bước (${pct(darkItem.drop_rate_after_step)}); trùng vị trí, chưa chứng minh nguyên nhân${darkItem.revenue_at_risk_estimate === null ? '; chưa có dữ liệu doanh thu để ước tính tiền có thể mất' : `; doanh thu có thể mất ước tính${darkItem.is_preliminary ? ' sơ bộ' : ''} ${fmtVnd(Math.round(darkItem.revenue_at_risk_estimate))}`}`
+          : `${darkItem.is_preliminary ? 'Awaiting review — preliminary assessment; ' : 'Confirmed; '}${darkItem.cases_dropped_after_step}/${darkItem.cases_reached_step} cases drop after the step (${pct(darkItem.drop_rate_after_step)}); co-location only, not proven causation${darkItem.revenue_at_risk_estimate === null ? '; no revenue data to estimate money at risk' : `; estimated${darkItem.is_preliminary ? ' preliminary' : ''} revenue at risk ${fmtVnd(Math.round(darkItem.revenue_at_risk_estimate))}`}`,
+    })
+  }
+  if (
+    analysis?.dark &&
+    analysis.dark.summary.unreviewed > 0 &&
+    nextActions.length < 3
+  ) {
+    nextActions.push({
+      title:
+        lang === 'vi'
+          ? 'Xác nhận/bác bỏ các dark pattern đang chờ để chốt đánh giá sơ bộ'
+          : 'Confirm/dismiss pending dark patterns to firm up the preliminary assessment',
+      evidence:
+        lang === 'vi'
+          ? `${analysis.dark.summary.unreviewed} phát hiện chờ xác nhận đang được đánh giá sơ bộ; ${analysis.dark.summary.confirmed} đã xác nhận.`
+          : `${analysis.dark.summary.unreviewed} finding(s) awaiting review are being assessed preliminarily; ${analysis.dark.summary.confirmed} confirmed.`,
     })
   }
   if (analysis && nextActions.length < 3) {
@@ -967,128 +966,32 @@ export function ProcessMiningPremium({
       ? alertTitle(openAlerts[0])
       : darkItem
         ? lang === 'vi'
-          ? `Dark pattern đã xác nhận trùng bước có khách rớt: ${findingTitle(darkItem.title)}.`
-          : `A confirmed dark pattern coincides with a drop-off step: ${findingTitle(darkItem.title)}.`
+          ? `${darkItem.is_preliminary ? 'Dark pattern chờ xác nhận (đánh giá sơ bộ)' : 'Dark pattern đã xác nhận'} trùng bước có khách rớt: ${findingTitle(darkItem.title)}.`
+          : `${darkItem.is_preliminary ? 'An awaiting-review dark pattern (preliminary assessment)' : 'A confirmed dark pattern'} coincides with a drop-off step: ${findingTitle(darkItem.title)}.`
         : analysis.alerts && analysis.dark
           ? lang === 'vi'
             ? 'Chưa thấy bất thường vượt ngưỡng hoặc dark pattern trùng bước rớt trong dữ liệu hiện có.'
             : 'No threshold-crossing anomaly or dark pattern at a drop-off step in the current data.'
           : s.missingData
 
-  return (
-    <>
-      <Card className="mb-3">
-        <CardHeader>
-          <CardTitle className="flex flex-wrap items-center gap-2">
-            {s.currentPremium}
-            <Badge variant={overview.premium_enabled ? 'success' : 'outline'}>
-              {overview.premium_enabled ? s.unlocked : s.locked}
-            </Badge>
-            <Badge variant={connectionBadgeVariant}>{connectionLabel}</Badge>
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            {eventCount > 0
-              ? s.dataReady
-                  .replace('{events}', String(eventCount))
-                  .replace('{cases}', String(dataStatus?.case_count ?? '—'))
-                  .replace(
-                    '{latest}',
-                    dataStatus?.latest_event_at
-                      ? fmtDate(dataStatus.latest_event_at, timeZone)
-                      : '—',
-                  )
-              : s.dataEmpty}
-          </p>
-          <div
-            role="status"
-            className="rounded-md border bg-muted/40 px-4 py-3 text-sm"
-          >
-            <p className="font-semibold">{connectionLabel}</p>
-            <p className="mt-1 text-muted-foreground">{connectionDetail}</p>
-          </div>
-          <p className="text-sm text-muted-foreground">{s.coreDifference}</p>
-          {!overview.premium_enabled ? (
-            lockedCard()
-          ) : !hasEventData && eventCount === 0 ? (
-            <div className="flex flex-wrap gap-2">
-              <Button asChild>
-                <Link to="/app/data">{s.importCsv}</Link>
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  setShowAdvanced(true)
-                  setOpenSection('tracking')
-                }}
-              >
-                {s.createTracking}
-              </Button>
-            </div>
-          ) : (
-            <>
-              <Button
-                type="button"
-                disabled={analyzing}
-                onClick={() => void runOneActionAnalysis()}
-              >
-                {analyzing ? s.analyzing : analysis ? s.analyzeAgain : s.analyzeNow}
-              </Button>
-              {analysis ? (
-                <div className="space-y-4">
-                  <div>
-                    <p className="text-sm font-medium text-muted-foreground">
-                      {s.keyConclusion}
-                    </p>
-                    <p className="text-base font-semibold">{keyConclusion}</p>
-                    {analysis.partial ? (
-                      <p className="mt-1 text-sm text-destructive">{s.analyzePartial}</p>
-                    ) : null}
-                  </div>
-                  {nextActions.length > 0 ? (
-                    <div>
-                      <p className="mb-2 font-medium">{s.nextActions}</p>
-                      <ol className="list-decimal space-y-2 pl-5">
-                        {nextActions.slice(0, 3).map((action) => (
-                          <li key={action.title}>
-                            <span className="font-medium">{action.title}</span>
-                            <span className="block text-sm text-muted-foreground">
-                              {s.evidence}: {action.evidence}
-                            </span>
-                          </li>
-                        ))}
-                      </ol>
-                    </div>
-                  ) : null}
-                </div>
-              ) : null}
-            </>
-          )}
-          <Button
-            type="button"
-            variant="ghost"
-            className="px-0"
-            aria-expanded={showAdvanced}
-            onClick={() => setShowAdvanced(!showAdvanced)}
-          >
-            {showAdvanced ? s.hideDetails : s.showDetails}
-            <ChevronDown
-              className={`ml-1 h-4 w-4 transition-transform ${showAdvanced ? 'rotate-180' : ''}`}
-              aria-hidden
-            />
-          </Button>
-        </CardContent>
-      </Card>
-
-      {showAdvanced ? (
-        <>
-
-      {section(
-        'tracking',
-        s.trackingTitle,
-        <>
+  const trackingCard = (
+    <Card className="mb-3">
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2">
+          {s.step1Title}
+          <Badge variant={connectionBadgeVariant}>{connectionLabel}</Badge>
+        </CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-4">
+        <div
+          role="status"
+          className="rounded-md border bg-muted/40 px-4 py-3 text-sm"
+        >
+          <p className="font-semibold">{connectionLabel}</p>
+          <p className="mt-1 text-muted-foreground">{connectionDetail}</p>
+        </div>
+        {overview.premium_enabled ? (
+          <>
           <p className="text-sm text-muted-foreground">{s.trackingNote}</p>
           <dl className="grid gap-2 text-sm md:grid-cols-3">
             <div>
@@ -1200,78 +1103,106 @@ export function ProcessMiningPremium({
               ) : null}
             </div>
           ) : null}
-        </>,
-      )}
+          </>
+        ) : (
+          lockedCard()
+        )}
+      </CardContent>
+    </Card>
+  )
 
-      {section(
-        'alerts',
-        s.alertsTitle,
-        <>
+  return (
+    <>
+      {trackingCard}
+      <Card className="mb-3">
+        <CardHeader>
+          <CardTitle className="flex flex-wrap items-center gap-2">
+            {s.currentPremium}
+            <Badge variant={overview.premium_enabled ? 'success' : 'outline'}>
+              {overview.premium_enabled ? s.unlocked : s.locked}
+            </Badge>
+          </CardTitle>
+        </CardHeader>
+        <CardContent className="space-y-4">
           <p className="text-sm text-muted-foreground">
-            {s.thresholdsNote
-              .replace('{share}', String(thresholdPct('bottleneck_share_min', 30)))
-              .replace('{refund}', String(thresholdPct('refund_rate_min', 10)))
-              .replace('{drop}', String(thresholdPct('step_dropoff_rate_min', 50)))}
+            {eventCount > 0
+              ? s.dataReady
+                  .replace('{events}', String(eventCount))
+                  .replace('{cases}', String(dataStatus?.case_count ?? '—'))
+                  .replace(
+                    '{latest}',
+                    dataStatus?.latest_event_at
+                      ? fmtDate(dataStatus.latest_event_at, timeZone)
+                      : '—',
+                  )
+              : s.dataEmpty}
           </p>
+          <p className="text-sm text-muted-foreground">{s.coreDifference}</p>
+          {!overview.premium_enabled ? (
+            lockedCard()
+          ) : !hasEventData && eventCount === 0 ? (
+            <div className="flex flex-wrap gap-2">
+              <Button asChild>
+                <Link to="/app/data">{s.importCsv}</Link>
+              </Button>
+            </div>
+          ) : (
+            <>
+              <Button
+                type="button"
+                disabled={analyzing}
+                onClick={() => void runOneActionAnalysis()}
+              >
+                {analyzing ? s.analyzing : analysis ? s.analyzeAgain : s.analyzeNow}
+              </Button>
+              {analysis ? (
+                <div className="space-y-4">
+                  <div>
+                    <p className="text-sm font-medium text-muted-foreground">
+                      {s.keyConclusion}
+                    </p>
+                    <p className="text-base font-semibold">{keyConclusion}</p>
+                    {analysis.partial ? (
+                      <p className="mt-1 text-sm text-destructive">{s.analyzePartial}</p>
+                    ) : null}
+                  </div>
+                  {nextActions.length > 0 ? (
+                    <div>
+                      <p className="mb-2 font-medium">{s.nextActions}</p>
+                      <ol className="list-decimal space-y-2 pl-5">
+                        {nextActions.slice(0, 3).map((action) => (
+                          <li key={action.title}>
+                            <span className="font-medium">{action.title}</span>
+                            <span className="block text-sm text-muted-foreground">
+                              {s.evidence}: {action.evidence}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+            </>
+          )}
           <Button
             type="button"
-            disabled={evaluateMut.isPending}
-            onClick={() => evaluateMut.mutate()}
+            variant="ghost"
+            className="px-0"
+            aria-expanded={showAdvanced}
+            onClick={() => setShowAdvanced(!showAdvanced)}
           >
-            {s.evaluateAlerts}
+            {showAdvanced ? s.hideDetails : s.showDetails}
+            <ChevronDown
+              className={`ml-1 h-4 w-4 transition-transform ${showAdvanced ? 'rotate-180' : ''}`}
+              aria-hidden
+            />
           </Button>
-          {evaluateMut.isError ? (
-            <p className="text-sm text-destructive">{s.actionFailed}</p>
-          ) : null}
-          {evaluatedCount !== null ? (
-            <p className="text-sm">
-              {s.evaluatedNew.replace('{count}', String(evaluatedCount))}
-            </p>
-          ) : null}
-          {alertsQ.isError ? (
-            <ErrorState message={s.loadFailed} onRetry={() => void alertsQ.refetch()} />
-          ) : alerts.length === 0 ? (
-            <EmptyState message={s.noAlerts} />
-          ) : (
-            <div className="overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>{s.alertsTitle}</TableHead>
-                    <TableHead>{s.severity}</TableHead>
-                    <TableHead>{s.status}</TableHead>
-                    <TableHead>{s.createdAt}</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {alerts.slice(0, 10).map((a) => (
-                    <TableRow key={a.id}>
-                      <TableCell className="font-medium">{alertTitle(a)}</TableCell>
-                      <TableCell>
-                        <Badge
-                          variant={
-                            a.severity === 'high'
-                              ? 'destructive'
-                              : a.severity === 'medium'
-                                ? 'warning'
-                                : 'outline'
-                          }
-                        >
-                          {severityLabel(a.severity)}
-                        </Badge>
-                      </TableCell>
-                      <TableCell>{statusLabel(a.status)}</TableCell>
-                      <TableCell>
-                        {a.created_at ? fmtDate(a.created_at, timeZone) : '—'}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-        </>,
-      )}
+        </CardContent>
+      </Card>
+
+      {showAdvanced ? (
+        <>
 
       {section(
         'dark_pattern_impact',
@@ -1283,6 +1214,49 @@ export function ProcessMiningPremium({
         ) : (
           <>
             <p className="text-sm text-muted-foreground">{s.darkNote}</p>
+            <div className="space-y-2 rounded-md border p-3 text-sm">
+              <p className="font-medium">
+                {s.darkSummary
+                  .replace('{total}', String(darkQ.data.summary.total))
+                  .replace('{unreviewed}', String(darkQ.data.summary.unreviewed))
+                  .replace('{confirmed}', String(darkQ.data.summary.confirmed))
+                  .replace('{dismissed}', String(darkQ.data.summary.dismissed))
+                  .replace(
+                    '{falsePositive}',
+                    String(darkQ.data.summary.false_positive),
+                  )}
+              </p>
+              {darkQ.data.summary.evaluated > 0 ? (
+                <p className="text-muted-foreground">
+                  {s.darkConfirmedMapping
+                    .replace('{evaluated}', String(darkQ.data.summary.evaluated))
+                    .replace('{unreviewed}', String(darkQ.data.summary.unreviewed))
+                    .replace('{confirmed}', String(darkQ.data.summary.confirmed))
+                    .replace(
+                      '{mapped}',
+                      String(darkQ.data.summary.evaluated_mapped_to_step),
+                    )
+                    .replace(
+                      '{unmapped}',
+                      String(darkQ.data.summary.evaluated_unmapped_to_step),
+                    )}
+                </p>
+              ) : null}
+              {darkQ.data.summary.unreviewed > 0 ? (
+                <>
+                  <p className="font-medium">{s.darkPendingTitle}</p>
+                  <p className="text-muted-foreground">
+                    {s.darkPendingBody.replace(
+                      '{count}',
+                      String(darkQ.data.summary.unreviewed),
+                    )}
+                  </p>
+                  <Button asChild variant="outline" size="sm">
+                    <Link to="/app/findings">{s.reviewFindings}</Link>
+                  </Button>
+                </>
+              ) : null}
+            </div>
             <dl className="grid gap-2 text-sm md:grid-cols-2">
               <div>
                 <dt className="text-muted-foreground">{s.avgOrderValue}</dt>
@@ -1300,13 +1274,20 @@ export function ProcessMiningPremium({
               </div>
             </dl>
             {darkQ.data.items.length === 0 ? (
-              <EmptyState message={s.noDarkItems} />
+              <EmptyState
+                message={
+                  darkQ.data.summary.total === 0
+                    ? s.darkNoFindings
+                    : s.noDarkItems
+                }
+              />
             ) : (
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
                     <TableRow>
                       <TableHead>{s.finding}</TableHead>
+                      <TableHead>{s.darkStatus}</TableHead>
                       <TableHead>{s.matchedStep}</TableHead>
                       <TableHead>{s.reachedStep}</TableHead>
                       <TableHead>{s.droppedAfter}</TableHead>
@@ -1321,15 +1302,26 @@ export function ProcessMiningPremium({
                           {findingTitle(item.title)}
                         </TableCell>
                         <TableCell>
-                          {item.matched_step ? act(item.matched_step) : '—'}
+                          <Badge variant={item.is_preliminary ? 'warning' : 'success'}>
+                            {item.is_preliminary ? s.darkPreliminary : s.darkConfirmed}
+                          </Badge>
+                          <span className="mt-1 block text-xs text-muted-foreground">
+                            {s.darkConfidence.replace(
+                              '{confidence}',
+                              String(item.confidence),
+                            )}
+                          </span>
                         </TableCell>
-                        <TableCell>{item.cases_reached_step}</TableCell>
-                        <TableCell>{item.cases_dropped_after_step}</TableCell>
+                        <TableCell>
+                          {item.matched_step ? act(item.matched_step) : s.unmappedStep}
+                        </TableCell>
+                        <TableCell>{item.cases_reached_step ?? '—'}</TableCell>
+                        <TableCell>{item.cases_dropped_after_step ?? '—'}</TableCell>
                         <TableCell>{pct(item.drop_rate_after_step)}</TableCell>
                         <TableCell>
                           {item.revenue_at_risk_estimate === null
                             ? '—'
-                            : fmtVnd(Math.round(item.revenue_at_risk_estimate))}
+                            : `${fmtVnd(Math.round(item.revenue_at_risk_estimate))}${item.is_preliminary ? ` (${s.preliminaryShort})` : ''}`}
                         </TableCell>
                       </TableRow>
                     ))}

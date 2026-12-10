@@ -1462,16 +1462,18 @@ def _revenue_value(attributes: dict) -> float | None:
 async def dark_pattern_impact(
     db: AsyncSession, organization_id: uuid.UUID, website_id: uuid.UUID
 ) -> dict:
-    """Confirmed findings joined to the process step their page
-    URL points at (premium): cases reaching that step, cases
-    dropping after it (reached the step, never completed the
-    order), and an estimated revenue at risk.
+    """Confirmed and unreviewed findings joined to the process step
+    their page URL points at (premium): cases reaching that step,
+    cases dropping after it (reached the step, never completed the
+    order), and an estimated revenue at risk. Unreviewed findings
+    are a preliminary assessment, never presented as certain;
+    dismissed and false-positive findings are excluded.
 
     Average order value comes ONLY from ``revenue`` / ``amount`` /
     ``value`` attributes on Order Completed events; with no such
     data it — and the revenue estimate — is ``null``. This is
-    co-location of a confirmed finding with a step, never proof
-    the pattern caused the drop-off."""
+    co-location of a finding with a step, never proof the pattern
+    caused the drop-off."""
     await website_service.get_website(db, organization_id, website_id)
     await require_premium(db, organization_id)
     events = await _website_events(db, organization_id, website_id)
@@ -1489,7 +1491,7 @@ async def dark_pattern_impact(
     revenue_values = list(revenue_by_case.values())
     average_order_value = statistics.mean(revenue_values) if revenue_values else None
 
-    findings = list(
+    all_findings = list(
         (
             await db.execute(
                 select(Finding)
@@ -1497,20 +1499,57 @@ async def dark_pattern_impact(
                 .where(
                     Finding.organization_id == organization_id,
                     DetectionRun.website_id == website_id,
-                    Finding.status == FindingStatus.CONFIRMED,
                 )
             )
         ).scalars()
     )
+    findings = [
+        finding
+        for finding in all_findings
+        if finding.status in (FindingStatus.CONFIRMED, FindingStatus.UNREVIEWED)
+    ]
     links = dark_pattern_links(findings, {"by_total_wait": []}, {"skipped_steps": []})
     step_by_finding = {link["finding_id"]: link["matched_step"] for link in links}
+    confirmed_findings = [
+        finding for finding in findings if finding.status == FindingStatus.CONFIRMED
+    ]
+    confirmed_mapped = sum(
+        1
+        for finding in confirmed_findings
+        if step_by_finding.get(str(finding.id)) is not None
+    )
+    evaluated_mapped = sum(
+        1 for finding in findings if step_by_finding.get(str(finding.id)) is not None
+    )
+    summary = {
+        "total": len(all_findings),
+        "unreviewed": sum(
+            1 for finding in all_findings if finding.status == FindingStatus.UNREVIEWED
+        ),
+        "confirmed": len(confirmed_findings),
+        "evaluated": len(findings),
+        "dismissed": sum(
+            1 for finding in all_findings if finding.status == FindingStatus.DISMISSED
+        ),
+        "false_positive": sum(
+            1
+            for finding in all_findings
+            if finding.status == FindingStatus.FALSE_POSITIVE
+        ),
+        "confirmed_mapped_to_step": confirmed_mapped,
+        "confirmed_unmapped_to_step": len(confirmed_findings) - confirmed_mapped,
+        "evaluated_mapped_to_step": evaluated_mapped,
+        "evaluated_unmapped_to_step": len(findings) - evaluated_mapped,
+    }
 
     items: list[dict] = []
     for finding in findings:
         step = step_by_finding.get(str(finding.id))
         if step is None:
-            reached = 0
-            dropped = 0
+            # Unknown, not zero: this page could not be tied to a
+            # process step, so reach/drop/revenue cannot be computed.
+            reached = None
+            dropped = None
         else:
             reached = 0
             dropped = 0
@@ -1530,29 +1569,44 @@ async def dark_pattern_impact(
                 "title": finding.title,
                 "category": finding.category.value,
                 "severity": finding.severity.value,
+                "status": finding.status.value,
+                "confidence": finding.confidence,
+                "is_preliminary": finding.status == FindingStatus.UNREVIEWED,
                 "page_url": finding.page_url,
                 "matched_step": step,
                 "cases_reached_step": reached,
                 "cases_dropped_after_step": dropped,
-                "drop_rate_after_step": dropped / reached if reached else None,
+                "drop_rate_after_step": (
+                    dropped / reached if reached and dropped is not None else None
+                ),
                 "average_order_value": average_order_value,
                 "revenue_at_risk_estimate": (
-                    dropped * average_order_value if average_order_value is not None else None
+                    dropped * average_order_value
+                    if dropped is not None and average_order_value is not None
+                    else None
                 ),
             }
         )
-    items.sort(key=lambda i: (-i["cases_dropped_after_step"], i["title"]))
+    items.sort(
+        key=lambda i: (
+            -(i["cases_dropped_after_step"] or 0),
+            i["is_preliminary"],
+            i["title"],
+        )
+    )
     return {
         "organization_id": str(organization_id),
         "website_id": str(website_id),
         "average_order_value": average_order_value,
         "completed_cases_with_revenue": len(revenue_values),
+        "summary": summary,
         "items": items,
         "is_estimate": True,
         "note": (
-            "Estimate only: a confirmed finding is co-located with the "
-            "step its page URL points at; this does not prove the "
-            "pattern caused the drop-off. Revenue at risk = cases "
+            "Estimate only: confirmed and unreviewed findings are "
+            "co-located with the step their page URL points at; "
+            "unreviewed findings are preliminary and this does not "
+            "prove a pattern caused the drop-off. Revenue at risk = cases "
             "dropping after the step × average order value from "
             "revenue/amount/value attributes on Order Completed "
             "events; null when no such revenue data exists."

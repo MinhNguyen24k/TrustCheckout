@@ -851,10 +851,13 @@ export interface DarkPatternImpactItem {
   title: string
   category: string
   severity: string
+  status: string
+  confidence: number
+  is_preliminary: boolean
   page_url: string
   matched_step: string | null
-  cases_reached_step: number
-  cases_dropped_after_step: number
+  cases_reached_step: number | null
+  cases_dropped_after_step: number | null
   drop_rate_after_step: number | null
   average_order_value: number | null
   revenue_at_risk_estimate: number | null
@@ -865,6 +868,18 @@ export interface DarkPatternImpactResult {
   website_id: string
   average_order_value: number | null
   completed_cases_with_revenue: number
+  summary: {
+    total: number
+    unreviewed: number
+    confirmed: number
+    dismissed: number
+    false_positive: number
+    evaluated: number
+    confirmed_mapped_to_step: number
+    confirmed_unmapped_to_step: number
+    evaluated_mapped_to_step: number
+    evaluated_unmapped_to_step: number
+  }
   items: DarkPatternImpactItem[]
   is_estimate: boolean
   note: string
