@@ -58,7 +58,12 @@ class Role(enum.StrEnum):
 #   journey.read (Phase 7 — every role, including Viewer; journey
 #   analytics is read-only, there is nothing to write).
 #   process_mining.read (Phase 8 — every role, including Viewer;
-#   process mining is read-only, there is nothing to write).
+#   the existing mining views are read-only) and
+#   process_mining.manage (batch 26.44 premium features — Owner /
+#   Admin / Analyst; evaluating alerts and creating remediation
+#   tasks writes data, so a Viewer may not). Tracking-key and
+#   step-configuration writes additionally require org.update
+#   (Owner / Admin) in the premium router.
 #   risk.read (Phase 9 — every role, including Viewer) and
 #   risk.compute (Phase 9 — Owner / Admin / Analyst; a Viewer may
 #   read assessments but may not compute one).
@@ -99,6 +104,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "detection.run",
             "journey.read",
             "process_mining.read",
+            "process_mining.manage",
             "risk.read",
             "risk.compute",
             "recommendation.read",
@@ -134,6 +140,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "detection.run",
             "journey.read",
             "process_mining.read",
+            "process_mining.manage",
             "risk.read",
             "risk.compute",
             "recommendation.read",
@@ -164,6 +171,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "detection.run",
             "journey.read",
             "process_mining.read",
+            "process_mining.manage",
             "risk.read",
             "risk.compute",
             "recommendation.read",

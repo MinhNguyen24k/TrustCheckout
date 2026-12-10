@@ -18,6 +18,7 @@ from tests.conftest import (
     create_website,
     login,
     register_verified,
+    set_free_plan_process_mining_level,
     unique_email,
 )
 from tests.test_journey import _import_csv
@@ -74,7 +75,11 @@ def _rows() -> list[tuple[str, str, str, str]]:
     return rows
 
 
-def _setup(client):
+def _setup(client, tmp_path, level=1):
+    # Batch 26.44: the existing mining views are NOT gated by the
+    # premium level, so the exact-count tests run at level 1
+    # (Free, no premium features) unless stated.
+    set_free_plan_process_mining_level(tmp_path, level)
     _, org, _ = authed_org(client)
     website = create_website(client, org["id"])["website"]
     dataset = _import_csv(client, org["id"], website["id"], _rows())
@@ -88,8 +93,8 @@ def _get(client, org_id, website_id, section, **params):
     )
 
 
-def test_dfg_exact_edges_and_totals(client):
-    org, website, _ = _setup(client)
+def test_dfg_exact_edges_and_totals(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path)
     response = _get(client, org["id"], website["id"], "dfg")
     assert response.status_code == 200, response.text
     body = response.json()
@@ -133,8 +138,8 @@ def test_dfg_exact_edges_and_totals(client):
     assert body["method"]["engine"].startswith("PM4Py ")
 
 
-def test_variants_exact_sequences_and_counts(client):
-    org, website, _ = _setup(client)
+def test_variants_exact_sequences_and_counts(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path)
     body = _get(client, org["id"], website["id"], "variants").json()
     variants = {tuple(v["activities"]): v for v in body["variants"]}
     assert len(variants) == 8
@@ -157,8 +162,8 @@ def test_variants_exact_sequences_and_counts(client):
     assert sum(v["trace_count"] for v in body["variants"]) == 10
 
 
-def test_bottlenecks_slowest_first_with_exact_medians(client):
-    org, website, _ = _setup(client)
+def test_bottlenecks_slowest_first_with_exact_medians(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path)
     body = _get(client, org["id"], website["id"], "bottlenecks").json()
     ranked = [(t["from_activity"], t["to_activity"]) for t in body["bottlenecks"]["transitions"]]
     assert ranked == [
@@ -188,8 +193,8 @@ def test_bottlenecks_slowest_first_with_exact_medians(client):
     assert body["bottlenecks"]["total_transitions"] == 20
 
 
-def test_conformance_overall_and_per_case_fitness(client):
-    org, website, _ = _setup(client)
+def test_conformance_overall_and_per_case_fitness(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path)
     body = _get(client, org["id"], website["id"], "conformance").json()
     conformance = body["conformance"]
     assert conformance["reference_model"]["steps"] == [
@@ -238,8 +243,8 @@ def test_conformance_overall_and_per_case_fitness(client):
     assert ("missing_step", "Payment Initiated") in c10_types
 
 
-def test_dataset_scoped_endpoints_match_website_scoped(client):
-    org, website, dataset = _setup(client)
+def test_dataset_scoped_endpoints_match_website_scoped(client, tmp_path):
+    org, website, dataset = _setup(client, tmp_path)
     for section in ("dfg", "variants", "bottlenecks", "conformance", "case-times"):
         response = client.get(
             f"/api/v1/organizations/{org['id']}/datasets/{dataset['id']}/process-mining/{section}"
@@ -257,7 +262,8 @@ def test_dataset_scoped_endpoints_match_website_scoped(client):
     )
 
 
-def test_empty_website_returns_empty_mining_not_fabricated(client):
+def test_empty_website_returns_empty_mining_not_fabricated(client, tmp_path):
+    set_free_plan_process_mining_level(tmp_path, 1)
     _, org, _ = authed_org(client)
     website = create_website(client, org["id"])["website"]
     dfg = _get(client, org["id"], website["id"], "dfg").json()
@@ -283,8 +289,8 @@ def test_empty_website_returns_empty_mining_not_fabricated(client):
     assert bottlenecks["bottlenecks"]["slowest_transition"] is None
 
 
-def test_date_range_filter_and_inverted_range(client):
-    org, website, _ = _setup(client)
+def test_date_range_filter_and_inverted_range(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path)
     # Only the 10:00–11:59 window: c01 (5 events) + c02 (4 events).
     body = _get(
         client,
@@ -307,8 +313,8 @@ def test_date_range_filter_and_inverted_range(client):
     assert bad.status_code == 422
 
 
-def test_session_timeout_split_changes_traces(client):
-    org, website, _ = _setup(client)
+def test_session_timeout_split_changes_traces(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path)
     # A 1-minute timeout splits a case whenever the gap *exceeds* 60s;
     # gaps of exactly 60s stay in the same trace (Phase 7 rule), so
     # the 10 cases become 23 traces with 7 transitions between them.
@@ -319,8 +325,8 @@ def test_session_timeout_split_changes_traces(client):
     assert body["scope"]["session_timeout_minutes"] == 1
 
 
-def test_process_mining_requires_auth_viewer_can_read_and_cross_org_is_404(client):
-    org, website, _ = _setup(client)
+def test_process_mining_requires_auth_viewer_can_read_and_cross_org_is_404(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path)
     assert _get(client, org["id"], website["id"], "dfg").status_code == 200
     # Viewer of the same org can read.
     viewer_email = unique_email("viewer")
@@ -344,8 +350,8 @@ def test_process_mining_requires_auth_viewer_can_read_and_cross_org_is_404(clien
     assert _get(client, org["id"], website["id"], "dfg").status_code == 401
 
 
-def test_overview_process_mining_count_is_distinct_cases(client):
-    org, website, _ = _setup(client)
+def test_overview_process_mining_count_is_distinct_cases(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path)
     response = client.get(f"/api/v1/organizations/{org['id']}/overview")
     assert response.status_code == 200, response.text
     assert response.json()["modules"]["process_mining"] == {
@@ -356,8 +362,8 @@ def test_overview_process_mining_count_is_distinct_cases(client):
     }
 
 
-def test_conformance_skipped_steps_exact_counts(client):
-    org, website, _ = _setup(client)
+def test_conformance_skipped_steps_exact_counts(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path)
     conformance = _get(client, org["id"], website["id"], "conformance").json()["conformance"]
     # Missing-step counts over the 10 fixture cases, computed by hand
     # from PLAN: Product Viewed is in every case; Added to Cart is
@@ -377,8 +383,8 @@ def test_conformance_skipped_steps_exact_counts(client):
     assert conformance["repeat_summary"] == []
 
 
-def test_repeat_summary_aggregates_extra_occurrences(client):
-    org, website, _ = _setup(client)
+def test_repeat_summary_aggregates_extra_occurrences(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path)
     rows = [
         ("d01-0", "d01", "Product Viewed", "2026-11-03T10:00:00Z"),
         ("d01-1", "d01", "Added to Cart", "2026-11-03T10:01:00Z"),
@@ -416,8 +422,8 @@ def test_repeat_summary_aggregates_extra_occurrences(client):
     ]
 
 
-def test_case_times_exact_histogram_and_averages(client):
-    org, website, _ = _setup(client)
+def test_case_times_exact_histogram_and_averages(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path)
     body = _get(client, org["id"], website["id"], "case-times").json()
     assert body["dataset_id"] is None
     case_times = body["case_times"]
@@ -439,7 +445,8 @@ def test_case_times_exact_histogram_and_averages(client):
     assert sum(b["count"] for b in case_times["bins"]) == 10
 
 
-def test_case_times_empty_website_returns_nulls(client):
+def test_case_times_empty_website_returns_nulls(client, tmp_path):
+    set_free_plan_process_mining_level(tmp_path, 1)
     _, org, _ = authed_org(client)
     website = create_website(client, org["id"])["website"]
     case_times = _get(client, org["id"], website["id"], "case-times").json()["case_times"]
@@ -465,8 +472,8 @@ def _perfect_rows() -> list[tuple[str, str, str, str]]:
     return rows
 
 
-def test_compare_two_datasets_flags(client):
-    org, website, dataset_a = _setup(client)
+def test_compare_two_datasets_flags(client, tmp_path):
+    org, website, dataset_a = _setup(client, tmp_path)
     dataset_b = _import_csv(client, org["id"], website["id"], _perfect_rows())
     response = client.get(
         f"/api/v1/organizations/{org['id']}/websites/{website['id']}/process-mining/compare",
@@ -516,7 +523,7 @@ def test_compare_two_datasets_flags(client):
     assert variants["better"] == "b"  # fewer variants = more standardised
 
 
-def test_compare_rejects_same_dataset_and_foreign_dataset(client):
+def test_compare_rejects_same_dataset_and_foreign_dataset(client, tmp_path):
     # Foreign dataset first, in its own org (the Free plan allows
     # only one website per org, so a second website cannot live in
     # the test org).
@@ -524,7 +531,7 @@ def test_compare_rejects_same_dataset_and_foreign_dataset(client):
     other_website = create_website(client, other_org["id"])["website"]
     foreign = _import_csv(client, other_org["id"], other_website["id"], _perfect_rows())
     # Then the org under test — _setup logs in as its owner.
-    org, website, dataset_a = _setup(client)
+    org, website, dataset_a = _setup(client, tmp_path)
     base = f"/api/v1/organizations/{org['id']}/websites/{website['id']}/process-mining/compare"
     same = client.get(
         base,
@@ -536,3 +543,45 @@ def test_compare_rejects_same_dataset_and_foreign_dataset(client):
         params={"dataset_a_id": dataset_a["id"], "dataset_b_id": foreign["id"]},
     )
     assert cross.status_code == 404
+
+
+def test_existing_process_mining_not_gated_at_level_1(client, tmp_path):
+    """Batch 26.44: the premium level gates only the NEW premium
+    features. Every existing view — website- and dataset-scoped,
+    including compare — works at level 1 (Free)."""
+    org, website, dataset = _setup(client, tmp_path, level=1)
+    base = f"/api/v1/organizations/{org['id']}/websites/{website['id']}/process-mining"
+    for section in (
+        "dfg",
+        "variants",
+        "bottlenecks",
+        "case-times",
+        "insights",
+        "conformance",
+    ):
+        assert client.get(f"{base}/{section}").status_code == 200, section
+    ds = f"/api/v1/organizations/{org['id']}/datasets/{dataset['id']}/process-mining"
+    for section in (
+        "dfg",
+        "variants",
+        "bottlenecks",
+        "case-times",
+        "insights",
+        "conformance",
+    ):
+        assert client.get(f"{ds}/{section}").status_code == 200, section
+    # Compare passes any gate too (same-dataset compare is 422,
+    # not 403), and a real two-dataset compare succeeds at level 1.
+    assert (
+        client.get(
+            f"{base}/compare",
+            params={"dataset_a_id": dataset["id"], "dataset_b_id": dataset["id"]},
+        ).status_code
+        == 422
+    )
+    dataset_b = _import_csv(client, org["id"], website["id"], _perfect_rows())
+    compare = client.get(
+        f"{base}/compare",
+        params={"dataset_a_id": dataset["id"], "dataset_b_id": dataset_b["id"]},
+    )
+    assert compare.status_code == 200, compare.text

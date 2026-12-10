@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import time
 
+from tests.conftest import set_free_plan_process_mining_level
 from tests.test_risk import _setup
 
 # Generous upper bound per single endpoint call on the fixture
@@ -35,7 +36,8 @@ def _timed(client, label, method, url, **kwargs):
     return response, elapsed
 
 
-def test_heavy_endpoints_on_fixture_data(client, monkeypatch):
+def test_heavy_endpoints_on_fixture_data(client, tmp_path, monkeypatch):
+    set_free_plan_process_mining_level(tmp_path, 1)  # existing views ungated (26.44)
     """Time the heaviest read/compute endpoints on the shared
     fixture (10 findings, 30 events, 10 cases)."""
     org, website, job, dataset, _ = _setup(client, monkeypatch)

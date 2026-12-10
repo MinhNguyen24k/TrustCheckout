@@ -16,12 +16,14 @@ import type {
   BrowserScanReport,
   BrowserScanResult,
   ChatReply,
+  DarkPatternImpactResult,
   Dataset,
   DetectionRun,
   Entitlements,
   EventRow,
   Finding,
   FunnelResponse,
+  JourneySegmentsResult,
   ImportJob,
   Member,
   ModuleStatus,
@@ -33,12 +35,19 @@ import type {
   PaymentOrder,
   PaymentProvider,
   Plan,
+  ProcessAlertsEvaluateResult,
+  ProcessAlertsResult,
+  ProcessPremiumOverview,
+  ProcessRemediationResult,
+  ProcessSimulationResult,
+  ProcessStepConfig,
   PublicTopic,
   Recommendation,
   Report,
   RiskAssessment,
   SessionRow,
   Subscription,
+  TrackingKeyCreated,
   User,
   Website,
 } from './types'
@@ -515,6 +524,96 @@ export const processMiningApi = {
       api.get(
         `/organizations/${orgId}/websites/${websiteId}/process-mining/compare`,
         { params: { dataset_a_id: datasetAId, dataset_b_id: datasetBId, ...params } },
+      ),
+    ),
+
+  /* Premium features (batch 26.44): NEW features gated by the plan
+   * level; below-level calls return 403, so the UI must only call
+   * these when the overview says the feature is unlocked. The
+   * overview itself is available at every level. */
+  premiumOverview: (orgId: string, websiteId: string) =>
+    req<ProcessPremiumOverview>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/overview`,
+      ),
+    ),
+  createTrackingKey: (orgId: string, websiteId: string) =>
+    req<TrackingKeyCreated>(() =>
+      api.post(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/tracking-key`,
+        {},
+      ),
+    ),
+  revokeTrackingKey: (orgId: string, websiteId: string) =>
+    req<{ revoked: boolean }>(() =>
+      api.delete(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/tracking-key`,
+      ),
+    ),
+  evaluateAlerts: (orgId: string, websiteId: string) =>
+    req<ProcessAlertsEvaluateResult>(() =>
+      api.post(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/alerts/evaluate`,
+        {},
+      ),
+    ),
+  listAlerts: (orgId: string, websiteId: string) =>
+    req<ProcessAlertsResult>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/alerts`,
+      ),
+    ),
+  updateStepConfigs: (
+    orgId: string,
+    websiteId: string,
+    stepConfigs: {
+      activity: string
+      sla_minutes?: number | null
+      cost_per_case?: number | null
+      owner_user_id?: string | null
+      sort_order?: number
+      is_standard?: boolean
+    }[],
+  ) =>
+    req<{ step_configs: ProcessStepConfig[] }>(() =>
+      api.put(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/step-configs`,
+        { step_configs: stepConfigs },
+      ),
+    ),
+  journeySegments: (orgId: string, websiteId: string) =>
+    req<JourneySegmentsResult>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/journey-segments`,
+      ),
+    ),
+  simulation: (
+    orgId: string,
+    websiteId: string,
+    body: {
+      from_activity: string
+      to_activity: string
+      wait_reduction_percent: number
+      remove_repeats: boolean
+    },
+  ) =>
+    req<ProcessSimulationResult>(() =>
+      api.post(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/simulation`,
+        body,
+      ),
+    ),
+  remediation: (orgId: string, websiteId: string, dueInDays: number) =>
+    req<ProcessRemediationResult>(() =>
+      api.post(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/remediation`,
+        { due_in_days: dueInDays },
+      ),
+    ),
+  darkPatternImpact: (orgId: string, websiteId: string) =>
+    req<DarkPatternImpactResult>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/dark-pattern-impact`,
       ),
     ),
 }

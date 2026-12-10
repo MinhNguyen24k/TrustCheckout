@@ -1,37 +1,20 @@
-# Batch 26.41 — Thông báo giao việc khuyến nghị (email + trong web)
+# Batch 26.44 — Tính năng cao cấp mới trong Khai phá quy trình
 
-Alan phát hiện giao việc khuyến nghị mà người được giao không thấy
-thông báo, và ô Người phụ trách chỉ hiện "Chưa giao".
+## Đính chính batch 26.43
+- Gỡ hoàn toàn khóa theo gói khỏi tính năng Process Mining hiện có: mọi tab (Tổng quan, Sơ đồ, Điểm nghẽn, Nhân sự, Tuân thủ, So sánh) dùng được ở mọi gói.
+- Mức gói (admin chỉnh được) nay chỉ áp cho tính năng MỚI cao cấp: mức 2 thu dữ liệu tự động + cảnh báo; mức 3 thêm hành trình theo nhóm/phiên, quy trình chuẩn/SLA/chi phí/người chịu trách nhiệm, mô phỏng; mức 4 thêm khắc phục giao việc + tác động dark pattern.
 
-## Thay đổi
-
-- **Email**: khi assignee thay đổi sang người mới, gửi email cho
-  người được giao gồm tên khuyến nghị, website, hạn hoàn thành
-  (nếu có) và liên kết trang Khuyến nghị. Mẫu thư VI/EN mới
-  `recommendation_assigned`. Không gửi khi bỏ giao hoặc giao lại
-  cùng người. Best-effort sau khi commit: email lỗi không làm hỏng
-  thao tác giao việc. Đây là thư giao việc trực tiếp nên không phụ
-  thuộc công tắc thông báo của tổ chức.
-- **Thông báo trong web**: bảng mới `user_notifications`
-  (migration `0024_user_notifications`), API
-  `GET /api/v1/notifications`, `POST /notifications/{id}/read`,
-  `POST /notifications/read-all`. Chuông trên thanh trên cùng hiện
-  số chưa đọc, danh sách thông báo, bấm để mở trang Khuyến nghị và
-  đánh dấu đã đọc; có "Đánh dấu tất cả đã đọc". Thông báo tạo
-  trong cùng giao dịch với thao tác giao việc.
-- **Ô Người phụ trách**: thay dropdown Radix trong hộp thoại chi
-  tiết (không hiện danh sách thành viên) bằng ô chọn gốc của trình
-  duyệt, hiện tên (email) — vai trò của từng thành viên tổ chức,
-  kèm trạng thái đang tải / lỗi tải danh sách.
-- Sửa một assertion test cũ (batch 26.31 đã dịch tiêu đề finding
-  sang tiếng Việt nhưng test còn kỳ vọng tiêu đề tiếng Anh).
+## Tính năng mới (tab Cao cấp)
+- Thu dữ liệu tự động: khóa gắn website (website phải xác nhận sở hữu), snippet gửi sự kiện về, dedupe, kiểm tra tên miền.
+- Cảnh báo điểm nghẽn/SLA/hoàn tiền/rớt bước từ dữ liệu thật + thông báo chuông.
+- Hành trình theo thiết bị/nguồn/khu vực/sản phẩm, phiên rớt xem timeline sự kiện (không phải video).
+- Quy trình chuẩn: SLA, chi phí, người chịu trách nhiệm từng bước.
+- Mô phỏng giảm chờ/bỏ lặp, ước tính thời gian/chi phí từ dữ liệu thật.
+- Khắc phục: tạo việc giao người, đặt hạn, thông báo.
+- Dark pattern nối bước rớt; doanh thu có thể mất chỉ tính khi có dữ liệu doanh thu thật, ghi rõ ước tính.
 
 ## Kiểm chứng
-
-- `pytest tests/test_recommendations.py tests/test_recommendation_service.py tests/test_email.py` — 60 passed (gồm test mới: giao người mới có email + thông báo trong web + đánh dấu đã đọc; giao lại cùng người/bỏ giao không gửi; SMTP lỗi không hỏng giao việc).
-- Migration chạy `alembic upgrade head` trên SQLite tạm tới `0024_user_notifications`, bảng/cột đúng. Chưa chạy trên PostgreSQL thật; Render tự chạy `alembic upgrade head` khi deploy.
-- Ruff sạch. Frontend `tsc -b` + `vite build` pass (dist đã xóa), oxlint 0 errors (1 warning cũ ở i18n.tsx).
-- Chưa kiểm chứng live/trình duyệt.
-
-Giữ nguyên các batch 26.35–26.40 chưa push; một số file frontend
-trong zip này đã gồm phần thay đổi của các batch đó.
+- Backend: test_process_premium 10/10; process mining/admin plans/billing liên quan pass (1 fail cũ do .env SePay local); ruff sạch.
+- Frontend: tsc + vite build pass, oxlint 0 lỗi.
+- Chưa kiểm chứng live/PostgreSQL thật. Migration 0025+0026 chưa push, Render tự chạy alembic upgrade head khi deploy.
+- Giữ nguyên thay đổi 26.35-26.42 chưa push; zip này chứa file của 26.43 (đã sửa ngữ nghĩa) + 26.44, giải nén đè lên bản sao git như thường lệ, không cần áp zip 26.43 riêng.

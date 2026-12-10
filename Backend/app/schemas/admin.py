@@ -44,6 +44,9 @@ class PlanCreateRequest(BaseModel):
     max_organizations: int | None = Field(default=None, ge=0)
     # Browser scans per month (batch #23); null = unlimited.
     max_browser_scans_per_month: int | None = Field(default=None, ge=0)
+    # Process Mining premium level 1-4 (batch 26.44; gates
+    # only the new premium features, never the existing views).
+    process_mining_level: int = Field(default=1, ge=1, le=4)
     description: str = Field(min_length=1, max_length=500)
     features: list[str] = Field(default_factory=list)
 
@@ -62,6 +65,9 @@ class PlanUpdateRequest(BaseModel):
     # Batch 26.29: setting True makes this the single featured
     # ("best value") plan and clears the flag on every other plan.
     is_featured: bool | None = None
+    # Process Mining premium level 1-4 (batch 26.44; gates
+    # only the new premium features, never the existing views).
+    process_mining_level: int | None = Field(default=None, ge=1, le=4)
 
 
 class AdminPlanResponse(BaseModel):
@@ -81,6 +87,7 @@ class AdminPlanResponse(BaseModel):
     features: list[str]
     is_sample: bool
     is_featured: bool = False
+    process_mining_level: int = 1
 
 
 class AdminCreateOrganizationWithPlanRequest(BaseModel):

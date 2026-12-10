@@ -21,6 +21,7 @@ import type { DfgDiagramActivity, DfgDiagramEdge, DfgWaitStats } from '@/compone
 import { DottedChart } from '@/components/DottedChart'
 import type { DottedEvent } from '@/components/DottedChart'
 import { CaseTimeline } from '@/components/CaseTimeline'
+import { ProcessMiningPremium } from '@/components/ProcessMiningPremium'
 import { Badge } from '@/components/ui/misc'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -44,7 +45,7 @@ import {
 const STRINGS: Record<Lang, Record<string, string>> = {
   vi: {
     title: 'Khai phá quy trình',
-    tabOverview: 'Tổng quan', tabDiagram: 'Sơ đồ quy trình', tabBottlenecks: 'Điểm nghẽn & lặp lại', tabPeople: 'Nhân sự & bàn giao', tabConformance: 'Tuân thủ & đơn hàng', tabCompare: 'So sánh trước/sau',
+    tabOverview: 'Tổng quan', tabDiagram: 'Sơ đồ quy trình', tabBottlenecks: 'Điểm nghẽn & lặp lại', tabPeople: 'Nhân sự & bàn giao', tabConformance: 'Tuân thủ & đơn hàng', tabCompare: 'So sánh trước/sau', tabPremium: 'Cao cấp',
     desc: 'Vòng đời đơn từ xem sản phẩm tới giao hàng, hoàn tiền và hỗ trợ: điểm nghẽn, lặp lại, nhân sự và độ phù hợp quy trình chuẩn.',
     pickWebsite: 'Chọn website',
     dataset: 'Bộ dữ liệu (không bắt buộc)',
@@ -189,7 +190,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   },
   en: {
     title: 'Process Mining',
-    tabOverview: 'Overview', tabDiagram: 'Process diagram', tabBottlenecks: 'Bottlenecks & repeats', tabPeople: 'Staff & handovers', tabConformance: 'Conformance & cases', tabCompare: 'Before/after comparison',
+    tabOverview: 'Overview', tabDiagram: 'Process diagram', tabBottlenecks: 'Bottlenecks & repeats', tabPeople: 'Staff & handovers', tabConformance: 'Conformance & cases', tabCompare: 'Before/after comparison', tabPremium: 'Premium',
     desc: 'Order lifecycle from product view to delivery, refunds and support: bottlenecks, repeats, staff and conformance.',
     pickWebsite: 'Choose a website',
     dataset: 'Dataset (optional)',
@@ -685,13 +686,16 @@ export function ProcessMiningPage() {
     lang === 'vi' ? (FINDING_TITLE_VI[title] ?? title) : title
   const fmtFitness = (v: number) => `${(v * 100).toFixed(1)}%`
   const { org, orgsLoading } = useOrg()
+  // Batch 26.44: every existing mining analysis is available on
+  // every plan; the plan level only gates the NEW premium features
+  // in the Premium tab (see ProcessMiningPremium).
   const timeZone = useOrgTimezone()
   const { data: websites } = useWebsites()
 
   const [selected, setSelected] = useState<string | null>(null)
   const websiteId = selected ?? websites?.[0]?.id ?? null
   const [datasetId, setDatasetId] = useState<string>('')
-  const [tab, setTab] = useState<'overview' | 'diagram' | 'bottlenecks' | 'people' | 'conformance' | 'compare'>('overview')
+  const [tab, setTab] = useState<'overview' | 'diagram' | 'bottlenecks' | 'people' | 'conformance' | 'compare' | 'premium'>('overview')
 
   // Bottleneck filters (F) — client-side only; the backend already
   // returns count + median/mean for every transition.
@@ -1165,8 +1169,6 @@ export function ProcessMiningPage() {
 
       {!websiteId ? (
         <EmptyState message={s.noWebsite} />
-      ) : !hasData ? (
-        <EmptyState message={s.noData} />
       ) : (
         <>
           <div className="mb-6 flex gap-1 overflow-x-auto border-b" role="tablist" aria-label={s.title}>
@@ -1177,6 +1179,7 @@ export function ProcessMiningPage() {
               ['people', s.tabPeople],
               ['conformance', s.tabConformance],
               ['compare', s.tabCompare],
+              ['premium', s.tabPremium],
             ] as const).map(([key, label]) => (
               <button
                 key={key}
@@ -1194,6 +1197,21 @@ export function ProcessMiningPage() {
               </button>
             ))}
           </div>
+          {tab === 'premium' ? (
+            <ProcessMiningPremium
+              key={websiteId}
+              orgId={org.id}
+              websiteId={websiteId}
+              transitions={transitions}
+              activities={activities.map((a) => a.activity)}
+              act={act}
+              findingTitle={findingTitle}
+              timeZone={timeZone}
+            />
+          ) : !hasData ? (
+            <EmptyState message={s.noData} />
+          ) : (
+          <>
           {tab === 'overview' && (
           <>
           <div className="mb-6 grid gap-4 md:grid-cols-4">
@@ -1985,6 +2003,8 @@ export function ProcessMiningPage() {
               )}
             </CardContent>
           </Card>
+          )}
+          </>
           )}
         </>
       )}

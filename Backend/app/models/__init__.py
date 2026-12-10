@@ -43,6 +43,11 @@ from app.models.identity import (  # noqa: F401
     User,
 )
 from app.models.notifications import UserNotification  # noqa: F401
+from app.models.process_premium import (  # noqa: F401
+    ProcessAlert,
+    ProcessStepConfig,
+    TrackingKey,
+)
 from app.models.recommendations import (  # noqa: F401
     Recommendation,
     RecommendationHistory,
@@ -112,4 +117,7 @@ __all__ = [
     "EmailLogStatus",
     "AdminActionLog",
     "UserNotification",
+    "TrackingKey",
+    "ProcessStepConfig",
+    "ProcessAlert",
 ]

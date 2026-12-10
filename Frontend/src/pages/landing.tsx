@@ -21,6 +21,7 @@ import { useAuth } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import { landingCopy } from '@/lib/landingCopy'
 import { isCountFeature, planDescription } from '@/lib/planDisplay'
+import { processMiningLevelLabel } from '@/lib/processMiningLevel'
 import { useTheme } from '@/lib/theme'
 import type { Plan } from '@/lib/types'
 import { PublicChatWidget } from '@/components/chat'
@@ -168,8 +169,12 @@ function Pricing({ c, lang }: { c: (typeof landingCopy)['vi']; lang: 'vi' | 'en'
                             : c.browserScansPerMonth
                         }`}
                   </li>
+                  <li className="flex gap-2">
+                    <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />
+                    {processMiningLevelLabel(plan.process_mining_level, lang)}
+                  </li>
                   {plan.features
-                    .filter((f) => !isCountFeature(f))
+                    .filter((f) => !isCountFeature(f) && f !== 'Process mining')
                     .map((f) => (
                       <li key={f} className="flex gap-2 text-muted-foreground">
                         <Check className="mt-0.5 h-4 w-4 flex-none text-teal" />

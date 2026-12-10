@@ -110,6 +110,12 @@ class Plan(Base):
     # "Best value" badge on the pricing page (batch 26.29): admin
     # picks exactly one featured plan; not hardcoded to Growth.
     is_featured: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Process Mining premium level (batch 26.44), admin-editable.
+    # Gates only the NEW premium features: 1 none, 2 automatic
+    # collection + alerts, 3 + journey segments / step config /
+    # simulation, 4 + remediation + dark-pattern impact. The
+    # existing mining views are available at every level.
+    process_mining_level: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
     subscriptions: Mapped[list[Subscription]] = relationship("Subscription", back_populates="plan")
 

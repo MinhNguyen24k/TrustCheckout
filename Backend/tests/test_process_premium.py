@@ -1,0 +1,680 @@
+"""Process Mining premium features (batch 26.44).
+
+The premium level gates only the NEW features (tracking/alerts
+at 2, segments/step-config/simulation at 3, remediation/
+dark-pattern impact at 4); the existing mining views working at
+level 1 is pinned in test_process_mining.py. Numbers asserted
+here come from events seeded/ingested in the test itself.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
+
+from tests.conftest import (
+    authed_org,
+    create_website,
+    login,
+    register_verified,
+    set_free_plan_process_mining_level,
+    unique_email,
+)
+
+BASE_TIME = datetime(2026, 11, 2, 10, 0, tzinfo=UTC)
+
+
+def _setup(client, tmp_path, level=4, verified=True):
+    set_free_plan_process_mining_level(tmp_path, level)
+    _, org, owner_email = authed_org(client)
+    website = create_website(client, org["id"])["website"]
+    if verified:
+        _mark_verified(tmp_path, website["id"])
+    return org, website, owner_email
+
+
+def _base(org, website) -> str:
+    return f"/api/v1/organizations/{org['id']}/websites/{website['id']}/process-mining/premium"
+
+
+def _db(tmp_path) -> Session:
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    return Session(engine)
+
+
+def _mark_verified(tmp_path, website_id: str) -> None:
+    from app.models.website import Website, WebsiteStatus
+
+    with _db(tmp_path) as session:
+        website = session.get(Website, uuid.UUID(website_id))
+        website.status = WebsiteStatus.VERIFIED
+        website.verified_at = datetime.now(UTC)
+        session.commit()
+
+
+def _user_id(tmp_path, email: str) -> str:
+    from app.models.identity import User
+
+    with _db(tmp_path) as session:
+        return str(session.execute(select(User).where(User.email == email)).scalar_one().id)
+
+
+def _seed_events(tmp_path, org, website, rows: list[dict]) -> None:
+    """Insert events directly (dataset + rows). Each row:
+    case_id, activity, minutes offset, optional attributes/page_url."""
+    from app.models.data import Dataset, Event
+
+    with _db(tmp_path) as session:
+        dataset = Dataset(
+            organization_id=uuid.UUID(org["id"]),
+            website_id=uuid.UUID(website["id"]),
+            name="Seeded",
+            source_filename="seeded.csv",
+            total_events=len(rows),
+        )
+        session.add(dataset)
+        session.flush()
+        for index, row in enumerate(rows):
+            session.add(
+                Event(
+                    organization_id=uuid.UUID(org["id"]),
+                    dataset_id=dataset.id,
+                    website_id=uuid.UUID(website["id"]),
+                    event_id=row.get("event_id", f"seed-{index}"),
+                    case_id=row["case_id"],
+                    activity=row["activity"],
+                    timestamp=BASE_TIME + timedelta(minutes=row.get("minutes", 0)),
+                    page_url=row.get("page_url", "https://shop.example.com/x"),
+                    attributes=row.get("attributes", {}),
+                )
+            )
+        session.commit()
+
+
+def _funnel_rows(case: str, steps: list[str], start_minute: int = 0, **kwargs) -> list[dict]:
+    return [
+        {
+            "case_id": case,
+            "activity": step,
+            "minutes": start_minute + index,
+            "attributes": kwargs.get("attributes", {}),
+        }
+        for index, step in enumerate(steps)
+    ]
+
+
+FULL_FUNNEL = [
+    "Product Viewed",
+    "Added to Cart",
+    "Checkout Started",
+    "Payment Initiated",
+    "Order Completed",
+]
+
+
+def test_overview_and_premium_level_gates(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path, level=1)
+    base = _base(org, website)
+    overview = client.get(f"{base}/overview")
+    assert overview.status_code == 200, overview.text
+    body = overview.json()
+    assert body["level"] == 1
+    assert body["features"] == {
+        "tracking": False,
+        "alerts": False,
+        "journey_segments": False,
+        "step_config": False,
+        "simulation": False,
+        "remediation": False,
+        "dark_pattern_impact": False,
+    }
+    assert body["website_verified"] is True
+    assert body["tracking_key"] == {
+        "key_prefix": None,
+        "last_used_at": None,
+        "last_event_at": None,
+    }
+    assert body["recent_alerts"] == []
+    assert body["step_configs"] == []
+    # Every premium feature is really blocked below its level.
+    assert client.post(f"{base}/tracking-key").status_code == 403
+    assert client.get(f"{base}/alerts").status_code == 403
+    assert client.post(f"{base}/alerts/evaluate").status_code == 403
+    assert client.put(f"{base}/step-configs", json={"step_configs": []}).status_code == 403
+    assert client.get(f"{base}/journey-segments").status_code == 403
+    sim = {"from_activity": "Product Viewed", "to_activity": "Added to Cart"}
+    assert client.post(f"{base}/simulation", json=sim).status_code == 403
+    assert client.post(f"{base}/remediation", json={}).status_code == 403
+    assert client.get(f"{base}/dark-pattern-impact").status_code == 403
+
+    set_free_plan_process_mining_level(tmp_path, 2)
+    features = client.get(f"{base}/overview").json()["features"]
+    assert features["tracking"] is True and features["alerts"] is True
+    assert features["journey_segments"] is False
+    assert client.get(f"{base}/journey-segments").status_code == 403
+    assert client.post(f"{base}/remediation", json={}).status_code == 403
+
+    set_free_plan_process_mining_level(tmp_path, 3)
+    features = client.get(f"{base}/overview").json()["features"]
+    assert features["journey_segments"] is True
+    assert features["step_config"] is True
+    assert features["simulation"] is True
+    assert features["remediation"] is False
+    assert client.get(f"{base}/dark-pattern-impact").status_code == 403
+
+    set_free_plan_process_mining_level(tmp_path, 4)
+    assert all(client.get(f"{base}/overview").json()["features"].values())
+
+    # A Viewer may read the overview but may not write keys/config
+    # or trigger alert evaluation/remediation, even at level 4.
+    viewer_email = unique_email("viewer")
+    register_verified(client, viewer_email)
+    add = client.post(
+        f"/api/v1/organizations/{org['id']}/members",
+        json={"email": viewer_email, "role": "viewer"},
+    )
+    assert add.status_code == 201, add.text
+    login(client, viewer_email)
+    assert client.get(f"{base}/overview").status_code == 200
+    assert client.post(f"{base}/tracking-key").status_code == 403
+    assert client.put(f"{base}/step-configs", json={"step_configs": []}).status_code == 403
+    assert client.post(f"{base}/alerts/evaluate").status_code == 403
+    assert client.post(f"{base}/remediation", json={}).status_code == 403
+
+
+def _ingest(client, key, events, **headers):
+    all_headers = {"X-TrustCheckout-Key": key} if key else {}
+    all_headers.update(headers)
+    return client.post("/api/v1/tracking/events", json={"events": events}, headers=all_headers)
+
+
+def test_tracking_key_lifecycle_and_ingest(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path, level=2)
+    base = _base(org, website)
+    created = client.post(f"{base}/tracking-key")
+    assert created.status_code == 201, created.text
+    body = created.json()
+    key = body["tracking_key"]
+    assert key.startswith("tc_live_")
+    assert body["key_prefix"] == key[:16]
+    assert body["endpoint"].endswith("/api/v1/tracking/events")
+    snippet = body["snippet"]
+    assert key in snippet
+    assert "window.trustcheckout" in snippet
+    assert 'track("page_view"' in snippet
+    assert "X-TrustCheckout-Key" in snippet
+
+    overview = client.get(f"{base}/overview").json()
+    assert overview["tracking_key"]["key_prefix"] == key[:16]
+    assert key not in str(overview)  # plain key never shown again
+
+    events = [
+        {
+            "event_id": "t1",
+            "case_id": "case-1",
+            "activity": "page_view",
+            "timestamp": "2026-11-02T10:00:00Z",
+            "page_url": "https://shop.example.com/product/1",
+            "attributes": {"device": "mobile", "source": "google"},
+        },
+        {
+            "event_id": "t2",
+            "case_id": "case-1",
+            "activity": "add_to_cart",
+            "timestamp": "2026-11-02T10:02:00Z",
+            "page_url": "https://www.shop.example.com/cart",
+            "attributes": {"device": "mobile"},
+        },
+    ]
+    assert _ingest(client, "tc_live_wrong", events).status_code == 401
+    assert _ingest(client, None, events).status_code == 401
+    bad_origin = _ingest(client, key, events, Origin="https://evil.example.net")
+    assert bad_origin.status_code == 403
+    bad_page = _ingest(
+        client,
+        key,
+        [{**events[0], "event_id": "tx", "page_url": "https://other.example.net/x"}],
+    )
+    assert bad_page.status_code == 403
+
+    accepted = _ingest(client, key, events, Origin="https://shop.example.com")
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["accepted"] == 2
+    assert accepted.json()["duplicates"] == 0
+
+    again = _ingest(
+        client,
+        key,
+        [
+            *events,
+            {
+                "event_id": "t3",
+                "case_id": "case-1",
+                "activity": "checkout_started",
+                "timestamp": "2026-11-02T10:05:00Z",
+                "page_url": "https://shop.example.com/checkout",
+                "attributes": {},
+            },
+        ],
+    )
+    assert again.json()["accepted"] == 1
+    assert again.json()["duplicates"] == 2
+
+    overview = client.get(f"{base}/overview").json()
+    assert overview["tracking_key"]["last_used_at"] is not None
+    assert overview["tracking_key"]["last_event_at"] is not None
+
+    # Tracked events feed the existing (ungated) mining views,
+    # with activities normalised like CSV import.
+    dfg = client.get(
+        f"/api/v1/organizations/{org['id']}/websites/{website['id']}/process-mining/dfg"
+    ).json()
+    assert dfg["totals"]["total_events"] == 3
+    assert {a["activity"] for a in dfg["dfg"]["activities"]} == {
+        "Product Viewed",
+        "Added to Cart",
+        "Checkout Started",
+    }
+
+    # Rotate: the old key dies, the new one works.
+    rotated = client.post(f"{base}/tracking-key").json()
+    assert rotated["tracking_key"] != key
+    assert _ingest(client, key, events).status_code == 401
+    # Revoke: ingest stops; revoking again is a no-op.
+    assert client.delete(f"{base}/tracking-key").json() == {"revoked": True}
+    assert _ingest(client, rotated["tracking_key"], events).status_code == 401
+    assert client.delete(f"{base}/tracking-key").json() == {"revoked": False}
+
+
+def test_ingest_blocked_unverified_and_below_level(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path, level=2, verified=False)
+    base = _base(org, website)
+    assert client.get(f"{base}/overview").json()["website_verified"] is False
+    key = client.post(f"{base}/tracking-key").json()["tracking_key"]
+    event = {
+        "event_id": "u1",
+        "case_id": "case-u",
+        "activity": "page_view",
+        "page_url": "https://shop.example.com/",
+        "attributes": {},
+    }
+    assert _ingest(client, key, [event]).status_code == 403
+
+    _mark_verified(tmp_path, website["id"])
+    set_free_plan_process_mining_level(tmp_path, 1)
+    # Downgraded below level 2: ingest is blocked, but the key can
+    # still be revoked.
+    assert _ingest(client, key, [event]).status_code == 403
+    assert client.delete(f"{base}/tracking-key").json() == {"revoked": True}
+
+
+def test_alerts_evaluate_dedupe_and_notification(client, tmp_path):
+    org, website, owner_email = _setup(client, tmp_path, level=3)
+    base = _base(org, website)
+    rows: list[dict] = []
+    # 20 cases view a product; 9 reach the cart (55% drop), all 9
+    # wait 10h into checkout (bottleneck + SLA breach), 5 complete,
+    # 1 of the completed also refunds (20% refund rate).
+    for index in range(20):
+        case = f"a{index:02d}"
+        rows.append({"case_id": case, "activity": "Product Viewed", "minutes": index})
+        if index < 9:
+            rows.append({"case_id": case, "activity": "Added to Cart", "minutes": index + 1})
+            rows.append({"case_id": case, "activity": "Checkout Started", "minutes": index + 601})
+            rows.append({"case_id": case, "activity": "Payment Initiated", "minutes": index + 602})
+        if index < 5:
+            rows.append({"case_id": case, "activity": "Order Completed", "minutes": index + 603})
+    rows.append({"case_id": "a00", "activity": "Refund Completed", "minutes": 700})
+    _seed_events(tmp_path, org, website, rows)
+
+    put = client.put(
+        f"{base}/step-configs",
+        json={
+            "step_configs": [
+                {
+                    "activity": "checkout_started",
+                    "sla_minutes": 60,
+                    "cost_per_case": 1000,
+                    "owner_user_id": _user_id(tmp_path, owner_email),
+                }
+            ]
+        },
+    )
+    assert put.status_code == 200, put.text
+    assert put.json()["step_configs"][0]["activity"] == "Checkout Started"
+
+    evaluated = client.post(f"{base}/alerts/evaluate")
+    assert evaluated.status_code == 200, evaluated.text
+    body = evaluated.json()
+    created_types = {a["type"] for a in body["created"]}
+    assert created_types == {"bottleneck_share", "sla_breach", "refund_rate", "step_dropoff"}
+    assert body["thresholds"]["bottleneck_share_min"] == 0.30
+    by_type = {a["type"]: a for a in body["created"]}
+    assert by_type["bottleneck_share"]["detail"]["share_of_total_wait"] >= 0.30
+    assert by_type["sla_breach"]["detail"]["sla_minutes"] == 60
+    assert by_type["sla_breach"]["detail"]["median_wait_minutes"] == pytest.approx(600)
+    assert by_type["refund_rate"]["detail"]["refund_rate"] == pytest.approx(0.2)
+    assert by_type["step_dropoff"]["detail"]["drop_rate"] == pytest.approx(0.55)
+
+    # Same day re-evaluation dedupes: nothing new, no new alerts.
+    again = client.post(f"{base}/alerts/evaluate").json()
+    assert again["created"] == []
+    assert len(again["alerts"]) == len(body["alerts"]) == 4
+    listed = client.get(f"{base}/alerts").json()
+    assert len(listed["alerts"]) == 4
+
+    notes = client.get("/api/v1/notifications").json()
+    alert_notes = [n for n in notes["items"] if n["type"] == "process_alert"]
+    assert len(alert_notes) == 4
+
+
+def test_step_config_validation(client, tmp_path):
+    org, website, owner_email = _setup(client, tmp_path, level=3)
+    base = _base(org, website)
+    owner_id = _user_id(tmp_path, owner_email)
+    put = client.put(
+        f"{base}/step-configs",
+        json={
+            "step_configs": [
+                {"activity": "Product Viewed", "sla_minutes": 5},
+                {
+                    "activity": "Added to Cart",
+                    "sla_minutes": 10,
+                    "cost_per_case": 500,
+                    "owner_user_id": owner_id,
+                    "is_standard": True,
+                },
+            ]
+        },
+    )
+    assert put.status_code == 200, put.text
+    configs = put.json()["step_configs"]
+    assert [c["activity"] for c in configs] == ["Product Viewed", "Added to Cart"]
+    assert [c["sort_order"] for c in configs] == [0, 1]
+    assert configs[1]["owner_user_id"] == owner_id
+    overview = client.get(f"{base}/overview").json()
+    assert len(overview["step_configs"]) == 2
+
+    non_member = client.put(
+        f"{base}/step-configs",
+        json={"step_configs": [{"activity": "Product Viewed", "owner_user_id": str(uuid.uuid4())}]},
+    )
+    assert non_member.status_code == 422
+    duplicate = client.put(
+        f"{base}/step-configs",
+        json={
+            "step_configs": [
+                {"activity": "page_view"},
+                {"activity": "Product Viewed"},
+            ]
+        },
+    )
+    assert duplicate.status_code == 422
+    # Failed replaces leave the previous configuration intact.
+    assert len(client.get(f"{base}/overview").json()["step_configs"]) == 2
+
+
+def test_journey_segments_and_dropped_timeline(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path, level=3)
+    base = _base(org, website)
+    rows = []
+    rows += _funnel_rows("m1", FULL_FUNNEL, 0, attributes={"device": "mobile", "source": "google"})
+    rows += _funnel_rows(
+        "m2", ["Product Viewed", "Added to Cart"], 60, attributes={"device": "mobile"}
+    )
+    rows += _funnel_rows("d1", FULL_FUNNEL, 120, attributes={"device": "desktop"})
+    rows += _funnel_rows("d2", ["Product Viewed"], 180, attributes={"device": "desktop"})
+    _seed_events(tmp_path, org, website, rows)
+
+    response = client.get(f"{base}/journey-segments")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["total_sessions"] == 4
+    assert body["completed_sessions"] == 2
+    assert body["conversion_rate"] == pytest.approx(0.5)
+    device = {s["value"]: s for s in body["segments"] if s["dimension"] == "device"}
+    assert device["mobile"]["sessions"] == 2
+    assert device["mobile"]["completed_sessions"] == 1
+    assert device["mobile"]["conversion_rate"] == pytest.approx(0.5)
+    assert device["desktop"]["conversion_rate"] == pytest.approx(0.5)
+    # Dimensions with no attribute data are not invented.
+    assert {s["dimension"] for s in body["segments"]} == {"device", "source"}
+    dropped = {s["case_id"]: s for s in body["dropped_sessions"]}
+    assert set(dropped) == {"m2", "d2"}
+    assert dropped["m2"]["last_activity"] == "Added to Cart"
+    assert [e["activity"] for e in dropped["m2"]["timeline"]] == [
+        "Product Viewed",
+        "Added to Cart",
+    ]
+    assert "video" in body["note"]
+
+
+def test_simulation_estimate_and_cost_null_without_config(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path, level=3)
+    base = _base(org, website)
+    rows = [
+        {"case_id": "s1", "activity": "Product Viewed", "minutes": 0},
+        {"case_id": "s1", "activity": "Added to Cart", "minutes": 10},
+        {"case_id": "s1", "activity": "Added to Cart", "minutes": 20},
+        {"case_id": "s1", "activity": "Checkout Started", "minutes": 25},
+        {"case_id": "s2", "activity": "Product Viewed", "minutes": 60},
+        {"case_id": "s2", "activity": "Added to Cart", "minutes": 90},
+    ]
+    _seed_events(tmp_path, org, website, rows)
+    payload = {
+        "from_activity": "Product Viewed",
+        "to_activity": "Added to Cart",
+        "wait_reduction_percent": 50,
+        "remove_repeats": True,
+    }
+    body = client.post(f"{base}/simulation", json=payload).json()
+    # Waits 600s + 1800s = 2400s; 50% reduction saves 1200s; the
+    # repeated Added to Cart waited 600s, counted after reduction
+    # (300s) so nothing is double-counted.
+    assert body["transition_count"] == 2
+    assert body["current_total_wait_seconds"] == pytest.approx(2400)
+    assert body["current_median_seconds"] == pytest.approx(1200)
+    assert body["repeat_extra_occurrences"] == 1
+    assert body["estimated_repeat_saved_seconds"] == pytest.approx(300)
+    assert body["estimated_saved_seconds"] == pytest.approx(1500)
+    assert body["estimated_new_total_wait_seconds"] == pytest.approx(900)
+    assert body["is_estimate"] is True
+    # No cost configured -> null, never invented.
+    assert body["cost_per_case"] is None
+    assert body["estimated_cost_saved"] is None
+
+    client.put(
+        f"{base}/step-configs",
+        json={"step_configs": [{"activity": "Added to Cart", "cost_per_case": 100}]},
+    )
+    body = client.post(f"{base}/simulation", json=payload).json()
+    assert body["cost_per_case"] == 100
+    # 100/case * 2 cases * (1500/2400 of wait removed).
+    assert body["estimated_cost_saved"] == pytest.approx(125)
+
+    unknown = client.post(
+        f"{base}/simulation",
+        json={"from_activity": "Order Completed", "to_activity": "Product Viewed"},
+    ).json()
+    assert unknown["transition_count"] == 0
+    assert unknown["estimated_saved_seconds"] == 0
+    assert unknown["current_median_seconds"] is None
+
+
+def test_remediation_creates_assigned_task_once(client, tmp_path):
+    org, website, owner_email = _setup(client, tmp_path, level=4)
+    base = _base(org, website)
+    owner_id = _user_id(tmp_path, owner_email)
+    rows = []
+    for index in range(3):
+        case = f"r{index}"
+        rows += [
+            {"case_id": case, "activity": "Product Viewed", "minutes": index},
+            {"case_id": case, "activity": "Added to Cart", "minutes": index + 1},
+            {"case_id": case, "activity": "Checkout Started", "minutes": index + 601},
+        ]
+    _seed_events(tmp_path, org, website, rows)
+    client.put(
+        f"{base}/step-configs",
+        json={"step_configs": [{"activity": "Checkout Started", "owner_user_id": owner_id}]},
+    )
+    evaluated = client.post(f"{base}/alerts/evaluate").json()
+    assert evaluated["created"], evaluated
+
+    created = client.post(f"{base}/remediation", json={"due_in_days": 5})
+    assert created.status_code == 201, created.text
+    body = created.json()
+    assert body["created"] is True
+    assert body["status"] == "approved"
+    assert body["assignee_id"] == owner_id
+    expected_due = (datetime.now(UTC).date() + timedelta(days=5)).isoformat()
+    assert body["due_date"] == expected_due
+
+    again = client.post(f"{base}/remediation", json={"due_in_days": 5}).json()
+    assert again["created"] is False
+    assert again["recommendation_id"] == body["recommendation_id"]
+
+    recommendations = client.get(
+        f"/api/v1/organizations/{org['id']}/websites/{website['id']}/recommendations"
+    ).json()
+    items = recommendations["items"] if "items" in recommendations else recommendations
+    assert any(item["id"] == body["recommendation_id"] for item in items)
+    notes = client.get("/api/v1/notifications").json()
+    assigned = [n for n in notes["items"] if n["type"] == "recommendation_assigned"]
+    assert len(assigned) == 1
+
+
+def _seed_finding(tmp_path, org, website, status: str, page_url: str) -> str:
+    from app.models.findings import (
+        DetectionRun,
+        DetectionRunStatus,
+        Finding,
+        FindingStatus,
+        PatternCategory,
+        Severity,
+    )
+
+    with _db(tmp_path) as session:
+        run = DetectionRun(
+            organization_id=uuid.UUID(org["id"]),
+            website_id=uuid.UUID(website["id"]),
+            source="browser",
+            rules_version="test",
+            status=DetectionRunStatus.COMPLETED,
+        )
+        session.add(run)
+        session.flush()
+        finding = Finding(
+            organization_id=uuid.UUID(org["id"]),
+            detection_run_id=run.id,
+            page_url=page_url,
+            category=PatternCategory.SNEAKING,
+            severity=Severity.HIGH,
+            rule_id="test-rule",
+            rule_name="Test rule",
+            title="Hidden fee at checkout",
+            explanation="test",
+            matched_text="test",
+            selector="div",
+            confidence=90,
+            status=FindingStatus(status),
+        )
+        session.add(finding)
+        session.commit()
+        return str(finding.id)
+
+
+def test_dark_pattern_impact_and_revenue_null(client, tmp_path):
+    org, website, _ = _setup(client, tmp_path, level=4)
+    base = _base(org, website)
+    rows = []
+    # c1 reaches checkout and completes (revenue 200k); c2 completes
+    # without checkout (amount 100k); c3-c5 reach checkout, drop.
+    rows += _funnel_rows("c1", FULL_FUNNEL, 0)
+    rows[-1]["attributes"] = {"revenue": 200000}
+    rows += [
+        {"case_id": "c2", "activity": "Product Viewed", "minutes": 60},
+        {
+            "case_id": "c2",
+            "activity": "Order Completed",
+            "minutes": 61,
+            "attributes": {"amount": 100000},
+        },
+    ]
+    for index, case in enumerate(("c3", "c4", "c5")):
+        rows += _funnel_rows(
+            case,
+            ["Product Viewed", "Added to Cart", "Checkout Started"],
+            120 + index * 60,
+        )
+    _seed_events(tmp_path, org, website, rows)
+    finding_id = _seed_finding(
+        tmp_path, org, website, "confirmed", "https://shop.example.com/checkout"
+    )
+    _seed_finding(tmp_path, org, website, "unreviewed", "https://shop.example.com/cart")
+
+    body = client.get(f"{base}/dark-pattern-impact").json()
+    assert body["average_order_value"] == pytest.approx(150000)
+    assert body["completed_cases_with_revenue"] == 2
+    assert body["is_estimate"] is True
+    assert len(body["items"]) == 1  # unreviewed findings excluded
+    item = body["items"][0]
+    assert item["finding_id"] == finding_id
+    assert item["matched_step"] == "Checkout Started"
+    assert item["cases_reached_step"] == 4
+    assert item["cases_dropped_after_step"] == 3
+    assert item["drop_rate_after_step"] == pytest.approx(0.75)
+    assert item["revenue_at_risk_estimate"] == pytest.approx(450000)
+
+    # Remove all revenue data: estimates become null, not invented.
+    from app.models.data import Event
+
+    with _db(tmp_path) as session:
+        for event in session.execute(select(Event)).scalars().all():
+            event.attributes = {}
+        session.commit()
+    body = client.get(f"{base}/dark-pattern-impact").json()
+    assert body["average_order_value"] is None
+    assert body["completed_cases_with_revenue"] == 0
+    assert body["items"][0]["revenue_at_risk_estimate"] is None
+    assert body["items"][0]["cases_dropped_after_step"] == 3
+
+
+def test_tracking_ingest_cors_preflight_from_shop_domain(client, tmp_path):
+    """The snippet runs on the customer's site: preflight from a
+    shop origin is answered and the ingest response carries
+    Access-Control-Allow-Origin, while other paths keep the
+    frontend-only CORS policy."""
+    org, website, _ = _setup(client, tmp_path, level=2)
+    key = client.post(f"{_base(org, website)}/tracking-key").json()["tracking_key"]
+    preflight = client.options(
+        "/api/v1/tracking/events",
+        headers={
+            "Origin": "https://shop.example.com",
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "content-type,x-trustcheckout-key",
+        },
+    )
+    assert preflight.status_code == 204
+    assert preflight.headers["access-control-allow-origin"] == "https://shop.example.com"
+    assert "x-trustcheckout-key" in preflight.headers["access-control-allow-headers"].lower()
+    response = _ingest(
+        client,
+        key,
+        [
+            {
+                "event_id": "cors-1",
+                "case_id": "case-cors",
+                "activity": "page_view",
+                "page_url": "https://shop.example.com/",
+                "attributes": {},
+            }
+        ],
+        Origin="https://shop.example.com",
+    )
+    assert response.status_code == 200
+    assert response.headers["access-control-allow-origin"] == "https://shop.example.com"

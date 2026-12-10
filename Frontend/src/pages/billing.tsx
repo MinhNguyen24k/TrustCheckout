@@ -7,6 +7,7 @@ import { useOrg } from '@/lib/auth'
 import { useOrgTimezone } from '@/lib/dates'
 import { useLang } from '@/lib/i18n'
 import { isCountFeature, planDescription } from '@/lib/planDisplay'
+import { processMiningLevelLabel } from '@/lib/processMiningLevel'
 import {
   EmptyState,
   ErrorState,
@@ -475,8 +476,9 @@ export function BillingPage() {
                               : s.browserScansPerMonth
                           }`}
                     </li>
+                    <li>{processMiningLevelLabel(plan.process_mining_level, lang)}</li>
                     {plan.features
-                      .filter((f) => !isCountFeature(f))
+                      .filter((f) => !isCountFeature(f) && f !== 'Process mining')
                       .map((f) => (
                         <li key={f} className="text-muted-foreground">
                           {f}

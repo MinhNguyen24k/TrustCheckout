@@ -3,6 +3,11 @@
 Read-only routes, organization-scoped and role-checked
 (``process_mining.read`` — every role, including Viewer).
 
+These existing views are available on every plan — they are NOT
+gated by ``plans.process_mining_level`` (batch 26.44: that level
+gates only the NEW premium features in
+``app.api.v1.process_premium``).
+
 - GET .../websites/{website_id}/process-mining/dfg — directly-follows
   graph (PM4Py) over the website's events.
 - GET .../websites/{website_id}/process-mining/variants — process
@@ -193,7 +198,14 @@ async def get_bottlenecks(
 ):
     return _section(
         await _website_body(
-            org_id, website_id, org_and_member, db, dataset_id, start, end, session_timeout_minutes
+            org_id,
+            website_id,
+            org_and_member,
+            db,
+            dataset_id,
+            start,
+            end,
+            session_timeout_minutes,
         ),
         "bottlenecks",
     )
@@ -215,7 +227,14 @@ async def get_conformance(
 ):
     return _section(
         await _website_body(
-            org_id, website_id, org_and_member, db, dataset_id, start, end, session_timeout_minutes
+            org_id,
+            website_id,
+            org_and_member,
+            db,
+            dataset_id,
+            start,
+            end,
+            session_timeout_minutes,
         ),
         "conformance",
     )
@@ -237,7 +256,14 @@ async def get_case_times(
 ):
     return _section(
         await _website_body(
-            org_id, website_id, org_and_member, db, dataset_id, start, end, session_timeout_minutes
+            org_id,
+            website_id,
+            org_and_member,
+            db,
+            dataset_id,
+            start,
+            end,
+            session_timeout_minutes,
         ),
         "case_times",
     )
@@ -259,7 +285,14 @@ async def get_insights(
 ):
     return _section(
         await _website_body(
-            org_id, website_id, org_and_member, db, dataset_id, start, end, session_timeout_minutes
+            org_id,
+            website_id,
+            org_and_member,
+            db,
+            dataset_id,
+            start,
+            end,
+            session_timeout_minutes,
         ),
         "insights",
     )

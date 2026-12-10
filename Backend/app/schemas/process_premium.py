@@ -1,0 +1,223 @@
+"""Pydantic schemas for the Process Mining premium features
+(batch 26.44). See ``app.services.process_premium_service`` for the
+level semantics; every number in these responses is computed from
+stored events / configured values — nothing is fabricated, and
+estimates are labelled as estimates in the payload itself."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class PremiumFeaturesResponse(BaseModel):
+    tracking: bool
+    alerts: bool
+    journey_segments: bool
+    step_config: bool
+    simulation: bool
+    remediation: bool
+    dark_pattern_impact: bool
+
+
+class TrackingKeyInfoResponse(BaseModel):
+    """Display-safe key state — never the plain key or its hash."""
+
+    key_prefix: str | None = None
+    last_used_at: datetime | None = None
+    last_event_at: datetime | None = None
+
+
+class StepConfigResponse(BaseModel):
+    id: str
+    activity: str
+    sla_minutes: float | None = None
+    cost_per_case: float | None = None
+    owner_user_id: str | None = None
+    sort_order: int = 0
+    is_standard: bool = True
+
+
+class ProcessAlertResponse(BaseModel):
+    id: str
+    type: str
+    severity: str
+    title: str
+    detail: dict[str, Any] = Field(default_factory=dict)
+    status: str
+    created_at: datetime | None = None
+
+
+class PremiumOverviewResponse(BaseModel):
+    organization_id: str
+    website_id: str
+    level: int
+    features: PremiumFeaturesResponse
+    website_verified: bool
+    tracking_key: TrackingKeyInfoResponse
+    recent_alerts: list[ProcessAlertResponse]
+    step_configs: list[StepConfigResponse]
+
+
+class TrackingKeyCreateResponse(BaseModel):
+    """The plain key is returned exactly once, here."""
+
+    tracking_key: str
+    key_prefix: str
+    snippet: str
+    endpoint: str
+
+
+class TrackingKeyRevokeResponse(BaseModel):
+    revoked: bool
+
+
+class TrackingEventIn(BaseModel):
+    event_id: str = Field(min_length=1, max_length=200)
+    case_id: str = Field(min_length=1, max_length=200)
+    activity: str = Field(min_length=1, max_length=200)
+    timestamp: datetime | None = None
+    page_url: str | None = Field(default=None, max_length=2000)
+    resource: str | None = Field(default=None, max_length=500)
+    attributes: dict[str, Any] = Field(default_factory=dict)
+
+
+class TrackingIngestRequest(BaseModel):
+    events: list[TrackingEventIn] = Field(min_length=1, max_length=100)
+
+
+class TrackingIngestResponse(BaseModel):
+    accepted: int
+    duplicates: int
+    dataset_id: str
+
+
+class AlertsEvaluateResponse(BaseModel):
+    created: list[ProcessAlertResponse]
+    alerts: list[ProcessAlertResponse]
+    thresholds: dict[str, Any]
+
+
+class AlertsListResponse(BaseModel):
+    alerts: list[ProcessAlertResponse]
+    thresholds: dict[str, Any]
+
+
+class StepConfigIn(BaseModel):
+    activity: str = Field(min_length=1, max_length=200)
+    sla_minutes: float | None = Field(default=None, gt=0)
+    cost_per_case: float | None = Field(default=None, ge=0)
+    owner_user_id: uuid.UUID | None = None
+    sort_order: int = 0
+    is_standard: bool = True
+
+
+class StepConfigsUpdateRequest(BaseModel):
+    step_configs: list[StepConfigIn] = Field(default_factory=list, max_length=100)
+
+
+class StepConfigsResponse(BaseModel):
+    step_configs: list[StepConfigResponse]
+
+
+class JourneySegmentResponse(BaseModel):
+    dimension: str
+    value: str
+    sessions: int
+    completed_sessions: int
+    conversion_rate: float | None = None
+
+
+class DroppedSessionEventResponse(BaseModel):
+    event_id: str
+    activity: str
+    timestamp: datetime
+    page_url: str | None = None
+    attributes: dict[str, Any] = Field(default_factory=dict)
+
+
+class DroppedSessionResponse(BaseModel):
+    case_id: str
+    session_index: int
+    started_at: datetime
+    ended_at: datetime
+    last_activity: str | None = None
+    funnel_steps_reached: int
+    timeline: list[DroppedSessionEventResponse]
+
+
+class JourneySegmentsResponse(BaseModel):
+    organization_id: str
+    website_id: str
+    total_sessions: int
+    completed_sessions: int
+    conversion_rate: float | None = None
+    segments: list[JourneySegmentResponse]
+    dropped_sessions: list[DroppedSessionResponse]
+    note: str
+
+
+class SimulationRequest(BaseModel):
+    from_activity: str = Field(min_length=1, max_length=200)
+    to_activity: str = Field(min_length=1, max_length=200)
+    wait_reduction_percent: float = Field(default=0, ge=0, le=100)
+    remove_repeats: bool = False
+
+
+class SimulationResponse(BaseModel):
+    from_activity: str
+    to_activity: str
+    transition_count: int
+    current_total_wait_seconds: float
+    current_median_seconds: float | None = None
+    wait_reduction_percent: float
+    estimated_saved_seconds: float
+    estimated_new_total_wait_seconds: float
+    repeat_extra_occurrences: int
+    estimated_repeat_saved_seconds: float
+    cost_per_case: float | None = None
+    estimated_cost_saved: float | None = None
+    is_estimate: bool = True
+    note: str
+
+
+class RemediationRequest(BaseModel):
+    alert_id: uuid.UUID | None = None
+    due_in_days: int = Field(default=7, ge=1, le=365)
+
+
+class RemediationResponse(BaseModel):
+    created: bool
+    recommendation_id: str
+    title: str
+    status: str
+    assignee_id: str | None = None
+    due_date: str | None = None
+    source_key: str
+
+
+class DarkPatternImpactItemResponse(BaseModel):
+    finding_id: str
+    title: str
+    category: str
+    severity: str
+    page_url: str
+    matched_step: str | None = None
+    cases_reached_step: int
+    cases_dropped_after_step: int
+    drop_rate_after_step: float | None = None
+    average_order_value: float | None = None
+    revenue_at_risk_estimate: float | None = None
+
+
+class DarkPatternImpactResponse(BaseModel):
+    organization_id: str
+    website_id: str
+    average_order_value: float | None = None
+    completed_cases_with_revenue: int
+    items: list[DarkPatternImpactItemResponse]
+    is_estimate: bool = True
+    note: str

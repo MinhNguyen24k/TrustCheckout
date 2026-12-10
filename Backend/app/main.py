@@ -69,6 +69,64 @@ async def lifespan(app: FastAPI):
     yield
 
 
+class TrackingIngestCorsMiddleware:
+    """CORS for the public tracking ingest (batch 26.44).
+
+    The snippet runs on the customer's own website, so
+    ``POST /api/v1/tracking/events`` must accept cross-origin
+    browser calls from any shop domain — the global CORS policy
+    (frontend origins only, credentials allowed) would block the
+    preflight. This middleware handles only that one path: it
+    answers the preflight and echoes the Origin on the response.
+    No credentials are involved; authentication is the
+    ``X-TrustCheckout-Key`` header, and the service additionally
+    checks the Origin/Referer/page_url host against the
+    website's verified domain.
+    """
+
+    PATH = "/api/v1/tracking/events"
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope.get("type") != "http" or scope.get("path") != self.PATH:
+            await self.app(scope, receive, send)
+            return
+        headers = {k.lower(): v for k, v in scope.get("headers", [])}
+        origin = headers.get(b"origin", b"*")
+        cors_headers = [
+            (b"access-control-allow-origin", origin),
+            (b"access-control-allow-methods", b"POST, OPTIONS"),
+            (
+                b"access-control-allow-headers",
+                b"Content-Type, X-TrustCheckout-Key",
+            ),
+            (b"access-control-max-age", b"86400"),
+            (b"vary", b"Origin"),
+        ]
+        if scope.get("method") == "OPTIONS":
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 204,
+                    "headers": cors_headers,
+                }
+            )
+            await send({"type": "http.response.body", "body": b""})
+            return
+
+        async def send_with_cors(message):
+            if message["type"] == "http.response.start":
+                message = {
+                    **message,
+                    "headers": list(message.get("headers", [])) + cors_headers,
+                }
+            await send(message)
+
+        await self.app(scope, receive, send_with_cors)
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     configure_logging(settings.log_level)
@@ -87,6 +145,9 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE"],
         allow_headers=["*"],
     )
+    # Added last = outermost, so tracking preflights are answered
+    # before the credentialed frontend CORS policy sees them.
+    app.add_middleware(TrackingIngestCorsMiddleware)
     register_error_handlers(app)
 
     @app.get("/health")

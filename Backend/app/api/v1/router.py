@@ -22,6 +22,7 @@ from app.api.v1 import (
     organizations,
     overview,
     process_mining,
+    process_premium,
     recommendations,
     reports,
     risk,
@@ -62,6 +63,8 @@ router.include_router(audits.router)
 router.include_router(findings.router)
 router.include_router(journey.router)
 router.include_router(process_mining.router)
+router.include_router(process_premium.router)
+router.include_router(process_premium.tracking_router)
 router.include_router(recommendations.router)
 router.include_router(risk.router)
 router.include_router(reports.router)

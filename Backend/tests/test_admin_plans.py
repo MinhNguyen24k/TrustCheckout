@@ -602,3 +602,30 @@ def test_featured_plan_single_and_admin_chosen(client, tmp_path):
     assert [p["code"] for p in plans if p["is_featured"]] == ["starter"]
     public = client.get("/api/v1/billing/plans").json()
     assert [p["code"] for p in public if p["is_featured"]] == ["starter"]
+
+
+def test_process_mining_level_defaults_and_admin_editable(client, tmp_path):
+    """Batch 26.44: seeded premium levels rise with price (Free 1,
+    Starter 2, Growth 3, Enterprise 4), public plans expose them,
+    and the admin can change a plan's level (validated 1-4). The
+    level gates only the new premium features."""
+    make_admin(client, tmp_path)
+    _client, org, _owner = authed_org(client)
+    buy_plan(client, org["id"], "starter")
+    login(client, make_admin(client, tmp_path, unique_email("admin2")))
+    plans = client.get("/api/v1/admin/plans").json()
+    levels = {p["code"]: p["process_mining_level"] for p in plans}
+    assert levels == {"free": 1, "starter": 2, "growth": 3, "enterprise": 4}
+    public = client.get("/api/v1/billing/plans").json()
+    assert {p["code"]: p["process_mining_level"] for p in public} == levels
+
+    starter = next(p for p in plans if p["code"] == "starter")
+    response = client.patch(
+        f"/api/v1/admin/plans/{starter['id']}", json={"process_mining_level": 4}
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["process_mining_level"] == 4
+    bad = client.patch(
+        f"/api/v1/admin/plans/{starter['id']}", json={"process_mining_level": 5}
+    )
+    assert bad.status_code == 422

@@ -149,6 +149,8 @@ def test_public_plans_exposes_only_public_fields(client):
         "is_sample",
         # Batch 26.29: best-value badge flag is public.
         "is_featured",
+        # Batch 26.44: Process Mining premium level is public.
+        "process_mining_level",
     }
     for plan in response.json():
         assert set(plan) == allowed

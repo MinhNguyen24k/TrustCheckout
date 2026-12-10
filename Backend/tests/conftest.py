@@ -298,3 +298,42 @@ def buy_plan(
                 os.environ.pop(key, None)
             else:
                 os.environ[key] = value
+
+
+def set_free_plan_process_mining_level(tmp_path, level: int) -> None:
+    """Set the Free plan's Process Mining premium level in the test DB.
+
+    Batch 26.44: the level gates only the NEW premium features
+    (1 none, 2 tracking + alerts, 3 + segments/step config/
+    simulation, 4 + remediation/dark-pattern impact); the
+    existing mining views work at every level. Tests raise the
+    level here instead of buying a plan.
+    """
+    from sqlalchemy import select
+    from sqlalchemy.orm import Session
+
+    from app.models.billing import Plan
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    with Session(engine) as session:
+        plan = session.execute(select(Plan).where(Plan.code == "free")).scalar_one_or_none()
+        if plan is None:
+            plan = Plan(
+                code="free",
+                name="Free",
+                price_monthly_vnd=0,
+                price_yearly_vnd=0,
+                max_websites=1,
+                max_audits_per_month=None,
+                max_browser_scans_per_month=5,
+                max_organizations=1,
+                description="Try TrustCheckout for free.",
+                features=[],
+                is_sample=True,
+                process_mining_level=level,
+            )
+            session.add(plan)
+        else:
+            plan.process_mining_level = level
+        session.commit()
+    engine.dispose()

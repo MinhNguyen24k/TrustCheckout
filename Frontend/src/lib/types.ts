@@ -404,6 +404,9 @@ export interface Plan {
   is_sample: boolean
   /** "Best value" badge (batch 26.29); exactly one plan. */
   is_featured: boolean
+  /** Premium-feature level 1-4 for the NEW Process Mining features
+   * (batch 26.44); existing analyses are on every plan. */
+  process_mining_level: number
 }
 
 export interface Subscription {
@@ -467,6 +470,8 @@ export interface Entitlements {
   /** Browser scans used this month vs the plan limit; null = unlimited. */
   browser_scans_used_this_month: number
   browser_scans_limit: number | null
+  /** Premium-feature level of the current plan (batch 26.44). */
+  process_mining_level: number
   /** Organizations the requesting user owns vs their cap (batch #22). */
   organizations_used: number | null
   organizations_limit: number | null
@@ -700,4 +705,155 @@ export interface UserNotification {
 export interface NotificationList {
   items: UserNotification[]
   unread_count: number
+}
+
+/* ---------------- Process Mining premium (batch 26.44) ----------------
+ * NEW features gated by plans.process_mining_level; the existing
+ * mining views stay available at every level. */
+
+export interface ProcessPremiumFeatures {
+  tracking: boolean
+  alerts: boolean
+  journey_segments: boolean
+  step_config: boolean
+  simulation: boolean
+  remediation: boolean
+  dark_pattern_impact: boolean
+}
+
+export interface ProcessStepConfig {
+  id: string
+  activity: string
+  sla_minutes: number | null
+  cost_per_case: number | null
+  owner_user_id: string | null
+  sort_order: number
+  is_standard: boolean
+}
+
+export interface ProcessAlert {
+  id: string
+  type: string
+  severity: string
+  title: string
+  detail: Record<string, unknown>
+  status: string
+  created_at: string | null
+}
+
+export interface ProcessPremiumOverview {
+  organization_id: string
+  website_id: string
+  level: number
+  features: ProcessPremiumFeatures
+  website_verified: boolean
+  tracking_key: {
+    key_prefix: string | null
+    last_used_at: string | null
+    last_event_at: string | null
+  }
+  recent_alerts: ProcessAlert[]
+  step_configs: ProcessStepConfig[]
+}
+
+export interface TrackingKeyCreated {
+  tracking_key: string
+  key_prefix: string
+  snippet: string
+  endpoint: string
+}
+
+export interface ProcessAlertsResult {
+  alerts: ProcessAlert[]
+  thresholds: Record<string, unknown>
+}
+
+export interface ProcessAlertsEvaluateResult extends ProcessAlertsResult {
+  created: ProcessAlert[]
+}
+
+export interface JourneySegment {
+  dimension: string
+  value: string
+  sessions: number
+  completed_sessions: number
+  conversion_rate: number | null
+}
+
+export interface DroppedSession {
+  case_id: string
+  session_index: number
+  started_at: string
+  ended_at: string
+  last_activity: string | null
+  funnel_steps_reached: number
+  timeline: {
+    event_id: string
+    activity: string
+    timestamp: string
+    page_url: string | null
+    attributes: Record<string, unknown>
+  }[]
+}
+
+export interface JourneySegmentsResult {
+  organization_id: string
+  website_id: string
+  total_sessions: number
+  completed_sessions: number
+  conversion_rate: number | null
+  segments: JourneySegment[]
+  dropped_sessions: DroppedSession[]
+  note: string
+}
+
+export interface ProcessSimulationResult {
+  from_activity: string
+  to_activity: string
+  transition_count: number
+  current_total_wait_seconds: number
+  current_median_seconds: number | null
+  wait_reduction_percent: number
+  estimated_saved_seconds: number
+  estimated_new_total_wait_seconds: number
+  repeat_extra_occurrences: number
+  estimated_repeat_saved_seconds: number
+  cost_per_case: number | null
+  estimated_cost_saved: number | null
+  is_estimate: boolean
+  note: string
+}
+
+export interface ProcessRemediationResult {
+  created: boolean
+  recommendation_id: string
+  title: string
+  status: string
+  assignee_id: string | null
+  due_date: string | null
+  source_key: string
+}
+
+export interface DarkPatternImpactItem {
+  finding_id: string
+  title: string
+  category: string
+  severity: string
+  page_url: string
+  matched_step: string | null
+  cases_reached_step: number
+  cases_dropped_after_step: number
+  drop_rate_after_step: number | null
+  average_order_value: number | null
+  revenue_at_risk_estimate: number | null
+}
+
+export interface DarkPatternImpactResult {
+  organization_id: string
+  website_id: string
+  average_order_value: number | null
+  completed_cases_with_revenue: number
+  items: DarkPatternImpactItem[]
+  is_estimate: boolean
+  note: string
 }
