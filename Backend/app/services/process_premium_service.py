@@ -7,7 +7,10 @@ all). The existing mining views (DFG, variants, bottlenecks,
 conformance, case-times, insights, compare) are available on
 every plan and never call the gate here. Premium features:
 automatic event collection (tracking snippet +
-``POST /api/v1/tracking/events``), process alerts, journey
+``POST /api/v1/tracking/events``; since batch 26.53 the snippet
+also sends a cleaned DOM snapshot of the open page so Premium
+scans it for dark patterns itself — no browser extension needed
+for the customer's own website), process alerts, journey
 segments + dropped-session timelines, standard-step configuration
 (SLA / cost / owner), simulation, automatic remediation tasks
 and dark-pattern impact.
@@ -23,6 +26,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import secrets
 import statistics
 import uuid
@@ -35,7 +39,14 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.data import Dataset, Event
-from app.models.findings import DetectionRun, Finding, FindingStatus
+from app.models.findings import (
+    DetectionRun,
+    DetectionRunStatus,
+    Finding,
+    FindingStatus,
+    PatternCategory,
+    Severity,
+)
 from app.models.identity import OrganizationMember, Role
 from app.models.notifications import UserNotification
 from app.models.process_premium import ProcessAlert, ProcessStepConfig, TrackingKey
@@ -49,6 +60,7 @@ from app.models.recommendations import (
 from app.models.website import Website, WebsiteStatus
 from app.services import (
     billing_service,
+    detection_engine,
     notification_service,
     recommendation_service,
     website_service,
@@ -80,6 +92,11 @@ PREMIUM_FEATURES: tuple[str, ...] = (
 AUTO_DATASET_NAME = "Automatic tracking"
 AUTO_DATASET_SOURCE = "trustcheckout-tracking"
 MAX_TRACKING_EVENTS_PER_REQUEST = 100
+# Batch 26.53: DOM snapshots from the snippet are analysed up to
+# this many characters; anything beyond is truncated, never a
+# reason to reject the events in the same request.
+MAX_SNAPSHOT_HTML_CHARS = 400_000
+SNAPSHOT_SCAN_SOURCE = "tracking"
 
 # Alert thresholds. Every alert's ``detail`` repeats the threshold
 # that fired, so the reason is never a black box.
@@ -306,7 +323,14 @@ def build_snippet(plain_key: str, endpoint: str) -> str:
     """The embed snippet. Sends one ``page_view`` on load and
     exposes ``window.trustcheckout.track(activity, attributes)``.
     The case id is kept in sessionStorage so one visit is one
-    case; event ids are unique per call for ingest dedupe."""
+    case; event ids are unique per call for ingest dedupe.
+
+    Batch 26.53: on load it also sends a cleaned DOM snapshot of
+    the open page (once per URL per session) so Premium scans
+    the customer's own pages for dark patterns without the
+    browser extension. Cleaning removes scripts/styles and form
+    values — the ``checked`` state stays, preselection detection
+    needs it — and any attribute containing the key itself."""
     return (
         "<script>\n"
         "(function () {\n"
@@ -325,16 +349,7 @@ def build_snippet(plain_key: str, endpoint: str) -> str:
         '      return "case-" + Date.now().toString(36);\n'
         "    }\n"
         "  }\n"
-        "  function track(activity, attributes) {\n"
-        "    var payload = { events: [{\n"
-        '      event_id: "evt-" + Date.now().toString(36) + "-" +\n'
-        "        Math.random().toString(36).slice(2, 12),\n"
-        "      case_id: caseId(),\n"
-        "      activity: activity,\n"
-        "      timestamp: new Date().toISOString(),\n"
-        "      page_url: location.href,\n"
-        "      attributes: attributes || {}\n"
-        "    }] };\n"
+        "  function send(payload) {\n"
         "    fetch(ENDPOINT, {\n"
         '      method: "POST",\n'
         '      headers: { "Content-Type": "application/json",\n'
@@ -343,8 +358,63 @@ def build_snippet(plain_key: str, endpoint: str) -> str:
         "      keepalive: true\n"
         "    }).catch(function () {});\n"
         "  }\n"
-        "  window.trustcheckout = { track: track };\n"
+        "  function track(activity, attributes) {\n"
+        "    send({ events: [{\n"
+        '      event_id: "evt-" + Date.now().toString(36) + "-" +\n'
+        "        Math.random().toString(36).slice(2, 12),\n"
+        "      case_id: caseId(),\n"
+        "      activity: activity,\n"
+        "      timestamp: new Date().toISOString(),\n"
+        "      page_url: location.href,\n"
+        "      attributes: attributes || {}\n"
+        "    }] });\n"
+        "  }\n"
+        "  function snapshotHtml() {\n"
+        "    var clone = document.documentElement.cloneNode(true);\n"
+        '    clone.querySelectorAll("script,style,noscript,iframe,link,meta,svg")\n'
+        "      .forEach(function (el) { el.remove(); });\n"
+        '    clone.querySelectorAll("input,textarea,select")\n'
+        "      .forEach(function (el) {\n"
+        '        el.removeAttribute("value");\n'
+        '        if (el.tagName === "TEXTAREA") el.textContent = "";\n'
+        "      });\n"
+        '    document.querySelectorAll("input[type=checkbox],input[type=radio]")\n'
+        "      .forEach(function (el, i) {\n"
+        '        var copy = clone.querySelectorAll(\n'
+        '          "input[type=checkbox],input[type=radio]")[i];\n'
+        "        if (!copy) return;\n"
+        '        if (el.checked) copy.setAttribute("checked", "");\n'
+        '        else copy.removeAttribute("checked");\n'
+        "      });\n"
+        '    clone.querySelectorAll("*").forEach(function (el) {\n'
+        "      Array.prototype.slice.call(el.attributes).forEach(function (attr) {\n"
+        "        if (attr.name.indexOf(\"on\") === 0 ||\n"
+        "            attr.value.indexOf(KEY) !== -1) {\n"
+        "          el.removeAttribute(attr.name);\n"
+        "        }\n"
+        "      });\n"
+        "    });\n"
+        "    return clone.outerHTML.slice(0, 350000);\n"
+        "  }\n"
+        "  function scanPage() {\n"
+        "    try {\n"
+        "      send({ events: [], page_snapshot: {\n"
+        "        page_url: location.href,\n"
+        "        title: document.title || null,\n"
+        "        html: snapshotHtml()\n"
+        "      } });\n"
+        "    } catch (e) {}\n"
+        "  }\n"
+        "  window.trustcheckout = { track: track, scanPage: scanPage };\n"
         '  track("page_view", {});\n'
+        "  try {\n"
+        '    var scanFlag = "tc_scanned_" + location.pathname;\n'
+        "    if (!sessionStorage.getItem(scanFlag)) {\n"
+        '      sessionStorage.setItem(scanFlag, "1");\n'
+        "      if (document.readyState === \"complete\") scanPage();\n"
+        '      else window.addEventListener("load", scanPage);\n'
+        "    }\n"
+        "  } catch (e) { scanPage(); }\n"
         "})();\n"
         "</script>"
     )
@@ -424,12 +494,107 @@ def _url_host(value: str | None) -> str | None:
     return urlparse(value).hostname
 
 
+def _clean_snapshot_html(html: str, plain_key: str) -> str:
+    """Server-side safety net over the snippet's own cleaning:
+    the plain key never reaches the engine or a finding, script
+    and style blocks are dropped, and analysis is size-capped.
+    The HTML itself is never stored."""
+    cleaned = html.replace(plain_key, "")
+    cleaned = re.sub(
+        r"<(script|style)\b[^>]*>.*?</\1\s*>", "", cleaned, flags=re.IGNORECASE | re.DOTALL
+    )
+    return cleaned[:MAX_SNAPSHOT_HTML_CHARS]
+
+
+async def _scan_page_snapshot(
+    db: AsyncSession, key: TrackingKey, website: Website, snapshot, plain_key: str
+) -> dict:
+    """Run the detection engine over one snippet DOM snapshot
+    (batch 26.53) and store new findings as ``unreviewed``.
+
+    Dedupe is by (website, page_url, rule, matched evidence)
+    across every source — audit, browser extension and tracking
+    — so re-scanning a page never duplicates a finding and never
+    resets a confirmed/dismissed/false-positive decision. A
+    DetectionRun (source ``tracking``) is only created when at
+    least one new finding is stored. Raises ValueError for a
+    snapshot whose page_url is off the declared domain; the
+    caller turns any scan failure into a response note so event
+    collection is never broken by scanning."""
+    page_url = snapshot.page_url.split("#", 1)[0]
+    page_host = _url_host(page_url)
+    if not page_host or not _host_matches(page_host, website.domain):
+        raise ValueError("page_snapshot page_url host does not match the website domain")
+    html = _clean_snapshot_html(snapshot.html, plain_key)
+    matches = detection_engine.analyze_page(html, page_url, snapshot.title)
+
+    existing_rows = await db.execute(
+        select(Finding.rule_id, Finding.matched_text)
+        .join(DetectionRun, Finding.detection_run_id == DetectionRun.id)
+        .where(
+            Finding.organization_id == key.organization_id,
+            DetectionRun.website_id == website.id,
+            Finding.page_url == page_url,
+        )
+    )
+    existing = {(row[0], row[1]) for row in existing_rows.all()}
+    fresh = [m for m in matches if (m.rule.rule_id, m.matched_text) not in existing]
+    result = {
+        "page_url": page_url,
+        "findings_created": 0,
+        "findings_existing": len(matches) - len(fresh),
+        "error": None,
+    }
+    if not fresh:
+        return result
+    now = datetime.now(UTC)
+    run = DetectionRun(
+        organization_id=key.organization_id,
+        audit_job_id=None,
+        website_id=website.id,
+        source=SNAPSHOT_SCAN_SOURCE,
+        rules_version=detection_engine.RULES_VERSION,
+        status=DetectionRunStatus.COMPLETED,
+        pages_scanned=1,
+        findings_created=len(fresh),
+        started_at=now,
+        finished_at=now,
+        triggered_by_id=None,
+    )
+    db.add(run)
+    await db.flush()
+    for match in fresh:
+        db.add(
+            Finding(
+                organization_id=key.organization_id,
+                detection_run_id=run.id,
+                audit_job_id=None,
+                audit_page_id=None,
+                evidence_id=None,
+                page_url=page_url,
+                category=PatternCategory(match.rule.category),
+                severity=Severity(match.rule.severity),
+                rule_id=match.rule.rule_id,
+                rule_name=match.rule.name,
+                title=match.rule.title,
+                explanation=match.rule.explanation,
+                matched_text=match.matched_text,
+                selector=match.selector,
+                confidence=match.confidence,
+                status=FindingStatus.UNREVIEWED,
+            )
+        )
+    result["findings_created"] = len(fresh)
+    return result
+
+
 async def ingest_tracking_events(
     db: AsyncSession,
     plain_key: str | None,
     events: list,
     origin: str | None,
     referer: str | None,
+    page_snapshot=None,
 ) -> dict:
     """Store snippet events into the website's automatic dataset.
 
@@ -445,9 +610,19 @@ async def ingest_tracking_events(
     normalised with the same ``normalize_activity`` as CSV
     import; ``event_id`` duplicates (already stored for this
     website, or repeated in the batch) are counted, not stored.
+
+    Batch 26.53: an optional ``page_snapshot`` (cleaned DOM of
+    the open page) is scanned for dark patterns after the events
+    commit. Scanning is best-effort — a scan failure is reported
+    in ``dark_pattern_scan.error`` and never rejects the events,
+    and no synthetic scan event enters Process Mining data.
     """
     if not plain_key:
         raise HTTPException(status_code=401, detail="Missing X-TrustCheckout-Key header")
+    if not events and page_snapshot is None:
+        raise HTTPException(
+            status_code=422, detail="Send at least one event or a page_snapshot"
+        )
     if len(events) > MAX_TRACKING_EVENTS_PER_REQUEST:
         raise HTTPException(
             status_code=422,
@@ -480,8 +655,10 @@ async def ingest_tracking_events(
                 detail="page_url host does not match the website domain",
             )
 
-    dataset = await _auto_dataset(db, key.organization_id, website.id)
-    if dataset is None:
+    # A snapshot-only request creates no dataset and no event:
+    # scanning must not inflate Process Mining data.
+    dataset = await _auto_dataset(db, key.organization_id, website.id) if events else None
+    if events and dataset is None:
         dataset = Dataset(
             organization_id=key.organization_id,
             website_id=website.id,
@@ -493,12 +670,14 @@ async def ingest_tracking_events(
         await db.flush()
 
     incoming_ids = [event.event_id for event in events]
-    existing_rows = await db.execute(
-        select(Event.event_id).where(
-            Event.website_id == website.id, Event.event_id.in_(incoming_ids)
+    seen: set = set()
+    if incoming_ids:
+        existing_rows = await db.execute(
+            select(Event.event_id).where(
+                Event.website_id == website.id, Event.event_id.in_(incoming_ids)
+            )
         )
-    )
-    seen = {row[0] for row in existing_rows.all()}
+        seen = {row[0] for row in existing_rows.all()}
     accepted = 0
     duplicates = 0
     now = datetime.now(UTC)
@@ -525,10 +704,30 @@ async def ingest_tracking_events(
             )
         )
         accepted += 1
-    dataset.total_events += accepted
+    if dataset is not None:
+        dataset.total_events += accepted
     key.last_used_at = now
     await db.commit()
-    return {"accepted": accepted, "duplicates": duplicates, "dataset_id": str(dataset.id)}
+
+    scan = None
+    if page_snapshot is not None:
+        try:
+            scan = await _scan_page_snapshot(db, key, website, page_snapshot, plain_key)
+            await db.commit()
+        except Exception as exc:  # noqa: BLE001 — scanning never breaks ingest
+            await db.rollback()
+            scan = {
+                "page_url": page_snapshot.page_url.split("#", 1)[0],
+                "findings_created": 0,
+                "findings_existing": 0,
+                "error": str(exc)[:300] or exc.__class__.__name__,
+            }
+    return {
+        "accepted": accepted,
+        "duplicates": duplicates,
+        "dataset_id": str(dataset.id) if dataset is not None else None,
+        "dark_pattern_scan": scan,
+    }
 
 
 # ---------------------------------------------------------------------------

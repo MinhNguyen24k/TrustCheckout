@@ -63,6 +63,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     source: 'Nguồn',
     sourceBrowser: 'Trình duyệt',
     sourceAudit: 'Kiểm toán',
+    sourceTracking: 'Tự quét từ mã thu dữ liệu',
     detailTitle: 'Chi tiết phát hiện',
     maxims: 'Nguyên tắc IMT bị vi phạm',
     matchedText: 'Văn bản khớp',
@@ -100,6 +101,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     source: 'Source',
     sourceBrowser: 'Browser',
     sourceAudit: 'Audit',
+    sourceTracking: 'Auto-scan from snippet',
     detailTitle: 'Finding detail',
     maxims: 'Violated IMT maxims',
     matchedText: 'Matched text',
@@ -328,7 +330,7 @@ export function FindingsPage() {
                         </TableCell>
                         <TableCell>
                           <Badge variant={f.source === 'browser' ? 'default' : 'secondary'}>
-                            {f.source === 'browser' ? s.sourceBrowser : s.sourceAudit}
+                            {f.source === 'browser' ? s.sourceBrowser : f.source === 'tracking' ? s.sourceTracking : s.sourceAudit}
                           </Badge>
                         </TableCell>
                         <TableCell>{categoryLabel(f.category, lang)}</TableCell>
@@ -367,7 +369,7 @@ export function FindingsPage() {
                   label={s.source}
                   value={
                     <Badge variant={shown.source === 'browser' ? 'default' : 'secondary'}>
-                      {shown.source === 'browser' ? s.sourceBrowser : s.sourceAudit}
+                      {shown.source === 'browser' ? s.sourceBrowser : shown.source === 'tracking' ? s.sourceTracking : s.sourceAudit}
                     </Badge>
                   }
                 />

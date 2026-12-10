@@ -707,3 +707,105 @@ def test_tracking_ingest_cors_preflight_from_shop_domain(client, tmp_path):
     )
     assert response.status_code == 200
     assert response.headers["access-control-allow-origin"] == "https://shop.example.com"
+
+
+def test_tracking_snapshot_auto_scans_dark_patterns(client, tmp_path):
+    """Batch 26.53: one connection collects events AND scans the
+    page snapshot — no extension needed for the customer's own
+    website. Findings dedupe across re-scans and a reviewed
+    status is never reset; a bad snapshot never rejects events."""
+    from app.models.findings import DetectionRun, Finding, FindingStatus
+
+    org, website, _ = _setup(client, tmp_path, premium_enabled=True)
+    base = _base(org, website)
+    created = client.post(f"{base}/tracking-key").json()
+    key = created["tracking_key"]
+    assert "page_snapshot" in created["snippet"]
+    assert "scanPage" in created["snippet"]
+
+    page_url = "https://shop.example.com/product/1"
+    html = (
+        "<html><head><title>Tai nghe Pro X</title>"
+        "<script>var x = 'Chỉ còn 2 sản phẩm';</script></head><body>"
+        f"<p>Chỉ còn 3 sản phẩm trong kho! {key}</p>"
+        '<input type="text" value="secret-value">'
+        "</body></html>"
+    )
+    snapshot = {"page_url": page_url, "title": "Tai nghe Pro X", "html": html}
+    event = {
+        "event_id": "snap-1",
+        "case_id": "case-snap",
+        "activity": "page_view",
+        "page_url": page_url,
+        "attributes": {},
+    }
+    response = client.post(
+        "/api/v1/tracking/events",
+        json={"events": [event], "page_snapshot": snapshot},
+        headers={"X-TrustCheckout-Key": key, "Origin": "https://shop.example.com"},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["accepted"] == 1
+    scan = body["dark_pattern_scan"]
+    assert scan["error"] is None
+    assert scan["findings_created"] >= 1
+    assert scan["findings_existing"] == 0
+
+    with _db(tmp_path) as session:
+        findings = session.execute(select(Finding)).scalars().all()
+        runs = session.execute(select(DetectionRun)).scalars().all()
+        assert findings and all(f.status == FindingStatus.UNREVIEWED for f in findings)
+        assert all(f.page_url == page_url for f in findings)
+        assert all(key not in f.matched_text for f in findings)
+        assert all("secret-value" not in f.matched_text for f in findings)
+        assert len(runs) == 1 and runs[0].source == "tracking"
+        finding_count = len(findings)
+        # Simulate a human confirming one finding.
+        findings[0].status = FindingStatus.CONFIRMED
+        session.commit()
+
+    # Snapshot-only re-scan: no new event, no duplicate finding,
+    # and the confirmed status survives.
+    again = client.post(
+        "/api/v1/tracking/events",
+        json={"events": [], "page_snapshot": snapshot},
+        headers={"X-TrustCheckout-Key": key, "Origin": "https://shop.example.com"},
+    )
+    assert again.status_code == 200, again.text
+    again_body = again.json()
+    assert again_body["accepted"] == 0
+    assert again_body["dataset_id"] is None
+    assert again_body["dark_pattern_scan"]["findings_created"] == 0
+    assert again_body["dark_pattern_scan"]["findings_existing"] >= 1
+    with _db(tmp_path) as session:
+        findings = session.execute(select(Finding)).scalars().all()
+        assert len(findings) == finding_count
+        assert any(f.status == FindingStatus.CONFIRMED for f in findings)
+        assert len(session.execute(select(DetectionRun)).scalars().all()) == 1
+
+    # Off-domain snapshot: events still land, scan reports error.
+    bad = client.post(
+        "/api/v1/tracking/events",
+        json={
+            "events": [{**event, "event_id": "snap-2"}],
+            "page_snapshot": {**snapshot, "page_url": "https://other.example.net/x"},
+        },
+        headers={"X-TrustCheckout-Key": key, "Origin": "https://shop.example.com"},
+    )
+    assert bad.status_code == 200, bad.text
+    assert bad.json()["accepted"] == 1
+    assert bad.json()["dark_pattern_scan"]["error"]
+
+    # Nothing to ingest at all, and premium-off snapshot, fail.
+    empty = client.post(
+        "/api/v1/tracking/events", json={}, headers={"X-TrustCheckout-Key": key}
+    )
+    assert empty.status_code == 422
+    set_free_plan_process_mining_premium(tmp_path, False)
+    blocked = client.post(
+        "/api/v1/tracking/events",
+        json={"events": [], "page_snapshot": snapshot},
+        headers={"X-TrustCheckout-Key": key, "Origin": "https://shop.example.com"},
+    )
+    assert blocked.status_code == 403

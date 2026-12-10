@@ -47,7 +47,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   vi: {
     title: 'Khai phá quy trình',
     tabOverview: 'Tổng quan', tabDiagram: 'Sơ đồ quy trình', tabBottlenecks: 'Điểm nghẽn & lặp lại', tabPeople: 'Nhân sự & bàn giao', tabConformance: 'Tuân thủ & đơn hàng', tabCompare: 'So sánh trước/sau', tabPremium: 'Cao cấp', tabPremiumLocked: 'Cao cấp (chưa kích hoạt)',
-    desc: 'Phần thường: xem dữ liệu đã nhập (CSV) — sơ đồ, điểm nghẽn, nhân sự, tuân thủ. Tab Cao cấp: dữ liệu tự chảy về từ website của bạn, cảnh báo bất thường và việc cần làm ngay.',
+    desc: 'Phần thường: xem dữ liệu đã nhập (CSV) — sơ đồ, điểm nghẽn, nhân sự, tuân thủ. Tab Cao cấp: gắn mã một lần, dữ liệu tự chảy về và trang tự được quét dark pattern, cảnh báo bất thường và việc cần làm ngay.',
     pickWebsite: 'Chọn website',
     dataset: 'Bộ dữ liệu (không bắt buộc)',
     allDatasets: 'Tất cả bộ dữ liệu của website',
@@ -193,7 +193,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   en: {
     title: 'Process Mining',
     tabOverview: 'Overview', tabDiagram: 'Process diagram', tabBottlenecks: 'Bottlenecks & repeats', tabPeople: 'Staff & handovers', tabConformance: 'Conformance & cases', tabCompare: 'Before/after comparison', tabPremium: 'Premium', tabPremiumLocked: 'Premium (not activated)',
-    desc: 'Standard tabs review imported (CSV) data — diagram, bottlenecks, staff, conformance. The Premium tab collects data automatically from your website, alerts on anomalies and gives next actions.',
+    desc: 'Standard tabs review imported (CSV) data — diagram, bottlenecks, staff, conformance. The Premium tab: add the snippet once and data flows in automatically while pages are scanned for dark patterns, with anomaly alerts and next actions.',
     pickWebsite: 'Choose a website',
     dataset: 'Dataset (optional)',
     allDatasets: 'All datasets of this website',

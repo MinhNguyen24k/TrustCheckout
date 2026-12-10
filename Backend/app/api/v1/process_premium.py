@@ -107,6 +107,7 @@ async def ingest_tracking_events(
         body.events,
         origin=request.headers.get("origin"),
         referer=request.headers.get("referer"),
+        page_snapshot=body.page_snapshot,
     )
 
 

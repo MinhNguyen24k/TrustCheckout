@@ -94,14 +94,36 @@ class TrackingEventIn(BaseModel):
     attributes: dict[str, Any] = Field(default_factory=dict)
 
 
+class PageSnapshotIn(BaseModel):
+    """Cleaned DOM snapshot of one page on the customer's own
+    website, sent by the tracking snippet alongside (or instead
+    of) events so Premium can scan it for dark patterns without
+    the browser extension (batch 26.53). The snippet strips
+    scripts/styles and input values before sending; the service
+    caps the analysed size and never stores the HTML."""
+
+    page_url: str = Field(min_length=1, max_length=2000)
+    title: str | None = Field(default=None, max_length=500)
+    html: str = Field(min_length=1, max_length=2_000_000)
+
+
 class TrackingIngestRequest(BaseModel):
-    events: list[TrackingEventIn] = Field(min_length=1, max_length=100)
+    events: list[TrackingEventIn] = Field(default_factory=list, max_length=100)
+    page_snapshot: PageSnapshotIn | None = None
+
+
+class DarkPatternScanResponse(BaseModel):
+    page_url: str
+    findings_created: int = 0
+    findings_existing: int = 0
+    error: str | None = None
 
 
 class TrackingIngestResponse(BaseModel):
     accepted: int
     duplicates: int
-    dataset_id: str
+    dataset_id: str | None = None
+    dark_pattern_scan: DarkPatternScanResponse | None = None
 
 
 class AlertsEvaluateResponse(BaseModel):
