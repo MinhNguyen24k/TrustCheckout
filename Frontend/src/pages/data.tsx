@@ -38,7 +38,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     title: 'Quản lý dữ liệu',
     desc: 'Cổng nhập mọi nhật ký sự kiện: hành trình mua và vòng đời đơn sau mua (xác nhận, đóng gói, giao hàng, hoàn tiền, hỗ trợ).',
     sampleBtn: 'Tải mẫu CSV vòng đời đơn',
-    sampleHint: 'Cột: mã đơn/case, hoạt động, thời gian, người thực hiện, vai trò. Tên cột và hoạt động tiếng Việt được nhận diện tự động.',
+    sampleHint: 'Cột: mã sự kiện, mã đơn/case, hoạt động, thời gian, URL trang, người thực hiện, vai trò và giá trị đơn (revenue, chỉ điền ở Order Completed). Tên cột và hoạt động tiếng Việt được nhận diện tự động.',
     uploadTitle: 'Nhập CSV mới',
     website: 'Website',
     file: 'Tệp CSV',
@@ -99,7 +99,7 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     title: 'Data Management',
     desc: 'The import gateway for every event log: purchase journey and post-purchase order lifecycle (confirmation, packing, delivery, refunds, support).',
     sampleBtn: 'Download order-lifecycle CSV template',
-    sampleHint: 'Columns: order/case id, activity, timestamp, resource, role. Vietnamese column and activity names are detected automatically.',
+    sampleHint: 'Columns: event id, order/case id, activity, timestamp, page URL, resource, resource role and order value (revenue, filled only on Order Completed). Vietnamese column and activity names are detected automatically.',
     uploadTitle: 'Import a new CSV',
     website: 'Website',
     file: 'CSV file',
@@ -229,19 +229,50 @@ const FIELD_LABELS: Record<Lang, Record<string, string>> = {
 }
 
 function downloadSampleCsv() {
+  // Canonical columns (case_id / resource_role, not the order_id /
+  // role aliases). revenue is an extra attribute read from the
+  // Order Completed row only, so it stays blank on every other row.
+  // Three short cases: a clean order, a failed payment retried, and
+  // a delivered order that ends in support + refund.
   const rows = [
-    'event_id,order_id,activity,timestamp,page_url,resource,role',
-    'e1,DH001,Product Viewed,2026-11-02T10:00:00Z,https://shop.example.com/product,,',
-    'e2,DH001,Added to Cart,2026-11-02T10:02:00Z,https://shop.example.com/cart,,',
-    'e3,DH001,Checkout Started,2026-11-02T10:05:00Z,https://shop.example.com/checkout,,',
-    'e4,DH001,Payment Initiated,2026-11-02T10:07:00Z,https://shop.example.com/payment,,',
-    'e5,DH001,Order Completed,2026-11-02T10:10:00Z,https://shop.example.com/order,,',
-    'e6,DH001,Order Confirmed,2026-11-02T11:00:00Z,,An,Sales',
-    'e7,DH001,Order Packed,2026-11-02T15:00:00Z,,Binh,Warehouse',
-    'e8,DH001,Order Shipped,2026-11-03T08:00:00Z,,Binh,Warehouse',
-    'e9,DH001,Order Delivered,2026-11-04T10:00:00Z,,Cuong,Delivery',
+    'event_id,case_id,activity,timestamp,page_url,resource,resource_role,revenue',
+    'mau-001-01,DH001,Product Viewed,2026-11-02T10:00:00+07:00,https://shop.example.com/product,,,',
+    'mau-001-02,DH001,Added to Cart,2026-11-02T10:02:00+07:00,https://shop.example.com/cart,,,',
+    'mau-001-03,DH001,Checkout Started,2026-11-02T10:05:00+07:00,https://shop.example.com/checkout,,,',
+    'mau-001-04,DH001,Payment Initiated,2026-11-02T10:07:00+07:00,https://shop.example.com/payment,,,',
+    'mau-001-05,DH001,Order Completed,2026-11-02T10:10:00+07:00,https://shop.example.com/order,,,499000',
+    'mau-001-06,DH001,Order Confirmed,2026-11-02T11:00:00+07:00,,Nguyễn Văn An,Bán hàng,',
+    'mau-001-07,DH001,Order Packed,2026-11-02T15:00:00+07:00,,Trần Thị Bình,Kho,',
+    'mau-001-08,DH001,Order Shipped,2026-11-03T08:00:00+07:00,,Trần Thị Bình,Kho,',
+    'mau-001-09,DH001,Order Delivered,2026-11-04T10:00:00+07:00,,Lê Văn Cường,Giao hàng,',
+    'mau-002-01,DH002,Product Viewed,2026-11-02T13:00:00+07:00,https://shop.example.com/product,,,',
+    'mau-002-02,DH002,Added to Cart,2026-11-02T13:03:00+07:00,https://shop.example.com/cart,,,',
+    'mau-002-03,DH002,Checkout Started,2026-11-02T13:06:00+07:00,https://shop.example.com/checkout,,,',
+    'mau-002-04,DH002,Payment Initiated,2026-11-02T13:08:00+07:00,https://shop.example.com/payment,,,',
+    'mau-002-05,DH002,Payment Failed,2026-11-02T13:09:00+07:00,https://shop.example.com/payment,,,',
+    'mau-002-06,DH002,Payment Initiated,2026-11-02T13:12:00+07:00,https://shop.example.com/payment,,,',
+    'mau-002-07,DH002,Order Completed,2026-11-02T13:14:00+07:00,https://shop.example.com/order,,,349000',
+    'mau-002-08,DH002,Order Confirmed,2026-11-02T14:00:00+07:00,,Nguyễn Văn An,Bán hàng,',
+    'mau-002-09,DH002,Order Packed,2026-11-02T16:30:00+07:00,,Trần Thị Bình,Kho,',
+    'mau-002-10,DH002,Order Shipped,2026-11-03T09:00:00+07:00,,Trần Thị Bình,Kho,',
+    'mau-002-11,DH002,Order Delivered,2026-11-04T11:30:00+07:00,,Lê Văn Cường,Giao hàng,',
+    'mau-003-01,DH003,Product Viewed,2026-11-02T15:00:00+07:00,https://shop.example.com/product,,,',
+    'mau-003-02,DH003,Added to Cart,2026-11-02T15:04:00+07:00,https://shop.example.com/cart,,,',
+    'mau-003-03,DH003,Checkout Started,2026-11-02T15:07:00+07:00,https://shop.example.com/checkout,,,',
+    'mau-003-04,DH003,Payment Initiated,2026-11-02T15:09:00+07:00,https://shop.example.com/payment,,,',
+    'mau-003-05,DH003,Order Completed,2026-11-02T15:11:00+07:00,https://shop.example.com/order,,,259000',
+    'mau-003-06,DH003,Order Confirmed,2026-11-02T16:00:00+07:00,,Nguyễn Văn An,Bán hàng,',
+    'mau-003-07,DH003,Order Packed,2026-11-03T08:30:00+07:00,,Trần Thị Bình,Kho,',
+    'mau-003-08,DH003,Order Shipped,2026-11-03T14:00:00+07:00,,Trần Thị Bình,Kho,',
+    'mau-003-09,DH003,Order Delivered,2026-11-05T09:00:00+07:00,,Lê Văn Cường,Giao hàng,',
+    'mau-003-10,DH003,Support Requested,2026-11-05T15:00:00+07:00,,Phạm Thị Dung,Chăm sóc khách hàng,',
+    'mau-003-11,DH003,Refund Completed,2026-11-06T10:00:00+07:00,,Hoàng Văn Em,Kế toán,',
   ]
-  const url = URL.createObjectURL(new Blob([rows.join('\n')], { type: 'text/csv' }))
+  // UTF-8 BOM + CRLF so Excel on Windows shows Vietnamese correctly.
+  const csv = '\uFEFF' + rows.join('\r\n') + '\r\n'
+  const url = URL.createObjectURL(
+    new Blob([csv], { type: 'text/csv;charset=utf-8' }),
+  )
   const a = document.createElement('a')
   a.href = url
   a.download = 'trustcheckout-order-lifecycle-template.csv'
