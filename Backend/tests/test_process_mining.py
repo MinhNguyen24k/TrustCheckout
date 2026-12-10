@@ -138,6 +138,21 @@ def test_dfg_exact_edges_and_totals(client, tmp_path):
     assert body["method"]["engine"].startswith("PM4Py ")
 
 
+def test_summary_contains_all_sections_from_one_response(client, tmp_path):
+    """Batch 26.47: page loads one summary instead of six section
+    endpoints that each recomputed the full mining result."""
+    org, website, _ = _setup(client, tmp_path)
+    response = _get(client, org["id"], website["id"], "summary")
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["totals"]["total_events"] == 30
+    for section in ("dfg", "variants", "bottlenecks", "conformance", "case_times", "insights"):
+        assert section in body
+    dfg = _get(client, org["id"], website["id"], "dfg").json()
+    assert body["dfg"] == dfg["dfg"]
+    assert body["totals"] == dfg["totals"]
+
+
 def test_variants_exact_sequences_and_counts(client, tmp_path):
     org, website, _ = _setup(client, tmp_path)
     body = _get(client, org["id"], website["id"], "variants").json()

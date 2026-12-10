@@ -8,6 +8,8 @@ gated by ``plans.process_mining_premium_enabled`` (batch 26.45:
 that switch gates only the NEW premium features in
 ``app.api.v1.process_premium``).
 
+- GET .../websites/{website_id}/process-mining/summary — every
+  section below from one computation (the web page uses this).
 - GET .../websites/{website_id}/process-mining/dfg — directly-follows
   graph (PM4Py) over the website's events.
 - GET .../websites/{website_id}/process-mining/variants — process
@@ -60,6 +62,7 @@ from app.schemas.process_mining import (
     ConformanceEndpointResponse,
     DfgEndpointResponse,
     InsightsEndpointResponse,
+    SummaryEndpointResponse,
     VariantsEndpointResponse,
 )
 from app.services import data_service, process_mining_service, settings_service
@@ -141,6 +144,31 @@ async def _dataset_body(
         await _resolve_timeout(db, org.id, timeout_minutes),
     )
 
+
+@router.get(
+    "/websites/{website_id}/process-mining/summary",
+    response_model=SummaryEndpointResponse,
+)
+async def get_summary(
+    org_id: uuid.UUID,
+    website_id: uuid.UUID,
+    org_and_member: Annotated[tuple, Depends(require_permission("process_mining.read"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    dataset_id: Annotated[uuid.UUID | None, Query()] = None,
+    start: Annotated[datetime | None, Query()] = None,
+    end: Annotated[datetime | None, Query()] = None,
+    session_timeout_minutes: TimeoutQuery = None,
+):
+    """One full computation for the whole page (batch 26.47).
+
+    The section endpoints below each call compute_process_mining,
+    so opening the page used to run the same PM4Py/conformance
+    work six times in parallel. Values are identical; only the
+    number of computations/requests changes.
+    """
+    return await _website_body(
+        org_id, website_id, org_and_member, db, dataset_id, start, end, session_timeout_minutes
+    )
 
 @router.get("/websites/{website_id}/process-mining/dfg", response_model=DfgEndpointResponse)
 async def get_dfg(

@@ -721,36 +721,21 @@ export function ProcessMiningPage() {
     return p
   }, [datasetId])
 
-  const dfgQ = useQuery({
-    queryKey: ['pm-dfg', org?.id, websiteId, params],
-    queryFn: () => processMiningApi.dfg(org!.id, websiteId!, params),
+  // Batch 26.47: one summary request computes every section once.
+  // Previously six section endpoints each recomputed the full
+  // PM4Py/conformance result in parallel, so the page waited on
+  // the same work six times (especially slow on a small instance).
+  const summaryQ = useQuery({
+    queryKey: ['pm-summary', org?.id, websiteId, params],
+    queryFn: () => processMiningApi.summary(org!.id, websiteId!, params),
     enabled: !!org && !!websiteId,
   })
-  const variantsQ = useQuery({
-    queryKey: ['pm-variants', org?.id, websiteId, params],
-    queryFn: () => processMiningApi.variants(org!.id, websiteId!, params),
-    enabled: !!org && !!websiteId,
-  })
-  const bottlenecksQ = useQuery({
-    queryKey: ['pm-bottlenecks', org?.id, websiteId, params],
-    queryFn: () => processMiningApi.bottlenecks(org!.id, websiteId!, params),
-    enabled: !!org && !!websiteId,
-  })
-  const conformanceQ = useQuery({
-    queryKey: ['pm-conformance', org?.id, websiteId, params],
-    queryFn: () => processMiningApi.conformance(org!.id, websiteId!, params),
-    enabled: !!org && !!websiteId,
-  })
-  const insightsQ = useQuery({
-    queryKey: ['pm-insights', org?.id, websiteId, params],
-    queryFn: () => processMiningApi.insights(org!.id, websiteId!, params),
-    enabled: !!org && !!websiteId,
-  })
-  const caseTimesQ = useQuery({
-    queryKey: ['pm-case-times', org?.id, websiteId, params],
-    queryFn: () => processMiningApi.caseTimes(org!.id, websiteId!, params),
-    enabled: !!org && !!websiteId,
-  })
+  const dfgQ = summaryQ
+  const variantsQ = summaryQ
+  const bottlenecksQ = summaryQ
+  const conformanceQ = summaryQ
+  const insightsQ = summaryQ
+  const caseTimesQ = summaryQ
 
   const entitlementsQ = useQuery({
     queryKey: ['billing-entitlements', org?.id],
@@ -776,8 +761,13 @@ export function ProcessMiningPage() {
       .filter((d) => d.website_id === websiteId)
       .map((d) => d.id)
   }, [org, websiteId, datasetId, datasetsData])
+  // Raw events are only rendered by the dotted chart on the
+  // diagram tab; do not page through them on initial load.
   const dottedEnabled =
-    !!org && !!websiteId && (totalsOf(dfgQ.data)?.total_events ?? 0) > 0
+    tab === 'diagram' &&
+    !!org &&
+    !!websiteId &&
+    (totalsOf(dfgQ.data)?.total_events ?? 0) > 0
   const dottedQ = useQuery({
     queryKey: ['pm-dotted-events', org?.id, websiteId, dottedScopeIds],
     queryFn: () => fetchAllEvents(org!.id, dottedScopeIds),
@@ -786,7 +776,12 @@ export function ProcessMiningPage() {
   const drillQ = useQuery({
     queryKey: ['pm-case-events', org?.id, websiteId, drillCase?.case_id, dottedScopeIds],
     queryFn: () => fetchAllEvents(org!.id, dottedScopeIds, drillCase!.case_id),
-    enabled: !!org && !!websiteId && drillCase !== null && dottedScopeIds.length > 0,
+    enabled:
+      tab === 'conformance' &&
+      !!org &&
+      !!websiteId &&
+      drillCase !== null &&
+      dottedScopeIds.length > 0,
   })
   const compareQ = useQuery({
     queryKey: ['pm-compare', org?.id, websiteId, comparePair],
@@ -795,15 +790,10 @@ export function ProcessMiningPage() {
     enabled: !!org && !!websiteId && comparePair !== null,
   })
 
-  const loading = orgsLoading || dfgQ.isLoading || variantsQ.isLoading || bottlenecksQ.isLoading || conformanceQ.isLoading || caseTimesQ.isLoading
-  const firstError = dfgQ.error ?? variantsQ.error ?? bottlenecksQ.error ?? conformanceQ.error ?? caseTimesQ.error
+  const loading = orgsLoading || summaryQ.isLoading
+  const firstError = summaryQ.error
   const refetchAll = () => {
-    void dfgQ.refetch()
-    void variantsQ.refetch()
-    void bottlenecksQ.refetch()
-    void conformanceQ.refetch()
-    void caseTimesQ.refetch()
-    void insightsQ.refetch()
+    void summaryQ.refetch()
   }
 
   if (loading) return <LoadingState />

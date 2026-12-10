@@ -1,53 +1,22 @@
-# Batch 26.45 — Tính năng cao cấp Khai phá quy trình: bật/tắt, tab lấp lánh + ổ khóa
+# Batch 26.47 — Tăng tốc tải Khai phá quy trình
 
-Đơn giản hóa quyền tính năng cao cấp theo yêu cầu của Alan: không còn
-mức 1–4, chỉ còn **kích hoạt / chưa kích hoạt**.
+Nguyên nhân: trang gọi 6 endpoint (dfg, variants, bottlenecks,
+conformance, insights, case-times); mỗi endpoint đều tính lại toàn
+bộ Process Mining. Ngoài ra biểu đồ chấm tải sự kiện thô theo trang
+100 dòng ngay khi mở trang, dù đang ở tab Tổng quan.
 
-## Thay đổi
+Thay đổi:
+- Thêm endpoint `process-mining/summary`: tính một lần, trả đủ 6
+  phần với cùng số liệu. Các endpoint cũ giữ nguyên để tương thích.
+- Trang chỉ gọi 1 request summary thay vì 6 request.
+- Sự kiện thô của biểu đồ chấm chỉ tải khi mở tab Sơ đồ quy trình;
+  dòng thời gian đơn chỉ tải ở tab Tuân thủ & đơn hàng.
+- `Frontend/src/lib/api.ts` là bản tích lũy, gồm cả sửa batch 26.46
+  chưa push; áp zip này sau/cùng 26.46 không làm mất sửa đó.
 
-- **Backend:** cột `plans.process_mining_level` (mức 1–4) được thay bằng
-  boolean `plans.process_mining_premium_enabled`. Bật = mở toàn bộ tính
-  năng cao cấp mới (thu dữ liệu tự động, cảnh báo, hành trình theo
-  nhóm/phiên, quy trình chuẩn SLA/chi phí/người chịu trách nhiệm, mô
-  phỏng, khắc phục giao việc, tác động dark pattern); tắt = khóa toàn bộ
-  tính năng mới (backend trả 403 thật). Phần Khai phá quy trình hiện có
-  (tổng quan, sơ đồ, điểm nghẽn, nhân sự, tuân thủ, so sánh trước/sau)
-  vẫn dùng được ở mọi gói.
-- **Migration `0027_plan_process_mining_premium`:** thêm cột boolean,
-  chuyển dữ liệu cũ (mức > 1 → bật, mức 1 → tắt; Free tắt,
-  Starter/Growth/Enterprise bật), xóa cột mức. Render tự chạy
-  `alembic upgrade head` khi deploy. Chưa chạy trên PostgreSQL thật.
-- **Admin:** form tạo/sửa gói đổi dropdown mức thành công tắc bật/tắt
-  kèm chữ "Đã kích hoạt / Chưa kích hoạt" (VI/EN); bảng gói hiện trạng
-  thái tương tự.
-- **Frontend:** bỏ mọi chữ "mức / cần mức"; tab Cao cấp, trang giá và
-  Gói & Thanh toán hiện "Đã kích hoạt / Chưa kích hoạt" (VI/EN).
-- **Tab Cao cấp lấp lánh:** vệt sáng vàng quét nhẹ + biểu tượng tia
-  lấp lánh (Sparkles) nhấp nháy vừa phải để bắt mắt; nếu gói chưa kích
-  hoạt tính năng cao cấp thì có thêm biểu tượng ổ khóa ngay trên tab
-  (kèm nhãn trợ năng "Cao cấp (chưa kích hoạt)"). Hiệu ứng tắt khi
-  người dùng bật giảm chuyển động (prefers-reduced-motion).
-
-## Kiểm chứng
-
-- pytest `test_process_premium.py` + `test_process_mining.py` +
-  `test_admin_plans.py` + `test_billing.py`: 92 passed, 1 failed là lỗi
-  cũ do `.env` SePay local (chạy lại khi dời `.env` sang một bên: pass,
-  `.env` đã khôi phục).
-- 3 test dùng helper chuyển đổi (batch14 settings, e2e, performance):
-  3 passed.
-- Migration 0027 trên SQLite tạm: upgrade từ 0026 đúng chuyển đổi
-  Free tắt / Starter, Growth, Enterprise bật, cột mức bị xóa;
-  downgrade và upgrade lại đều chạy được. Chưa chạy PostgreSQL thật.
-- Ruff check sạch (file `tests/test_admin_plans.py` vốn chưa format từ
-  trước, không đụng vào).
-- Frontend `tsc -b` pass, `vite build` pass (đã xóa `dist`), oxlint
-  7 file 0 warnings/errors.
-- Chưa kiểm chứng live/trình duyệt.
-
-## Áp dụng
-
-Giải nén đè lên thư mục repo (`trustcheckout-git2`), chạy `git status`
-kiểm tra không có `.env`/database, rồi `git add -A`, commit và push.
-Zip này gồm 28 file source + `NOTE.md` này; không chứa `.env`,
-database, `node_modules`, `dist` hay cache.
+Kiểm chứng:
+- pytest `tests/test_process_mining.py`: 18 passed.
+- Đo cục bộ 700 sự kiện: 1 lần tính 0,056 giây; 6 lần tính
+  0,417 giây (chưa gồm truy vấn database/mạng/Render).
+- Ruff sạch; `tsc -b`, `vite build`, oxlint 2 file frontend pass.
+- Chưa kiểm chứng live sau push.

@@ -471,6 +471,13 @@ export const journeyApi = {
 }
 
 export const processMiningApi = {
+  summary: (orgId: string, websiteId: string, params?: Record<string, string>) =>
+    req<Record<string, unknown>>(() =>
+      api.get(
+        `/organizations/${orgId}/websites/${websiteId}/process-mining/summary`,
+        { params },
+      ),
+    ),
   dfg: (orgId: string, websiteId: string, params?: Record<string, string>) =>
     req<Record<string, unknown>>(() =>
       api.get(
@@ -531,12 +538,53 @@ export const processMiningApi = {
    * plan's premium switch; calls while it is off return 403, so
    * the UI must only call these when the overview says premium is
    * activated. The overview itself is available on every plan. */
-  premiumOverview: (orgId: string, websiteId: string) =>
-    req<ProcessPremiumOverview>(() =>
-      api.get(
-        `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/overview`,
-      ),
-    ),
+  premiumOverview: async (
+    orgId: string,
+    websiteId: string,
+  ): Promise<ProcessPremiumOverview> => {
+    const lockedOverview = (): ProcessPremiumOverview => ({
+      organization_id: orgId,
+      website_id: websiteId,
+      premium_enabled: false,
+      features: {
+        tracking: false,
+        alerts: false,
+        journey_segments: false,
+        step_config: false,
+        simulation: false,
+        remediation: false,
+        dark_pattern_impact: false,
+      },
+      website_verified: false,
+      tracking_key: { key_prefix: null, last_used_at: null, last_event_at: null },
+      recent_alerts: [],
+      step_configs: [],
+    })
+    try {
+      const data = await req<
+        ProcessPremiumOverview & { level?: number }
+      >(() =>
+        api.get(
+          `/organizations/${orgId}/websites/${websiteId}/process-mining/premium/overview`,
+        ),
+      )
+      // Backend cũ (trước batch 26.45) trả `level` thay vì
+      // `premium_enabled` trong lúc deploy lệch phiên bản.
+      const premiumEnabled =
+        data.premium_enabled ?? (typeof data.level === 'number' ? data.level > 1 : false)
+      return {
+        ...lockedOverview(),
+        ...data,
+        premium_enabled: premiumEnabled,
+        features: data.features ?? lockedOverview().features,
+      }
+    } catch (err) {
+      // Gói chưa kích hoạt không phải lỗi tải dữ liệu: hiện màn
+      // hình chưa kích hoạt/nâng cấp. Lỗi thật khác vẫn báo rõ.
+      if (err instanceof ApiError && err.status === 403) return lockedOverview()
+      throw err
+    }
+  },
   createTrackingKey: (orgId: string, websiteId: string) =>
     req<TrackingKeyCreated>(() =>
       api.post(

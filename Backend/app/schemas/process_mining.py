@@ -239,6 +239,20 @@ class InsightsEndpointResponse(ProcessMiningBaseResponse):
     insights: InsightsResponse
 
 
+class SummaryEndpointResponse(ProcessMiningBaseResponse):
+    """All Process Mining sections from one computation (batch
+    26.47). The page previously called six section endpoints and
+    each recomputed the full mining result; this returns the same
+    sections after computing once."""
+
+    dfg: DfgResponse
+    variants: list[VariantResponse]
+    bottlenecks: BottlenecksResponse
+    conformance: ConformanceResponse
+    case_times: CaseTimesResponse
+    insights: InsightsResponse
+
+
 class ComparisonMetricResponse(BaseModel):
     """One headline-metric diff between the two compared datasets.
     ``delta`` is always b − a. ``better`` is "a", "b", "tie" or None

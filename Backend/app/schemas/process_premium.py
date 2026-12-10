@@ -1,6 +1,6 @@
 """Pydantic schemas for the Process Mining premium features
 (batch 26.44). See ``app.services.process_premium_service`` for the
-level semantics; every number in these responses is computed from
+on/off semantics; every number in these responses is computed from
 stored events / configured values — nothing is fabricated, and
 estimates are labelled as estimates in the payload itself."""
 
@@ -54,7 +54,7 @@ class ProcessAlertResponse(BaseModel):
 class PremiumOverviewResponse(BaseModel):
     organization_id: str
     website_id: str
-    level: int
+    premium_enabled: bool
     features: PremiumFeaturesResponse
     website_verified: bool
     tracking_key: TrackingKeyInfoResponse
