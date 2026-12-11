@@ -1,8 +1,35 @@
-# TrustCheckout batch 26.62–26.71 (gộp, push một lần)
+# TrustCheckout batch 26.62–26.72 (gộp, push một lần)
 
 Giải nén đè lên `trustcheckout-git2`, chạy `git status` và dừng nếu
 thấy `.env` hoặc database, rồi commit/push một lần. Chưa push, chưa
 deploy, chưa live-verified.
+
+## 26.72 — Ẩn Lịch sử audit trên trang Kiểm toán website
+
+- Trang Kiểm toán website không còn khối “Lịch sử audit” và khối
+  “Báo cáo audit” đầy đủ. Hiện không còn nút tạo audit đầy đủ trên
+  trang này nên hai khối đó chỉ hiện số 0 với người dùng mới; ẩn
+  chúng đi thay vì để một bảng trống gây nhầm.
+- Giữ nguyên toàn bộ phần còn lại của trang: giải thích phương pháp
+  dark pattern, chọn website, quét trang đang mở bằng extension
+  Chrome / dán HTML, kết quả quét, Lịch sử quét trình duyệt và Báo
+  cáo quét trình duyệt.
+- Mô tả trang đổi theo (VI/EN): “Quét trang đang mở bằng extension
+  Chrome hoặc dán HTML, rồi xem lịch sử quét trình duyệt và báo
+  cáo.” / “Scan the open page with the Chrome extension or pasted
+  HTML, then review browser scan history and reports.”
+- Chỉ ẩn UI: backend, API, database và dữ liệu audit cũ KHÔNG đổi.
+  `auditApi.create/list/report/cancel` trong `Frontend/src/lib/
+  api.ts` vẫn còn nguyên để khôi phục lại sau này chỉ bằng UI.
+  Các query/mutation/import chỉ phục vụ khối audit đầy đủ đã được
+  dọn khỏi `audits.tsx` (kèm 29 chuỗi VI/EN chỉ dùng cho khối đó và
+  helper `formatSize`); không đụng tới logic quét trình duyệt.
+- Câu trả lời FAQ ở landing về vượt giới hạn lượt quét cũng đổi
+  theo: “lịch sử audit” thành “lịch sử quét trình duyệt” (VI/EN),
+  vì lịch sử audit đầy đủ không còn xem được trên trang Kiểm toán.
+  Số đếm module “Audits” ở trang Tổng quan và trang Quản trị vẫn
+  giữ nguyên vì đó là số liệu backend, không phải khối UI này.
+- Chỉ Frontend, không migration.
 
 ## 26.71 — Thẻ giá ngắn gọn, trọng tâm, cốt lõi
 
@@ -177,5 +204,8 @@ deploy, chưa live-verified.
    đang có gói vẫn dùng đến hết hạn, Admin vẫn thấy gói kèm nhãn
    "Đã ẩn". Kiểm tra landing + trang đăng ký không còn chữ dùng thử
    14 ngày.
+6. Kiểm tra trang Kiểm toán website: không còn khối Lịch sử audit
+   / Báo cáo audit đầy đủ; quét trình duyệt, lịch sử quét trình
+   duyệt và báo cáo quét vẫn dùng bình thường.
 
 Chưa push, chưa deploy, chưa live-verified.

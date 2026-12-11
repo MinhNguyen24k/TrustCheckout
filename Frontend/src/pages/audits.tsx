@@ -11,7 +11,7 @@ import {
   statusLabel,
 } from '@/lib/findingLabels'
 import { useLang, type Lang } from '@/lib/i18n'
-import type { AuditJob, AuditReport, BrowserScanResult, Entitlements, Finding } from '@/lib/types'
+import type { BrowserScanResult, Entitlements, Finding } from '@/lib/types'
 import {
   EmptyState,
   ErrorState,
@@ -39,44 +39,15 @@ import {
 const STRINGS: Record<Lang, Record<string, string>> = {
   vi: {
     title: 'Kiểm toán website',
-    desc: 'Quét trang đang mở bằng extension Chrome hoặc dán HTML, rồi xem lịch sử audit và báo cáo.',
+    desc: 'Quét trang đang mở bằng extension Chrome hoặc dán HTML, rồi xem lịch sử quét trình duyệt và báo cáo.',
     pickWebsite: 'Chọn website',
-    listTitle: 'Lịch sử audit',
-    noAudits: 'Chưa có audit nào cho website này.',
     noWebsite: 'Chưa có website nào. Đăng ký website trước.',
-    status: 'Trạng thái',
-    progress: 'Tiến độ',
-    started: 'Bắt đầu',
     finished: 'Kết thúc',
     pages: 'Trang thu thập',
-    failed: 'Trang lỗi',
-    mode: 'Chế độ chạy',
-    cancel: 'Hủy',
     viewReport: 'Xem báo cáo',
-    reportTitle: 'Báo cáo audit',
     summary: 'Tóm tắt',
-    pagesCollected: 'Trang thu thập được',
-    pagesFailed: 'Trang lỗi',
-    pagesAttempted: 'Trang đã thử',
-    evidenceFiles: 'Tệp bằng chứng',
-    evidenceBytes: 'Dung lượng bằng chứng (bytes)',
-    durationMs: 'Thời gian chạy (ms)',
-    detectionRuns: 'Lượt phát hiện dark pattern',
     findingsTotal: 'Tổng số phát hiện',
     url: 'URL',
-    pageTitle: 'Tiêu đề',
-    statusCode: 'Mã HTTP',
-    loadTime: 'Thời gian tải (ms)',
-    error: 'Lỗi',
-    noPages: 'Audit này chưa thu thập trang nào.',
-    evidenceTitle: 'Bằng chứng',
-    evidenceScreenshot: 'Ảnh chụp màn hình',
-    evidenceHtml: 'Bản HTML',
-    evidenceOpen: 'Mở',
-    evidenceDownload: 'Tải xuống',
-    noEvidence: 'Audit này chưa có tệp bằng chứng nào.',
-    failureReason: 'Lý do thất bại',
-    cancelConfirm: 'Hủy audit này?',
     close: 'Đóng',
     scanTitle: 'Quét trang đang mở',
     scanExtDesc:
@@ -135,44 +106,15 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   },
   en: {
     title: 'Website Audit',
-    desc: 'Scan the open page with the Chrome extension or pasted HTML, then review audit history and reports.',
+    desc: 'Scan the open page with the Chrome extension or pasted HTML, then review browser scan history and reports.',
     pickWebsite: 'Choose a website',
-    listTitle: 'Audit history',
-    noAudits: 'No audits for this website yet.',
     noWebsite: 'No websites yet. Register a website first.',
-    status: 'Status',
-    progress: 'Progress',
-    started: 'Started',
     finished: 'Finished',
     pages: 'Pages collected',
-    failed: 'Pages failed',
-    mode: 'Execution mode',
-    cancel: 'Cancel',
     viewReport: 'View report',
-    reportTitle: 'Audit report',
     summary: 'Summary',
-    pagesCollected: 'Pages collected',
-    pagesFailed: 'Pages failed',
-    pagesAttempted: 'Pages attempted',
-    evidenceFiles: 'Evidence files',
-    evidenceBytes: 'Evidence size (bytes)',
-    durationMs: 'Duration (ms)',
-    detectionRuns: 'Dark-pattern detection runs',
     findingsTotal: 'Total findings',
     url: 'URL',
-    pageTitle: 'Title',
-    statusCode: 'HTTP status',
-    loadTime: 'Load time (ms)',
-    error: 'Error',
-    noPages: 'This audit has not collected any pages yet.',
-    evidenceTitle: 'Evidence',
-    evidenceScreenshot: 'Screenshot',
-    evidenceHtml: 'HTML snapshot',
-    evidenceOpen: 'Open',
-    evidenceDownload: 'Download',
-    noEvidence: 'This audit has no evidence files yet.',
-    failureReason: 'Failure reason',
-    cancelConfirm: 'Cancel this audit?',
     close: 'Close',
     scanTitle: 'Scan open page',
     scanExtDesc:
@@ -231,13 +173,6 @@ const STRINGS: Record<Lang, Record<string, string>> = {
   },
 }
 
-type LooseJob = AuditJob & {
-  config?: Record<string, unknown>
-  pages_collected?: number
-  pages_failed?: number
-  start_url?: string
-}
-
 function countsOf(v: unknown): Record<string, number> | null {
   if (typeof v !== 'object' || v === null) return null
   const out: Record<string, number> = {}
@@ -259,12 +194,6 @@ function groupCounts(
   return out
 }
 
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
-}
-
 export function AuditsPage() {
   const { t, lang } = useLang()
   const s = STRINGS[lang]
@@ -276,8 +205,6 @@ export function AuditsPage() {
   const [selected, setSelected] = useState<string | null>(null)
   const websiteId = selected ?? websites?.[0]?.id ?? null
 
-  const [cancelError, setCancelError] = useState<string | null>(null)
-  const [reportJobId, setReportJobId] = useState<string | null>(null)
   const [browserReportRunId, setBrowserReportRunId] = useState<string | null>(null)
 
   // Browser-scan quota hook (batch #23): the backend is adding
@@ -323,46 +250,6 @@ export function AuditsPage() {
     queryKey: ['browser-scan-report', org?.id, websiteId, browserReportRunId],
     queryFn: () => auditApi.browserScanReport(org!.id, websiteId!, browserReportRunId!),
     enabled: !!org && !!websiteId && !!browserReportRunId,
-  })
-
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['audits', org?.id, websiteId],
-    queryFn: () => auditApi.list(org!.id, websiteId!),
-    enabled: !!org && !!websiteId,
-  })
-
-  const jobs = useMemo(() => data?.items ?? [], [data])
-  const anyActive = jobs.some((j) => j.status === 'queued' || j.status === 'running')
-
-  // Auto-refresh while a job is queued/running.
-  const { data: liveData } = useQuery({
-    queryKey: ['audits-live', org?.id, websiteId],
-    queryFn: () => auditApi.list(org!.id, websiteId!),
-    enabled: !!org && !!websiteId && anyActive,
-    refetchInterval: 3000,
-  })
-  const shownJobs = liveData?.items ?? jobs
-
-  const { data: report, isLoading: reportLoading, error: reportError } = useQuery({
-    queryKey: ['audit-report', org?.id, websiteId, reportJobId],
-    queryFn: () => auditApi.report(org!.id, websiteId!, reportJobId!),
-    enabled: !!org && !!websiteId && !!reportJobId,
-    refetchInterval: reportJobId
-      ? (q) => {
-          const job = (q.state.data as AuditReport | undefined)?.job
-          return job && (job.status === 'queued' || job.status === 'running') ? 3000 : false
-        }
-      : false,
-  })
-
-  const cancelMut = useMutation({
-    mutationFn: (auditId: string) => auditApi.cancel(org!.id, websiteId!, auditId),
-    onSuccess: () => {
-      setCancelError(null)
-      void qc.invalidateQueries({ queryKey: ['audits', org!.id, websiteId] })
-      void qc.invalidateQueries({ queryKey: ['audits-live', org!.id, websiteId] })
-    },
-    onError: (e) => setCancelError(e instanceof Error ? e.message : t.error),
   })
 
   // Browser scan (batch #13): HTML pasted here or uploaded as a
@@ -417,7 +304,7 @@ export function AuditsPage() {
     })
   }
 
-  if (orgsLoading || isLoading) return <LoadingState />
+  if (orgsLoading) return <LoadingState />
   if (!org) {
     return (
       <>
@@ -426,23 +313,7 @@ export function AuditsPage() {
       </>
     )
   }
-  if (error || !data) {
-    return (
-      <ErrorState
-        message={error instanceof Error ? error.message : t.error}
-        onRetry={() => void refetch()}
-      />
-    )
-  }
-
   const selectedWebsite = websites?.find((w) => w.id === websiteId)
-  const reportPages = report?.pages ?? []
-  const reportEvidences = report?.evidences ?? []
-  const pageUrlById = new Map(reportPages.map((p) => [p.id, p.url]))
-  const summary = (report?.summary ?? {}) as Record<string, unknown>
-  const findings = summary.findings as Record<string, unknown> | undefined
-  const findingsTotal =
-    findings && typeof findings.total === 'number' ? findings.total : null
 
   // Browser-scan report (batch #23): counts come only from this
   // run's real findings — the server's grouped maps when present,
@@ -676,8 +547,6 @@ export function AuditsPage() {
             </CardContent>
           </Card>
 
-          {cancelError ? <Alert className="mb-4">{cancelError}</Alert> : null}
-
           <Card className="mb-6">
             <CardHeader>
               <CardTitle>
@@ -736,10 +605,7 @@ export function AuditsPage() {
                             <Button
                               size="sm"
                               variant="outline"
-                              onClick={() => {
-                                setReportJobId(null)
-                                setBrowserReportRunId(run.id)
-                              }}
+                              onClick={() => setBrowserReportRunId(run.id)}
                             >
                               {s.viewReport}
                             </Button>
@@ -932,280 +798,6 @@ export function AuditsPage() {
             </Card>
           ) : null}
 
-          <Card className="mb-6">
-            <CardHeader>
-              <CardTitle>
-                {s.listTitle}
-                {selectedWebsite ? ` — ${selectedWebsite.name}` : ''} ({data?.total ?? shownJobs.length})
-              </CardTitle>
-            </CardHeader>
-            <CardContent>
-              {shownJobs.length === 0 ? (
-                <EmptyState message={s.noAudits} />
-              ) : (
-                <div className="overflow-x-auto">
-                  <Table>
-                    <TableHeader>
-                      <TableRow>
-                        <TableHead>ID</TableHead>
-                        <TableHead>{s.status}</TableHead>
-                        <TableHead>{s.progress}</TableHead>
-                        <TableHead>{s.pages}</TableHead>
-                        <TableHead>{s.started}</TableHead>
-                        <TableHead>{s.finished}</TableHead>
-                        <TableHead>{t.actions}</TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody>
-                      {shownJobs.map((j) => {
-                        const lj = j as LooseJob
-                        const active = j.status === 'queued' || j.status === 'running'
-                        return (
-                          <TableRow key={j.id}>
-                            <TableCell className="font-mono text-xs">{j.id.slice(0, 8)}…</TableCell>
-                            <TableCell>
-                              <Badge variant={statusVariant(j.status)}>{j.status}</Badge>
-                              {j.status === 'failed' && j.failure_reason ? (
-                                <p
-                                  className="mt-1 max-w-xs truncate text-xs text-destructive"
-                                  title={j.failure_reason}
-                                >
-                                  {s.failureReason}: {j.failure_reason}
-                                </p>
-                              ) : null}
-                            </TableCell>
-                            <TableCell>{j.progress}%</TableCell>
-                            <TableCell>
-                              {lj.pages_collected ?? '—'}
-                              {typeof lj.pages_failed === 'number' && lj.pages_failed > 0
-                                ? ` (${lj.pages_failed} ${s.failed.toLowerCase()})`
-                                : ''}
-                            </TableCell>
-                            <TableCell>{fmtDate(j.started_at, timeZone)}</TableCell>
-                            <TableCell>{fmtDate(j.finished_at, timeZone)}</TableCell>
-                            <TableCell>
-                              <div className="flex gap-2">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => {
-                                    setBrowserReportRunId(null)
-                                    setReportJobId(j.id)
-                                  }}
-                                >
-                                  {s.viewReport}
-                                </Button>
-                                {active ? (
-                                  <Button
-                                    size="sm"
-                                    variant="destructive"
-                                    disabled={cancelMut.isPending}
-                                    onClick={() => cancelMut.mutate(j.id)}
-                                  >
-                                    {s.cancel}
-                                  </Button>
-                                ) : null}
-                              </div>
-                            </TableCell>
-                          </TableRow>
-                        )
-                      })}
-                    </TableBody>
-                  </Table>
-                </div>
-              )}
-            </CardContent>
-          </Card>
-
-          {reportJobId ? (
-            <Card>
-              <CardHeader>
-                <CardTitle>{s.reportTitle}</CardTitle>
-              </CardHeader>
-              <CardContent>
-                {reportLoading ? (
-                  <p className="text-sm text-muted-foreground">{t.loading}</p>
-                ) : reportError || !report ? (
-                  <ErrorState
-                    message={reportError instanceof Error ? reportError.message : t.error}
-                    onRetry={() =>
-                      void qc.invalidateQueries({
-                        queryKey: ['audit-report', org?.id, websiteId, reportJobId],
-                      })
-                    }
-                  />
-                ) : (
-                  <div className="space-y-6">
-                    <div className="flex flex-wrap items-center gap-3 text-sm">
-                      <Badge variant={statusVariant(report.job.status)}>{report.job.status}</Badge>
-                      <span>
-                        {s.mode}: {(report.job as LooseJob).execution_mode ?? '—'}
-                      </span>
-                      <span>
-                        {s.started}: {fmtDate(report.job.started_at, timeZone)}
-                      </span>
-                      <span>
-                        {s.finished}: {fmtDate(report.job.finished_at, timeZone)}
-                      </span>
-                    </div>
-                    {report.job.failure_reason ? (
-                      <Alert>
-                        {s.failureReason}: {report.job.failure_reason}
-                      </Alert>
-                    ) : null}
-                    <div>
-                      <h3 className="mb-2 font-medium">{s.summary}</h3>
-                      <dl className="grid gap-2 text-sm sm:grid-cols-2 lg:grid-cols-3">
-                        <SummaryRow label={s.pagesCollected} value={summary.pages_collected} />
-                        <SummaryRow label={s.pagesFailed} value={summary.pages_failed} />
-                        <SummaryRow label={s.pagesAttempted} value={summary.pages_attempted} />
-                        <SummaryRow label={s.evidenceFiles} value={summary.evidence_files} />
-                        <SummaryRow label={s.evidenceBytes} value={summary.evidence_bytes} />
-                        <SummaryRow label={s.durationMs} value={summary.duration_ms} />
-                        <SummaryRow label={s.detectionRuns} value={summary.detection_runs} />
-                        <SummaryRow label={s.findingsTotal} value={findingsTotal} />
-                      </dl>
-                      {findings ? (
-                        <div className="mt-3 grid gap-4 text-sm md:grid-cols-3">
-                          <CountsBlock
-                            title={s.byCategory}
-                            counts={localiseCounts(countsOf(findings.by_category), categoryLabel, lang)}
-                          />
-                          <CountsBlock
-                            title={s.bySeverity}
-                            counts={localiseCounts(countsOf(findings.by_severity), severityLabel, lang)}
-                          />
-                          <CountsBlock
-                            title={s.byStatus}
-                            counts={localiseCounts(countsOf(findings.by_status), statusLabel, lang)}
-                          />
-                        </div>
-                      ) : null}
-                    </div>
-                    <div>
-                      <h3 className="mb-2 font-medium">
-                        {s.pages} ({reportPages.length})
-                      </h3>
-                      {reportPages.length === 0 ? (
-                        <EmptyState message={s.noPages} />
-                      ) : (
-                        <div className="overflow-x-auto">
-                          <Table>
-                            <TableHeader>
-                              <TableRow>
-                                <TableHead>{s.url}</TableHead>
-                                <TableHead>{s.pageTitle}</TableHead>
-                                <TableHead>{s.statusCode}</TableHead>
-                                <TableHead>{s.loadTime}</TableHead>
-                                <TableHead>{s.error}</TableHead>
-                              </TableRow>
-                            </TableHeader>
-                            <TableBody>
-                              {reportPages.map((p) => (
-                                <TableRow key={p.id}>
-                                  <TableCell className="max-w-xs truncate text-xs">
-                                    <a href={p.url} target="_blank" rel="noreferrer" className="hover:underline">
-                                      {p.url}
-                                    </a>
-                                  </TableCell>
-                                  <TableCell>{p.title ?? '—'}</TableCell>
-                                  <TableCell>{p.status_code ?? '—'}</TableCell>
-                                  <TableCell>{p.load_time_ms ?? '—'}</TableCell>
-                                  <TableCell className="max-w-xs truncate text-xs text-destructive">
-                                    {p.error ?? '—'}
-                                  </TableCell>
-                                </TableRow>
-                              ))}
-                            </TableBody>
-                          </Table>
-                        </div>
-                      )}
-                    </div>
-                    <div>
-                      <h3 className="mb-2 font-medium">
-                        {s.evidenceTitle} ({reportEvidences.length})
-                      </h3>
-                      {reportEvidences.length === 0 ? (
-                        <EmptyState message={s.noEvidence} />
-                      ) : (
-                        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                          {reportEvidences.map((ev) => {
-                            const url = auditApi.evidenceFileUrl(
-                              org.id,
-                              websiteId!,
-                              report.job.id,
-                              ev.id,
-                            )
-                            const isShot = ev.kind === 'screenshot'
-                            const pageUrl = ev.audit_page_id
-                              ? pageUrlById.get(ev.audit_page_id)
-                              : undefined
-                            const filename = ev.stored_filename.split('/').pop() ?? ev.stored_filename
-                            return (
-                              <div key={ev.id} className="overflow-hidden rounded-md border">
-                                {isShot ? (
-                                  <a href={url} target="_blank" rel="noreferrer" title={ev.stored_filename}>
-                                    <img
-                                      src={url}
-                                      alt={ev.stored_filename}
-                                      loading="lazy"
-                                      className="aspect-video w-full object-cover object-top"
-                                    />
-                                  </a>
-                                ) : null}
-                                <div className="space-y-1 p-3 text-sm">
-                                  <div className="flex items-center gap-2">
-                                    <Badge variant={isShot ? 'default' : 'secondary'}>
-                                      {isShot ? s.evidenceScreenshot : s.evidenceHtml}
-                                    </Badge>
-                                    <span className="font-medium">{formatSize(ev.size_bytes)}</span>
-                                  </div>
-                                  <p
-                                    className="truncate font-mono text-xs text-muted-foreground"
-                                    title={ev.stored_filename}
-                                  >
-                                    {filename}
-                                  </p>
-                                  {pageUrl ? (
-                                    <p
-                                      className="truncate text-xs text-muted-foreground"
-                                      title={pageUrl}
-                                    >
-                                      {pageUrl}
-                                    </p>
-                                  ) : null}
-                                  <div className="flex gap-3 pt-1">
-                                    <a
-                                      href={url}
-                                      target="_blank"
-                                      rel="noreferrer"
-                                      className="text-primary hover:underline"
-                                    >
-                                      {s.evidenceOpen}
-                                    </a>
-                                    <a
-                                      href={url}
-                                      download={filename}
-                                      className="text-primary hover:underline"
-                                    >
-                                      {s.evidenceDownload}
-                                    </a>
-                                  </div>
-                                </div>
-                              </div>
-                            )
-                          })}
-                        </div>
-                      )}
-                    </div>
-                    <Button variant="outline" onClick={() => setReportJobId(null)}>
-                      {s.close}
-                    </Button>
-                  </div>
-                )}
-              </CardContent>
-            </Card>
-          ) : null}
         </>
       )}
     </>

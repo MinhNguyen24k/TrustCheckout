@@ -401,7 +401,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
       },
       {
         q: 'Điều gì xảy ra khi tôi vượt giới hạn lượt quét trình duyệt?',
-        a: 'Báo cáo và lịch sử audit của bạn vẫn xem được bình thường, và audit không bị giới hạn theo gói. Bạn chỉ cần nâng gói để quét trình duyệt thêm trong tháng.',
+        a: 'Báo cáo và lịch sử quét trình duyệt của bạn vẫn xem được bình thường, và audit không bị giới hạn theo gói. Bạn chỉ cần nâng gói để quét trình duyệt thêm trong tháng.',
       },
     ],
     ctaH: 'Kiểm tra độ tin cậy store của bạn ngay hôm nay',
@@ -725,7 +725,7 @@ export const landingCopy: Record<Lang, LandingCopy> = {
       },
       {
         q: 'What happens if I exceed my browser-scan limit?',
-        a: 'Your reports and audit history stay fully readable, and audits have no monthly limit. Simply upgrade your plan to run more browser scans this month.',
+        a: 'Your reports and browser scan history stay fully readable, and audits have no monthly limit. Simply upgrade your plan to run more browser scans this month.',
       },
     ],
     ctaH: 'Check your store’s trustworthiness today',
