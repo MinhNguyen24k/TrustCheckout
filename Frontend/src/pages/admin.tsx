@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { adminApi, api, toApiError } from '@/lib/api'
@@ -6,6 +6,7 @@ import { useAuth } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import { processMiningPremiumLabel } from '@/lib/processMiningLevel'
 import type {
+  AdminActionLogEntry,
   AdminCustomerDetail,
   AdminOrgActivity,
   AdminOrganization,
@@ -178,6 +179,68 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     action: 'Hành động',
     entity: 'Đối tượng',
     noActivity: 'Chưa có thao tác quản trị nào được ghi.',
+    // Admin action log labels + change detail (batch 26.75).
+    logUnknownActor: 'Không rõ người thực hiện',
+    logExpandDetail: 'Xem chi tiết thay đổi',
+    logCollapseDetail: 'Thu gọn chi tiết thay đổi',
+    logActionUnknown: 'Thao tác quản trị khác',
+    logPlanCreated: 'Đã tạo gói dịch vụ',
+    logPlanUpdated: 'Đã sửa gói dịch vụ',
+    logPlanDeleted: 'Đã xóa gói dịch vụ',
+    logPlanHidden: 'Đã ẩn gói dịch vụ',
+    logPlanUnhidden: 'Đã hiện lại gói dịch vụ',
+    logSubscriptionAssigned: 'Đã gán gói đăng ký',
+    logSubscriptionUpdated: 'Đã sửa gói đăng ký',
+    logSubscriptionCancelled: 'Đã hủy gói đăng ký',
+    logUserCreated: 'Đã tạo người dùng',
+    logUserUpdated: 'Đã sửa người dùng',
+    logUserDeleted: 'Đã xóa người dùng',
+    logUserLocked: 'Đã khóa người dùng',
+    logUserUnlocked: 'Đã mở khóa người dùng',
+    logPlatformAdminGranted: 'Đã cấp quyền quản trị nền tảng',
+    logPlatformAdminRevoked: 'Đã thu hồi quyền quản trị nền tảng',
+    logOrganizationDeleted: 'Đã xóa tổ chức',
+    logOrganizationOwnerGranted: 'Đã cấp quyền Chủ tổ chức',
+    logResult: 'Kết quả',
+    logNoChanges: 'Không có trường nào thay đổi trong lần lưu này.',
+    logEmptyValue: '(trống)',
+    logUnlimited: 'Không giới hạn',
+    logYes: 'Có',
+    logNo: 'Không',
+    logNotMember: 'Chưa là thành viên',
+    logRecipient: 'Người nhận quyền',
+    logSource: 'Nguồn',
+    logAdminAssignedSource: 'Quản trị viên gán trực tiếp, không qua đơn thanh toán',
+    logPreviousSubscription: 'Gói trước đó',
+    logSuperseded: 'Gói trả phí đang hoạt động trước đó đã chuyển thành đã thay thế',
+    logUnknownPlan: 'Không rõ gói',
+    logPriceMonthly: 'Giá hàng tháng',
+    logPriceYearly: 'Giá hàng năm',
+    logBrowserScans: 'Lượt quét trình duyệt/tháng',
+    logMaxOrganizations: 'Số tổ chức tối đa',
+    logFeatured: 'Nhãn đáng giá nhất',
+    logFeatures: 'Tính năng',
+    logEffectUserCreated:
+      'Tài khoản được tạo đã xác minh, đang hoạt động và chưa thuộc tổ chức nào tại thời điểm tạo.',
+    logEffectUserDeleted:
+      'Tài khoản và tư cách thành viên đã bị xóa; nhật ký giữ lại tên và email tại thời điểm xóa.',
+    logEffectUserLocked: 'Tài khoản không đăng nhập được nữa; dữ liệu vẫn được giữ lại.',
+    logEffectUserUnlocked: 'Tài khoản có thể đăng nhập lại.',
+    logEffectAdminGranted: 'Tài khoản có quyền quản trị toàn bộ nền tảng.',
+    logEffectAdminRevoked:
+      'Tài khoản không còn quyền quản trị nền tảng; vai trò trong từng tổ chức không đổi.',
+    logEffectOrgDeleted:
+      'Tổ chức và dữ liệu của tổ chức đã bị xóa vĩnh viễn; dòng nhật ký này vẫn được giữ lại.',
+    logEffectPlanCreated: 'Gói mới đã xuất hiện trong danh sách gói dịch vụ.',
+    logEffectPlanDeleted:
+      'Định nghĩa gói đã bị xóa; hệ thống chỉ cho xóa gói tự tạo chưa từng có gói đăng ký hay đơn hàng.',
+    logEffectPlanHidden:
+      'Gói không còn được mua hoặc gán mới; gói đăng ký hiện có vẫn dùng đến hết hạn và lịch sử thanh toán được giữ lại.',
+    logEffectPlanUnhidden: 'Gói xuất hiện lại và có thể được mua hoặc gán mới.',
+    logEffectSubCancelled:
+      'Gói trả phí dừng ngay và tổ chức trở về Free; lịch sử gói vẫn được giữ lại.',
+    logEffectEmailReset:
+      'Email mới phải được xác minh lại trước khi đăng nhập bằng email và mật khẩu.',
     prev: 'Trước',
     next: 'Sau',
     pageOf: 'Trang',
@@ -428,6 +491,68 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     action: 'Action',
     entity: 'Entity',
     noActivity: 'No admin actions recorded yet.',
+    // Admin action log labels + change detail (batch 26.75).
+    logUnknownActor: 'Unknown actor',
+    logExpandDetail: 'Show change details',
+    logCollapseDetail: 'Hide change details',
+    logActionUnknown: 'Other admin action',
+    logPlanCreated: 'Created a plan',
+    logPlanUpdated: 'Updated a plan',
+    logPlanDeleted: 'Deleted a plan',
+    logPlanHidden: 'Hid a plan',
+    logPlanUnhidden: 'Unhid a plan',
+    logSubscriptionAssigned: 'Assigned a subscription',
+    logSubscriptionUpdated: 'Updated a subscription',
+    logSubscriptionCancelled: 'Cancelled a subscription',
+    logUserCreated: 'Created a user',
+    logUserUpdated: 'Updated a user',
+    logUserDeleted: 'Deleted a user',
+    logUserLocked: 'Locked a user',
+    logUserUnlocked: 'Unlocked a user',
+    logPlatformAdminGranted: 'Granted platform admin',
+    logPlatformAdminRevoked: 'Revoked platform admin',
+    logOrganizationDeleted: 'Deleted an organization',
+    logOrganizationOwnerGranted: 'Granted organization Owner',
+    logResult: 'Result',
+    logNoChanges: 'No fields changed in this save.',
+    logEmptyValue: '(empty)',
+    logUnlimited: 'Unlimited',
+    logYes: 'Yes',
+    logNo: 'No',
+    logNotMember: 'Not a member yet',
+    logRecipient: 'Recipient',
+    logSource: 'Source',
+    logAdminAssignedSource: 'Assigned directly by an admin, with no payment order',
+    logPreviousSubscription: 'Previous subscription',
+    logSuperseded: 'The previously active paid subscription was superseded',
+    logUnknownPlan: 'Unknown plan',
+    logPriceMonthly: 'Monthly price',
+    logPriceYearly: 'Yearly price',
+    logBrowserScans: 'Browser scans/month',
+    logMaxOrganizations: 'Max organizations',
+    logFeatured: 'Best-value badge',
+    logFeatures: 'Features',
+    logEffectUserCreated:
+      'The account was created verified and active, belonging to no organization at the time.',
+    logEffectUserDeleted:
+      'The account and its memberships were removed; the log keeps the name and email from the time of deletion.',
+    logEffectUserLocked: 'The account can no longer sign in; its data is kept.',
+    logEffectUserUnlocked: 'The account can sign in again.',
+    logEffectAdminGranted: 'The account can administer the whole platform.',
+    logEffectAdminRevoked:
+      'The account no longer has platform-admin access; its role inside each organization is unchanged.',
+    logEffectOrgDeleted:
+      'The organization and its data were permanently deleted; this log entry is kept.',
+    logEffectPlanCreated: 'The new plan appeared in the plan list.',
+    logEffectPlanDeleted:
+      'The plan definition was removed; only admin-created plans with no subscriptions or orders can be deleted.',
+    logEffectPlanHidden:
+      'The plan can no longer be bought or newly assigned; existing subscriptions run to their end date and billing history is kept.',
+    logEffectPlanUnhidden: 'The plan is visible again and can be bought or newly assigned.',
+    logEffectSubCancelled:
+      'The paid subscription stopped immediately and the organization returned to Free; its history is kept.',
+    logEffectEmailReset:
+      'The new email must be verified again before signing in with email and password.',
     prev: 'Previous',
     next: 'Next',
     pageOf: 'Page',
@@ -891,6 +1016,285 @@ function memberRoleLabel(
   return role
 }
 
+/** Batch 26.75: the admin action log speaks human language. Every
+ * backend action code (admin_service.ACTIONS) maps to a localized
+ * label, and the stored `detail` JSON is rendered through a strict
+ * whitelist per action — never as raw JSON, so a future detail field
+ * cannot leak an internal name or a secret onto the screen. */
+const LOG_ACTION_KEYS: Record<string, string> = {
+  'admin.plan_created': 'logPlanCreated',
+  'admin.plan_updated': 'logPlanUpdated',
+  'admin.plan_deleted': 'logPlanDeleted',
+  'admin.plan_hidden': 'logPlanHidden',
+  'admin.plan_unhidden': 'logPlanUnhidden',
+  'admin.subscription_assigned': 'logSubscriptionAssigned',
+  'admin.subscription_updated': 'logSubscriptionUpdated',
+  'admin.subscription_cancelled': 'logSubscriptionCancelled',
+  'admin.user_created': 'logUserCreated',
+  'admin.user_updated': 'logUserUpdated',
+  'admin.user_deleted': 'logUserDeleted',
+  'admin.user_locked': 'logUserLocked',
+  'admin.user_unlocked': 'logUserUnlocked',
+  'admin.platform_admin_granted': 'logPlatformAdminGranted',
+  'admin.platform_admin_revoked': 'logPlatformAdminRevoked',
+  'admin.organization_deleted': 'logOrganizationDeleted',
+  'admin.organization_owner_granted': 'logOrganizationOwnerGranted',
+}
+
+function logActionLabel(action: string, s: Record<string, string>): string {
+  const key = LOG_ACTION_KEYS[action]
+  return key ? s[key] : s.logActionUnknown
+}
+
+function logEntityTypeLabel(type: string, s: Record<string, string>): string {
+  if (type === 'user') return s.users
+  if (type === 'organization') return s.organizations
+  if (type === 'plan') return s.plan
+  if (type === 'subscription') return s.subscription
+  return s.entity
+}
+
+function logRecord(value: unknown): Record<string, unknown> | null {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : null
+}
+
+function logText(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() ? value : null
+}
+
+/** Plan code -> current plan name when the plan still exists (the
+ * admin plan list includes hidden plans); a deleted plan keeps its
+ * code, and the backend's "unknown" never reaches the screen raw. */
+function logPlanLabel(
+  code: string | null,
+  planNames: Map<string, string>,
+  s: Record<string, string>,
+): string {
+  if (!code || code === 'unknown') return s.logUnknownPlan
+  return planNames.get(code) ?? code
+}
+
+function logValue(
+  field: string,
+  value: unknown,
+  s: Record<string, string>,
+  planNames: Map<string, string>,
+): ReactNode {
+  if (field === 'features') {
+    const items = Array.isArray(value)
+      ? value.filter((v): v is string => typeof v === 'string' && !!v.trim())
+      : []
+    if (!items.length) return s.logEmptyValue
+    return (
+      <ul className="list-disc space-y-0.5 pl-4">
+        {items.map((item, i) => (
+          <li key={i} className="break-words">
+            {item}
+          </li>
+        ))}
+      </ul>
+    )
+  }
+  if (value === null || value === undefined) {
+    return field === 'max_browser_scans_per_month' ||
+      field === 'max_organizations'
+      ? s.logUnlimited
+      : s.logEmptyValue
+  }
+  if (typeof value === 'boolean') {
+    if (field === 'process_mining_premium_enabled')
+      return value ? s.premiumActivated : s.premiumNotActivated
+    return value ? s.logYes : s.logNo
+  }
+  if (typeof value === 'number') {
+    return field === 'price_monthly_vnd' || field === 'price_yearly_vnd'
+      ? fmtVnd(value)
+      : String(value)
+  }
+  if (typeof value === 'string') {
+    if (!value.trim()) return s.logEmptyValue
+    if (field === 'billing_period')
+      return value === 'yearly' ? s.yearly : value === 'monthly' ? s.monthly : value
+    if (field === 'end_at') return fmtDate(value)
+    if (field === 'plan_code') return logPlanLabel(value, planNames, s)
+    return <span className="break-words">{value}</span>
+  }
+  return s.logEmptyValue
+}
+
+type LogDetailLine = { label: string; value: ReactNode }
+
+/** Whitelisted `changes` fields per edited entity, in reading order —
+ * mirrors update_user / update_plan / update_subscription exactly. */
+function logChangeLines(
+  context: 'user' | 'plan' | 'subscription',
+  changes: Record<string, unknown> | null,
+  s: Record<string, string>,
+  planNames: Map<string, string>,
+): LogDetailLine[] {
+  const fields: [string, string][] =
+    context === 'user'
+      ? [
+          ['name', s.name],
+          ['email', s.email],
+        ]
+      : context === 'plan'
+        ? [
+            ['name', s.planName],
+            ['price_monthly_vnd', s.logPriceMonthly],
+            ['price_yearly_vnd', s.logPriceYearly],
+            ['max_browser_scans_per_month', s.logBrowserScans],
+            ['max_organizations', s.logMaxOrganizations],
+            ['process_mining_premium_enabled', s.processMiningPremium],
+            ['is_featured', s.logFeatured],
+            ['description', s.description],
+            ['features', s.logFeatures],
+          ]
+        : [
+            ['plan_code', s.plan],
+            ['billing_period', s.billingPeriod],
+            ['end_at', s.endAt],
+          ]
+  const lines: LogDetailLine[] = []
+  for (const [field, label] of fields) {
+    const change = logRecord(changes?.[field])
+    if (!change || !('from' in change) || !('to' in change)) continue
+    lines.push({
+      label,
+      value: (
+        <span className="inline-flex flex-wrap items-start gap-x-2 gap-y-1">
+          <span className="min-w-0 text-muted-foreground">
+            {logValue(field, change.from, s, planNames)}
+          </span>
+          <span aria-hidden="true">→</span>
+          <span className="min-w-0 font-medium">
+            {logValue(field, change.to, s, planNames)}
+          </span>
+        </span>
+      ),
+    })
+  }
+  return lines
+}
+
+/** Human detail lines for one log entry, from the stored detail JSON
+ * plus the known effect of the action. Unknown future actions get no
+ * lines (and no expand control) rather than a raw JSON dump. */
+function logDetailLines(
+  entry: AdminActionLogEntry,
+  s: Record<string, string>,
+  planNames: Map<string, string>,
+): LogDetailLine[] {
+  const detail = entry.detail ?? {}
+  const result = (text: string): LogDetailLine[] => [
+    { label: s.logResult, value: text },
+  ]
+  switch (entry.action) {
+    case 'admin.user_created':
+      return result(s.logEffectUserCreated)
+    case 'admin.user_deleted':
+      return result(s.logEffectUserDeleted)
+    case 'admin.user_locked':
+      return result(s.logEffectUserLocked)
+    case 'admin.user_unlocked':
+      return result(s.logEffectUserUnlocked)
+    case 'admin.platform_admin_granted':
+      return result(s.logEffectAdminGranted)
+    case 'admin.platform_admin_revoked':
+      return result(s.logEffectAdminRevoked)
+    case 'admin.organization_deleted':
+      return result(s.logEffectOrgDeleted)
+    case 'admin.plan_created':
+      return result(s.logEffectPlanCreated)
+    case 'admin.plan_deleted':
+      return result(s.logEffectPlanDeleted)
+    case 'admin.plan_hidden':
+      return result(s.logEffectPlanHidden)
+    case 'admin.plan_unhidden':
+      return result(s.logEffectPlanUnhidden)
+    case 'admin.subscription_cancelled':
+      return result(s.logEffectSubCancelled)
+    case 'admin.user_updated': {
+      const changes = logRecord(detail.changes)
+      const lines = logChangeLines('user', changes, s, planNames)
+      if (!lines.length) return result(s.logNoChanges)
+      if (changes && 'email' in changes)
+        lines.push({ label: s.logResult, value: s.logEffectEmailReset })
+      return lines
+    }
+    case 'admin.plan_updated': {
+      const lines = logChangeLines('plan', logRecord(detail.changes), s, planNames)
+      return lines.length ? lines : result(s.logNoChanges)
+    }
+    case 'admin.subscription_updated': {
+      const lines = logChangeLines(
+        'subscription',
+        logRecord(detail.changes),
+        s,
+        planNames,
+      )
+      return lines.length ? lines : result(s.logNoChanges)
+    }
+    case 'admin.subscription_assigned': {
+      const lines: LogDetailLine[] = [
+        {
+          label: s.plan,
+          value: logPlanLabel(logText(detail.plan_code), planNames, s),
+        },
+      ]
+      if (logText(detail.billing_period))
+        lines.push({
+          label: s.billingPeriod,
+          value: logValue('billing_period', detail.billing_period, s, planNames),
+        })
+      if (logText(detail.end_at))
+        lines.push({ label: s.endAt, value: fmtDate(logText(detail.end_at)) })
+      lines.push({ label: s.logSource, value: s.logAdminAssignedSource })
+      const superseded = logText(detail.superseded_subscription_id)
+      if (superseded)
+        lines.push({
+          label: s.logPreviousSubscription,
+          value: (
+            <>
+              {s.logSuperseded}{' '}
+              <span className="text-xs text-muted-foreground">
+                ({superseded.slice(0, 8)})
+              </span>
+            </>
+          ),
+        })
+      return lines
+    }
+    case 'admin.organization_owner_granted': {
+      const lines: LogDetailLine[] = []
+      const email = logText(detail.email)
+      if (email)
+        lines.push({
+          label: s.logRecipient,
+          value: <span className="break-all">{email}</span>,
+        })
+      const previous = logText(detail.previous_role)
+      lines.push({
+        label: s.role,
+        value: (
+          <span className="inline-flex flex-wrap items-start gap-x-2 gap-y-1">
+            <span className="text-muted-foreground">
+              {previous ? memberRoleLabel(previous, s) : s.logNotMember}
+            </span>
+            <span aria-hidden="true">→</span>
+            <span className="font-medium">{s.roleOwner}</span>
+          </span>
+        ),
+      })
+      return lines
+    }
+    default:
+      return []
+  }
+}
+
 export function AdminPage() {
   const { lang } = useLang()
   const s = STRINGS[lang]
@@ -905,6 +1309,7 @@ export function AdminPage() {
   const [subsPage, setSubsPage] = useState(1)
   const [ordersPage, setOrdersPage] = useState(1)
   const [activityPage, setActivityPage] = useState(1)
+  const [expandedLogId, setExpandedLogId] = useState<string | null>(null)
   const [subPlan, setSubPlan] = useState('all')
   const [orderStatus, setOrderStatus] = useState('all')
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null)
@@ -1055,7 +1460,8 @@ export function AdminPage() {
       (tab === 'plans' ||
         tab === 'billing' ||
         tab === 'orgs' ||
-        tab === 'users'),
+        tab === 'users' ||
+        tab === 'health'),
   })
   const customerDetailQuery = useQuery({
     queryKey: ['admin-customer-detail', selectedUserId],
@@ -1073,6 +1479,11 @@ export function AdminPage() {
       adminApi.activity({ page: String(activityPage), page_size: '20' }),
     enabled: isAdmin && tab === 'health',
   })
+  // Batch 26.75: plan code -> current name for the action log
+  // (the admin plan list includes hidden plans).
+  const logPlanNames = new Map(
+    (plansQuery.data ?? []).map((pl) => [pl.code, pl.name]),
+  )
 
   // Batch 26.24: group organizations / subscriptions by creator user.
   const orgGroups = (() => {
@@ -3608,6 +4019,9 @@ export function AdminPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
+                        <TableHead className="w-10">
+                          <span className="sr-only">{s.detail}</span>
+                        </TableHead>
                         <TableHead>{s.actor}</TableHead>
                         <TableHead>{s.action}</TableHead>
                         <TableHead>{s.entity}</TableHead>
@@ -3615,32 +4029,95 @@ export function AdminPage() {
                       </TableRow>
                     </TableHeader>
                     <TableBody>
-                      {(activityQuery.data?.items ?? []).map((e) => (
-                        <TableRow key={e.id}>
-                          <TableCell>{e.actor_email ?? '—'}</TableCell>
-                          <TableCell className="font-mono text-xs">
-                            {e.action}
-                          </TableCell>
-                          <TableCell>
-                            {e.entity_label ? (
-                              <>
-                                {e.entity_label}
-                                {e.entity_sublabel ? (
-                                  <div className="text-xs text-muted-foreground">
-                                    {e.entity_sublabel}
+                      {(activityQuery.data?.items ?? []).map((e) => {
+                        const lines = logDetailLines(e, s, logPlanNames)
+                        const expanded = expandedLogId === e.id
+                        const known = e.action in LOG_ACTION_KEYS
+                        const target =
+                          (e.entity_type === 'subscription' ||
+                            e.entity_type === 'plan') &&
+                          e.entity_label
+                            ? logPlanLabel(e.entity_label, logPlanNames, s)
+                            : e.entity_label
+                        return (
+                          <Fragment key={e.id}>
+                            <TableRow>
+                              <TableCell className="w-10 align-top">
+                                {lines.length ? (
+                                  <Button
+                                    variant="ghost"
+                                    size="sm"
+                                    aria-expanded={expanded}
+                                    aria-label={
+                                      expanded
+                                        ? s.logCollapseDetail
+                                        : s.logExpandDetail
+                                    }
+                                    onClick={() =>
+                                      setExpandedLogId(expanded ? null : e.id)
+                                    }
+                                  >
+                                    {expanded ? (
+                                      <ChevronDown className="h-4 w-4" />
+                                    ) : (
+                                      <ChevronRight className="h-4 w-4" />
+                                    )}
+                                  </Button>
+                                ) : null}
+                              </TableCell>
+                              <TableCell className="break-all align-top">
+                                {e.actor_email ?? s.logUnknownActor}
+                              </TableCell>
+                              <TableCell className="align-top">
+                                {logActionLabel(e.action, s)}
+                                {!known ? (
+                                  <div className="font-mono text-xs text-muted-foreground">
+                                    {e.action}
                                   </div>
                                 ) : null}
-                              </>
-                            ) : (
-                              <>
-                                {e.entity_type}
-                                {e.entity_id ? ` (${e.entity_id.slice(0, 8)})` : ''}
-                              </>
-                            )}
-                          </TableCell>
-                          <TableCell>{fmtDate(e.created_at)}</TableCell>
-                        </TableRow>
-                      ))}
+                              </TableCell>
+                              <TableCell className="align-top">
+                                {target ? (
+                                  <>
+                                    {target}
+                                    {e.entity_sublabel ? (
+                                      <div className="text-xs break-all text-muted-foreground">
+                                        {e.entity_sublabel}
+                                      </div>
+                                    ) : null}
+                                  </>
+                                ) : (
+                                  <>
+                                    {logEntityTypeLabel(e.entity_type, s)}
+                                    {e.entity_id
+                                      ? ` (${e.entity_id.slice(0, 8)})`
+                                      : ''}
+                                  </>
+                                )}
+                              </TableCell>
+                              <TableCell className="align-top whitespace-nowrap">
+                                {fmtDate(e.created_at)}
+                              </TableCell>
+                            </TableRow>
+                            {expanded && lines.length ? (
+                              <TableRow>
+                                <TableCell colSpan={5} className="bg-muted/30">
+                                  <dl className="grid gap-x-4 gap-y-2 py-1 text-sm sm:grid-cols-[200px_1fr]">
+                                    {lines.map((line, i) => (
+                                      <Fragment key={i}>
+                                        <dt className="font-medium text-muted-foreground">
+                                          {line.label}
+                                        </dt>
+                                        <dd className="min-w-0">{line.value}</dd>
+                                      </Fragment>
+                                    ))}
+                                  </dl>
+                                </TableCell>
+                              </TableRow>
+                            ) : null}
+                          </Fragment>
+                        )
+                      })}
                     </TableBody>
                   </Table>
                   {activityQuery.data ? (
