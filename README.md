@@ -864,11 +864,15 @@ curl http://localhost:8000/health
 curl http://localhost:8000/api/v1/health
 ```
 
-Without PostgreSQL/Redis running, `/api/v1/health` reports `degraded`
+Without PostgreSQL running, `/api/v1/health` reports `degraded`
 (and 503) — that is the intended behaviour, not an error. The app still
 starts and `/health` still returns 200. Auth, website and import
-endpoints only need the database; Redis is only used by audit dispatch
-(Phase 5): without Redis, audits run inline in the API process.
+endpoints only need the database; Redis is only the RQ queue for the
+full Playwright audit worker (Phase 5). Since batch 26.73 a blank or
+absent `REDIS_URL` means that worker is not enabled: health reports
+Redis as `disabled`, the service is not degraded for that alone, and
+audits run inline in the API process. A configured but unreachable
+Redis still reports `down` and makes the service `degraded`.
 
 **Running audits locally — install the browser first:**
 
@@ -1001,7 +1005,7 @@ Copy `.env.example` to `.env`. Key variables:
 | --- | --- | --- |
 | `ENV` | `dev` | `dev` / `prod`. `prod` requires `SECRET_KEY` and forbids CORS `*`. |
 | `DATABASE_URL` | `postgresql+psycopg_async://trustcheckout:trustcheckout@localhost:5432/trustcheckout` | Async SQLAlchemy URL. SQLite (`sqlite+aiosqlite:////abs/path.db`) works for local dev. |
-| `REDIS_URL` | `redis://localhost:6379/0` | Not used by Phase 2 code paths. |
+| `REDIS_URL` | *(blank)* | RQ queue for the full Playwright audit worker only. Blank/absent = worker not enabled (health: Redis `disabled`, audits inline). Docker Compose sets `redis://redis:6379/0`; a local Redis is `redis://localhost:6379/0`. |
 | `SECRET_KEY` | *(none — dev default is a clearly-marked dev value)* | **Required in prod.** Signs the JWTs (there is no separate `JWT_SECRET` variable by design — see `docs/phase2/DECISIONS.md`). Never commit a real value. |
 | `CORS_ORIGINS` | `http://localhost:5173,http://localhost:3000` | Comma-separated. No `*` in prod. |
 | `LOG_LEVEL` | `INFO` | |

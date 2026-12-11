@@ -20,7 +20,15 @@ class Settings(BaseSettings):
     database_url: str = (
         "postgresql+psycopg_async://trustcheckout:trustcheckout@localhost:5432/trustcheckout"
     )
-    redis_url: str = "redis://localhost:6379/0"
+    # Batch 26.73: Redis is ONLY the RQ queue for the full Playwright
+    # audit worker. Blank/absent REDIS_URL means that worker is not
+    # enabled in this environment (the Render demo: no Redis, no
+    # worker, no Chromium, full-audit UI hidden) — health reports it
+    # as "disabled", never "down", and audit dispatch falls back
+    # inline. Set it only where a real Redis exists: Docker Compose
+    # sets redis://redis:6379/0 itself; a local Redis is
+    # redis://localhost:6379/0 (see .env.example).
+    redis_url: str = ""
 
     # Dev default is deliberately obvious. Production must set a real secret.
     secret_key: str = "dev-only-change-me-before-production"
@@ -195,6 +203,12 @@ class Settings(BaseSettings):
                 if value.startswith(bare):
                     return "postgresql+psycopg_async://" + value[len(bare) :]
         return value
+
+    @field_validator("redis_url", mode="before")
+    @classmethod
+    def _strip_redis_url(cls, value: object) -> object:
+        # A whitespace-only REDIS_URL is "not configured", like blank.
+        return value.strip() if isinstance(value, str) else value
 
     @model_validator(mode="after")
     def _validate_production(self) -> Settings:

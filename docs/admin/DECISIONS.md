@@ -71,7 +71,7 @@ The flag is read from the database on every request
 | `PATCH /admin/subscriptions/{subscription_id}` | Edit a customer's subscription in place: plan / billing period / end date (batch #23, §11). Only an Active subscription (409 otherwise) |
 | `DELETE /admin/subscriptions/{subscription_id}` | Cancel a customer's subscription immediately (batch #23, §11). The row is kept; only Active can be cancelled (409 otherwise) |
 | `GET /admin/users/{user_id}/customer-detail` | Read-only customer detail (batch #23, §11): the user, their orgs, and per org what the customer did and the results |
-| `GET /admin/health` | Database + Redis connectivity, Alembic head, counts |
+| `GET /admin/health` | Overall/API/database/Redis status, Alembic head, checked_at (batch 26.73; no product counts) |
 | `GET /admin/activity` | Append-only admin action log (who did what, when); filter by `action` |
 
 All responses use the existing error envelope (`{"error": {...}}`).
@@ -391,3 +391,32 @@ The frontend shows it in the Users tab as a per-org panel
   the UI-only removal of audit creation / website verification is
   a separate batch #23 item.
 
+
+## Batch 26.73 (2026-12-11) — Overview scans, honest health
+
+- Overview no longer shows an "Audit jobs" card: the full-audit UI
+  is hidden (26.72), so it sat at 0 beside real findings. The card
+  is now completed dark-pattern scans — `DetectionRun` rows with
+  status `completed`, every source (browser, tracking, audit).
+  `audit_jobs` stays in the overview API for compatibility; the
+  audit backend, tables and old rows are untouched.
+- Health is operations only: overall status, API, database,
+  Redis/audit queue, Alembic head, `checked_at`. The duplicate
+  users/organizations/websites/audit-jobs counts line is removed
+  from both the API and the UI.
+- Redis semantics: Redis is only the RQ queue for the full
+  Playwright audit worker. Blank/absent `REDIS_URL` = worker not
+  enabled (`disabled`, never degrades the service — the Render
+  demo shape); configured and answering = `ok`; configured but
+  unreachable = `down` and overall `degraded`. One shared rule
+  (`health.overall_status`) serves `/api/v1/health` and admin
+  health. Docker Compose still sets `redis://redis:6379/0`; audit
+  dispatch falls back inline on blank; the queue worker exits with
+  a clear message if started without a URL (`--job-id` still runs
+  one job directly). No new env flag: Alan adds nothing on Render
+  unless a localhost `REDIS_URL` was set explicitly, which must be
+  removed/blanked.
+- UI statuses are localized VI/EN (no raw `degraded`/`ok`/`down`/
+  `disabled` in Vietnamese); a raw connection error appears only
+  as a small secondary line when a configured dependency is down.
+- No migration.

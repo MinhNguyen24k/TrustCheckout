@@ -60,7 +60,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     platformAdmins: 'Quản trị nền tảng',
     organizations: 'Tổ chức',
     websites: 'Website',
-    auditJobs: 'Tác vụ kiểm toán',
+    completedDarkPatternScans: 'Lượt quét dark pattern đã hoàn thành',
     findings: 'Phát hiện',
     activeSubsByPlan: 'Gói đang hoạt động theo gói',
     ordersByStatus: 'Đơn thanh toán theo trạng thái',
@@ -161,9 +161,18 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
       'Sửa gói chỉ đổi định nghĩa của gói (giá/giới hạn cho lượt mua mới). Các gói đăng ký đang có giữ nguyên trạng thái và thời hạn.',
     planSaved: 'Đã lưu gói.',
     health: 'Sức khỏe hệ thống',
+    api: 'API',
     database: 'Cơ sở dữ liệu',
-    redis: 'Redis',
+    redis: 'Redis / hàng đợi kiểm toán',
     alembicHead: 'Migration hiện tại',
+    checkedAt: 'Thời điểm kiểm tra',
+    healthOk: 'Bình thường',
+    healthRunning: 'Đang hoạt động',
+    healthDegraded: 'Suy giảm',
+    healthDown: 'Mất kết nối',
+    healthDisabled: 'Không bật trong môi trường này',
+    healthUnknown: 'Không rõ',
+    technicalDetail: 'Chi tiết kỹ thuật',
     activityLog: 'Nhật ký thao tác quản trị',
     actor: 'Người thực hiện',
     action: 'Hành động',
@@ -302,7 +311,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     platformAdmins: 'Platform admins',
     organizations: 'Organizations',
     websites: 'Websites',
-    auditJobs: 'Audit jobs',
+    completedDarkPatternScans: 'Completed dark-pattern scans',
     findings: 'Findings',
     activeSubsByPlan: 'Active subscriptions by plan',
     ordersByStatus: 'Payment orders by status',
@@ -402,9 +411,18 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
       'Editing a plan only changes the plan definition (price/limits for new purchases). Existing subscriptions keep their status and period.',
     planSaved: 'Plan saved.',
     health: 'System health',
+    api: 'API',
     database: 'Database',
-    redis: 'Redis',
+    redis: 'Redis / audit queue',
     alembicHead: 'Current migration',
+    checkedAt: 'Checked at',
+    healthOk: 'Normal',
+    healthRunning: 'Running',
+    healthDegraded: 'Degraded',
+    healthDown: 'Disconnected',
+    healthDisabled: 'Not enabled in this environment',
+    healthUnknown: 'Unknown',
+    technicalDetail: 'Technical detail',
     activityLog: 'Admin action log',
     actor: 'Actor',
     action: 'Action',
@@ -535,7 +553,7 @@ function StatCard({ label, value }: { label: string; value: number }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle className="text-sm font-medium text-muted-foreground">
+        <CardTitle className="min-h-10 text-sm leading-5 font-medium text-muted-foreground">
           {label}
         </CardTitle>
       </CardHeader>
@@ -544,6 +562,30 @@ function StatCard({ label, value }: { label: string; value: number }) {
       </CardContent>
     </Card>
   )
+}
+
+/** Batch 26.73: backend health codes never reach the screen raw.
+ * `running` is only for the API line ("Đang hoạt động"); every other
+ * ok line reads "Bình thường". */
+function healthStatusLabel(
+  status: string,
+  s: Record<string, string>,
+  running = false,
+): string {
+  if (status === 'ok') return running ? s.healthRunning : s.healthOk
+  if (status === 'degraded') return s.healthDegraded
+  if (status === 'down') return s.healthDown
+  if (status === 'disabled') return s.healthDisabled
+  return s.healthUnknown
+}
+
+function healthStatusVariant(
+  status: string,
+): 'success' | 'warning' | 'destructive' | 'secondary' {
+  if (status === 'ok') return 'success'
+  if (status === 'degraded') return 'warning'
+  if (status === 'down') return 'destructive'
+  return 'secondary'
 }
 
 function Pager({
@@ -1618,8 +1660,8 @@ export function AdminPage() {
                 value={overviewQuery.data.websites}
               />
               <StatCard
-                label={s.auditJobs}
-                value={overviewQuery.data.audit_jobs}
+                label={s.completedDarkPatternScans}
+                value={overviewQuery.data.completed_dark_pattern_scans}
               />
               <StatCard
                 label={s.findings}
@@ -3484,32 +3526,49 @@ export function AdminPage() {
                 <CardTitle>{s.health}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2 text-sm">
+                {/* Batch 26.73: operational facts only — no product
+                    counts (those live on the Overview tab), no raw
+                    backend status codes, and a raw connection error
+                    is only a small secondary line when a configured
+                    dependency is actually down. */}
                 <p>
                   {s.status}:{' '}
-                  <Badge variant={statusVariant(healthQuery.data.status)}>
-                    {healthQuery.data.status}
+                  <Badge variant={healthStatusVariant(healthQuery.data.status)}>
+                    {healthStatusLabel(healthQuery.data.status, s)}
+                  </Badge>
+                </p>
+                <p>
+                  {s.api}:{' '}
+                  <Badge variant={healthStatusVariant(healthQuery.data.api.status)}>
+                    {healthStatusLabel(healthQuery.data.api.status, s, true)}
                   </Badge>
                 </p>
                 <p>
                   {s.database}:{' '}
                   <Badge
-                    variant={statusVariant(healthQuery.data.database.status)}
+                    variant={healthStatusVariant(healthQuery.data.database.status)}
                   >
-                    {healthQuery.data.database.status}
-                  </Badge>{' '}
-                  <span className="text-muted-foreground">
-                    {healthQuery.data.database.detail}
-                  </span>
+                    {healthStatusLabel(healthQuery.data.database.status, s)}
+                  </Badge>
                 </p>
+                {healthQuery.data.database.status === 'down' &&
+                  healthQuery.data.database.detail && (
+                    <p className="pl-1 text-xs break-all text-muted-foreground">
+                      {s.technicalDetail}: {healthQuery.data.database.detail}
+                    </p>
+                  )}
                 <p>
                   {s.redis}:{' '}
-                  <Badge variant={statusVariant(healthQuery.data.redis.status)}>
-                    {healthQuery.data.redis.status}
-                  </Badge>{' '}
-                  <span className="text-muted-foreground">
-                    {healthQuery.data.redis.detail}
-                  </span>
+                  <Badge variant={healthStatusVariant(healthQuery.data.redis.status)}>
+                    {healthStatusLabel(healthQuery.data.redis.status, s)}
+                  </Badge>
                 </p>
+                {healthQuery.data.redis.status === 'down' &&
+                  healthQuery.data.redis.detail && (
+                    <p className="pl-1 text-xs break-all text-muted-foreground">
+                      {s.technicalDetail}: {healthQuery.data.redis.detail}
+                    </p>
+                  )}
                 <p>
                   {s.alembicHead}:{' '}
                   <span className="font-mono text-xs">
@@ -3517,13 +3576,7 @@ export function AdminPage() {
                   </span>
                 </p>
                 <p>
-                  {s.users}: {healthQuery.data.counts.users ?? 0}
-                  {' · '}
-                  {s.organizations}: {healthQuery.data.counts.organizations ?? 0}
-                  {' · '}
-                  {s.websites}: {healthQuery.data.counts.websites ?? 0}
-                  {' · '}
-                  {s.auditJobs}: {healthQuery.data.counts.audit_jobs ?? 0}
+                  {s.checkedAt}: {fmtDate(healthQuery.data.checked_at)}
                 </p>
               </CardContent>
             </Card>

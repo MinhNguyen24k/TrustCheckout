@@ -89,7 +89,7 @@ from app.models.billing import (
     SubscriptionStatus,
 )
 from app.models.data import Dataset, Event, ImportError, ImportJob
-from app.models.findings import DetectionRun, Finding
+from app.models.findings import DetectionRun, DetectionRunStatus, Finding
 from app.models.identity import Organization, OrganizationMember, Role, User
 from app.models.recommendations import Recommendation, RecommendationHistory
 from app.models.reports import ActivityLog, OrganizationSettings, Report
@@ -236,7 +236,17 @@ async def get_overview(db: AsyncSession) -> dict:
         "websites": await _count(db, select(Website)),
         "active_subscriptions_by_plan": active_by_plan,
         "payment_orders_by_status": orders_by_status,
+        # Kept for API compatibility (full-audit backend and old rows
+        # stay intact); the Overview UI no longer shows it — the
+        # full-audit UI is hidden, so it sat at 0 next to real scans.
         "audit_jobs": await _count(db, select(AuditJob)),
+        # Batch 26.73: completed dark-pattern scans, every source —
+        # browser extension / pasted HTML, tracking auto-scan, and
+        # audit detection if full audits return. Running/failed runs
+        # are not completed scans and never count here.
+        "completed_dark_pattern_scans": await _count(
+            db, select(DetectionRun).where(DetectionRun.status == DetectionRunStatus.COMPLETED)
+        ),
         "findings": await _count(db, select(Finding)),
     }
 
@@ -1610,7 +1620,7 @@ async def _check_db_via_session(db: AsyncSession) -> tuple[bool, str]:
 
 async def get_platform_health(settings: Settings, db: AsyncSession) -> dict:
     db_ok, db_detail = await _check_db_via_session(db)
-    redis_ok, redis_detail = await health_checks.check_redis(settings)
+    redis_status, redis_detail = await health_checks.check_redis(settings)
     # Alembic head: the version_num in alembic_version, if the table
     # exists (test databases built with create_all have none).
     head = None
@@ -1619,17 +1629,20 @@ async def get_platform_health(settings: Settings, db: AsyncSession) -> dict:
         head = row[0] if row else None
     except Exception:
         await db.rollback()
+    # Batch 26.73: operational facts only. The old users/orgs/
+    # websites/audit-jobs counts duplicated the Overview tab and
+    # said nothing about whether the system is healthy, so they are
+    # gone. The API is "ok" by construction — it just answered this
+    # request. Redis "disabled" (blank REDIS_URL, no audit worker in
+    # this environment) never drags the overall status down; a
+    # configured-but-unreachable Redis still does.
     return {
-        "status": "ok" if db_ok and redis_ok else "degraded",
-        "database": {"status": "ok" if db_ok else "down", "detail": db_detail},
-        "redis": {"status": "ok" if redis_ok else "down", "detail": redis_detail},
+        "status": health_checks.overall_status(db_ok, redis_status),
+        "api": {"status": "ok", "detail": ""},
+        "database": {"status": "ok" if db_ok else "down", "detail": "" if db_ok else db_detail},
+        "redis": {"status": redis_status, "detail": redis_detail},
         "alembic_head": head,
-        "counts": {
-            "users": await _count(db, select(User)),
-            "organizations": await _count(db, select(Organization)),
-            "websites": await _count(db, select(Website)),
-            "audit_jobs": await _count(db, select(AuditJob)),
-        },
+        "checked_at": datetime.now(UTC).isoformat(),
     }
 
 

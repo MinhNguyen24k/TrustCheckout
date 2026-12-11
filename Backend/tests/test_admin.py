@@ -29,7 +29,9 @@ from app.models.billing import (  # noqa: E402
     Subscription,
     SubscriptionStatus,
 )
-from app.models.identity import User  # noqa: E402
+from app.models.findings import DetectionRun, DetectionRunStatus  # noqa: E402
+from app.models.identity import Organization, User  # noqa: E402
+from app.models.website import Website  # noqa: E402
 from tests.conftest import (  # noqa: E402
     authed_org,
     buy_plan,
@@ -349,15 +351,78 @@ def test_admin_activity_entity_labels(client, tmp_path):
     assert entries[0]["entity_sublabel"] == target_email
 
 
-def test_admin_health(client, tmp_path):
+def test_admin_health(client, tmp_path, monkeypatch):
+    """Batch 26.73: operational facts only — no duplicate product
+    counts, API line present, checked_at from the backend, and a
+    disabled audit queue never degrades the whole system."""
+    import app.api.v1.health as health_module
+
+    async def disabled_redis(settings):
+        return "disabled", ""
+
+    monkeypatch.setattr(health_module, "check_redis", disabled_redis)
     make_admin(client, tmp_path)
     response = client.get("/api/v1/admin/health")
     assert response.status_code == 200, response.text
     body = response.json()
-    assert body["database"]["status"] == "ok"
-    assert "redis" in body
+    assert body["status"] == "ok"
+    assert body["api"]["status"] == "ok"
+    assert body["database"] == {"status": "ok", "detail": ""}
+    assert body["redis"] == {"status": "disabled", "detail": ""}
     assert "alembic_head" in body
-    assert body["counts"]["users"] == 1
+    assert "counts" not in body
+    checked_at = datetime.fromisoformat(body["checked_at"])
+    assert checked_at.tzinfo is not None
+    assert abs((datetime.now(UTC) - checked_at).total_seconds()) < 60
+
+
+def test_admin_health_configured_redis_down_is_degraded(client, tmp_path, monkeypatch):
+    import app.api.v1.health as health_module
+
+    async def down_redis(settings):
+        return "down", "ConnectionError: Error 111 connecting to localhost:6379"
+
+    monkeypatch.setattr(health_module, "check_redis", down_redis)
+    make_admin(client, tmp_path)
+    body = client.get("/api/v1/admin/health").json()
+    assert body["status"] == "degraded"
+    assert body["database"]["status"] == "ok"
+    assert body["redis"]["status"] == "down"
+    assert "ConnectionError" in body["redis"]["detail"]
+
+
+def test_admin_overview_counts_completed_dark_pattern_scans(client, tmp_path):
+    """Batch 26.73: completed DetectionRuns of EVERY source count;
+    running/failed runs never do. audit_jobs stays in the API."""
+    _, org, _ = authed_org(client)
+    website = create_website(client, org["id"])["website"]
+    engine = create_engine(f"sqlite:///{_db_file(tmp_path)}")
+    with Session(engine) as session:
+        assert session.get(Organization, uuid.UUID(org["id"])) is not None
+        assert session.get(Website, uuid.UUID(website["id"])) is not None
+        for source, status in (
+            ("browser", DetectionRunStatus.COMPLETED),
+            ("browser", DetectionRunStatus.COMPLETED),
+            ("tracking", DetectionRunStatus.COMPLETED),
+            ("audit", DetectionRunStatus.COMPLETED),
+            ("browser", DetectionRunStatus.RUNNING),
+            ("tracking", DetectionRunStatus.FAILED),
+        ):
+            session.add(
+                DetectionRun(
+                    organization_id=uuid.UUID(org["id"]),
+                    website_id=uuid.UUID(website["id"]),
+                    source=source,
+                    rules_version="7.0",
+                    status=status,
+                )
+            )
+        session.commit()
+    engine.dispose()
+    make_admin(client, tmp_path)
+    body = client.get("/api/v1/admin/overview").json()
+    assert body["completed_dark_pattern_scans"] == 4
+    assert body["audit_jobs"] == 0
 
 
 def test_admin_me_flag(client, tmp_path):

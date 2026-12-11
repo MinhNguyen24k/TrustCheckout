@@ -86,6 +86,18 @@ def main(argv: list[str] | None = None) -> int:
         logger.info("Audit job finished: %s", result)
         return 0 if result["status"] in {"completed", "partially_completed"} else 1
 
+    if not settings.redis_url:
+        # Batch 26.73: blank REDIS_URL = audit worker not enabled.
+        # Listening on a queue that cannot exist would only crash
+        # inside redis-py; say what to set instead. (--job-id above
+        # still works without Redis: it runs one job directly.)
+        logger.error(
+            "REDIS_URL is blank, so the audit worker is not enabled in this "
+            "environment. Set REDIS_URL (e.g. redis://localhost:6379/0, or "
+            "redis://redis:6379/0 in Docker Compose) to run the queue worker."
+        )
+        return 2
+
     ok, detail = asyncio.run(
         check_playwright_available(), loop_factory=windows_proactor_loop_factory
     )

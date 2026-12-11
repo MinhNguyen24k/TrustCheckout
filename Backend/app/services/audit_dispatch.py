@@ -83,7 +83,11 @@ async def _run_inline_job(
 
 async def _redis_reachable(settings: Settings) -> bool:
     """True when a Redis PING succeeds within ~2 seconds. Runs the
-    blocking client in a thread so the event loop is not stalled."""
+    blocking client in a thread so the event loop is not stalled.
+    A blank REDIS_URL (batch 26.73) means no audit worker is enabled
+    here, so the job goes inline without pinging anything."""
+    if not settings.redis_url:
+        return False
 
     def _ping() -> bool:
         import redis as redis_lib

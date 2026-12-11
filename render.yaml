@@ -11,8 +11,10 @@
 #   * No RQ worker service — audits run INLINE when Redis is absent
 #     (see Backend/app/services/audit_dispatch.py). Audit the demo
 #     website BEFORE the defense, don't crawl a big site live.
-#   * No Redis — nothing to configure; REDIS_URL keeps its localhost
-#     default, the Redis ping fails, the code falls back to inline.
+#   * No Redis — nothing to configure; REDIS_URL is absent, which
+#     since batch 26.73 means "audit worker not enabled": health
+#     reports the queue as disabled (not down/degraded) and audit
+#     dispatch falls back inline. Do NOT add a localhost REDIS_URL.
 #   * No MCP service — the MCP server is opt-in and not part of the demo.
 #
 # How to use it: push this repo to a PRIVATE GitHub repo, then in the

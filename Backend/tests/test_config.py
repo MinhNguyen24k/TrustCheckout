@@ -43,7 +43,10 @@ def test_dev_defaults_are_safe_to_start():
     # conftest sets DATABASE_URL to an in-memory SQLite URL for tests;
     # in a plain checkout the default is the PostgreSQL URL.
     assert settings.database_url.startswith(("postgresql+psycopg_async://", "sqlite+aiosqlite://"))
-    assert settings.redis_url.startswith("redis://")
+    # Batch 26.73: Redis is optional (audit-worker queue only), so a
+    # plain checkout may leave it blank; a local .env may still set it.
+    assert settings.redis_url == "" or settings.redis_url.startswith("redis://")
+    assert Settings(env="dev", redis_url="  ").redis_url == ""
 
 
 def test_production_requires_a_real_secret_key():

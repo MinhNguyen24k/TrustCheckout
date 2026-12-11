@@ -517,6 +517,7 @@ export interface AdminOverview {
   active_subscriptions_by_plan: Record<string, number>
   payment_orders_by_status: Record<string, number>
   audit_jobs: number
+  completed_dark_pattern_scans: number
   findings: number
 }
 
@@ -657,10 +658,11 @@ export interface AdminCustomerDetail extends AdminUser {
 
 export interface AdminHealth {
   status: string
+  api: { status: string; detail: string }
   database: { status: string; detail: string }
   redis: { status: string; detail: string }
   alembic_head?: string | null
-  counts: Record<string, number>
+  checked_at: string
 }
 
 export interface AdminActionLogEntry {

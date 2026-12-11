@@ -36,18 +36,21 @@ router = APIRouter()
 
 @router.get("/health")
 async def api_health(settings: Settings = Depends(get_settings)):
-    """Readiness: 200 when every dependency is up, 503 when any is down."""
+    """Readiness: 200 while the database is up and a configured
+    Redis (if any) answers, 503 otherwise. A blank REDIS_URL means
+    the audit worker is not enabled here (``disabled``), which never
+    makes the service degraded on its own (batch 26.73)."""
     from fastapi.responses import JSONResponse
 
     db_ok, db_detail = await health.check_database(settings)
-    redis_ok, redis_detail = await health.check_redis(settings)
-    status = "ok" if db_ok and redis_ok else "degraded"
+    redis_status, redis_detail = await health.check_redis(settings)
+    status = health.overall_status(db_ok, redis_status)
     payload = {
         "status": status,
         "service": "trustcheckout-api",
         "checks": {
             "database": {"status": "ok" if db_ok else "down", "detail": db_detail},
-            "redis": {"status": "ok" if redis_ok else "down", "detail": redis_detail},
+            "redis": {"status": redis_status, "detail": redis_detail},
         },
     }
     return JSONResponse(status_code=200 if status == "ok" else 503, content=payload)

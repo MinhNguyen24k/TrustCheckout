@@ -1,8 +1,101 @@
-# TrustCheckout batch 26.62–26.72 (gộp, push một lần)
+# TrustCheckout batch 26.62–26.73 (gộp, push một lần)
 
 Giải nén đè lên `trustcheckout-git2`, chạy `git status` và dừng nếu
 thấy `.env` hoặc database, rồi commit/push một lần. Chưa push, chưa
 deploy, chưa live-verified.
+
+## 26.73 — Tổng quan Quản trị hiện lượt quét thật; Sức khỏe đúng nghĩa Redis
+
+- Quản trị > Tổng quan: bỏ thẻ “Tác vụ kiểm toán: 0” (giao diện
+  kiểm toán đầy đủ đang ẩn từ 26.72 nên thẻ này luôn bằng 0 cạnh
+  88 phát hiện thật). Thẻ mới là “Lượt quét dark pattern đã hoàn
+  thành” / “Completed dark-pattern scans”: đếm hàng
+  `DetectionRun` trạng thái completed trên toàn hệ thống, mọi
+  nguồn — extension/dán HTML, mã thu dữ liệu tự quét, và phát
+  hiện từ audit nếu sau này mở lại kiểm toán đầy đủ. Lượt đang
+  chạy/thất bại không tính. Backend/API/database audit và dữ liệu
+  cũ giữ nguyên (`audit_jobs` vẫn còn trong API Tổng quan, chỉ UI
+  không hiện). Thẻ thống kê giữ sẵn hai dòng cho nhãn nên nhãn dài
+  không làm lệch hàng số.
+- Quản trị > Sức khỏe & nhật ký: đây là trang vận hành kỹ thuật
+  nên KHÔNG đưa lượt quét vào đây. Bỏ hẳn dòng số lượng trùng lặp
+  (người dùng/tổ chức/website/tác vụ kiểm toán) ở cả API lẫn UI.
+  Thẻ Sức khỏe chỉ còn: Trạng thái chung, API, Cơ sở dữ liệu,
+  Redis / hàng đợi kiểm toán, Migration hiện tại, Thời điểm kiểm
+  tra (backend gửi `checked_at`). Trạng thái bản địa hóa VI/EN —
+  giao diện tiếng Việt không còn chữ degraded/ok/down/disabled,
+  không còn “ok ok”. Lỗi kết nối thô chỉ hiện thành một dòng
+  “Chi tiết kỹ thuật” nhỏ khi thành phần ĐÃ cấu hình thật sự mất
+  kết nối.
+- Redis đúng nghĩa, không giả vờ khỏe: Redis chỉ là hàng đợi RQ
+  cho worker kiểm toán đầy đủ Playwright. `REDIS_URL` trống/không
+  có = worker không bật trong môi trường này (“Không bật trong
+  môi trường này”, không kéo trạng thái chung xuống Suy giảm khi
+  API + cơ sở dữ liệu bình thường — đúng hình dạng demo Render:
+  không Redis, không worker, không Chromium). Đã cấu hình và kết
+  nối được = Bình thường. Đã cấu hình nhưng mất kết nối = Mất kết
+  nối và toàn hệ thống Suy giảm. Cơ sở dữ liệu mất kết nối vẫn
+  Suy giảm. Một quy tắc chung cho cả `/api/v1/health` công khai
+  và health Quản trị, nên demo/UptimeRobot không còn bị báo suy
+  giảm chỉ vì Redis chủ động không bật (`/health` liveness vốn đã
+  luôn 200 khi tiến trình còn chạy).
+- Cấu hình: dùng chính `REDIS_URL`, không thêm cờ môi trường mới.
+  Mặc định trong code đổi từ `redis://localhost:6379/0` sang trống.
+  Docker Compose vẫn tự đặt `redis://redis:6379/0` cho backend và
+  worker; `.env.example` vẫn ghi giá trị localhost kèm chú thích
+  để trống nghĩa là không bật worker. Audit dispatch thấy
+  `REDIS_URL` trống thì chạy inline, không ping gì cả. Worker hàng
+  đợi khởi động mà không có URL sẽ dừng với thông báo rõ phải đặt
+  `REDIS_URL` (`--job-id` vẫn chạy một job trực tiếp không cần
+  Redis).
+- KHÔNG migration. Migration hiện tại vẫn `0030_enterprise_copy`.
+
+### Kiểm chứng 26.73
+
+- Backend: `test_health.py` + `test_config.py` 20 passed;
+  `test_admin.py` 62 passed. Test mới: health công khai OK khi
+  Redis disabled; `REDIS_URL` trống/khoảng trắng là disabled và
+  không ping; Redis đã cấu hình ok/down; bảng quy tắc trạng thái
+  chung; dispatch trống Redis không ping; health Quản trị không
+  còn `counts`, có API + `checked_at`, Redis disabled không làm
+  suy giảm, Redis đã cấu hình mất kết nối thì suy giảm; Tổng quan
+  đếm đúng 4 lượt completed (browser x2 + tracking + audit),
+  không tính running/failed, `audit_jobs` vẫn còn.
+- Ruff các file backend/test đã sửa: passed. Frontend typecheck +
+  build: passed. Oxlint `admin.tsx` + `types.ts`: 0 warnings,
+  0 errors.
+- Quét song ngữ hai bề mặt đã sửa (thẻ Tổng quan, thẻ Sức khỏe)
+  VI/EN; màu badge dùng token success/warning/destructive/
+  secondary có sẵn nên theo sáng/tối; lưới thẻ vẫn 1/2/4 cột theo
+  bề rộng. CHƯA render trực quan trong trình duyệt thật, chưa
+  live-verified.
+
+### Alan làm tay cho 26.73
+
+1. Giải nén zip này đè `C:\D_Disk\Thuongmaidientu\deploy\trustcheckout-git2`.
+   Zip gộp 26.62–26.73: nếu Alan đã push 26.62–26.72 rồi,
+   `git status` sẽ chỉ còn hiện khác biệt thật của 26.73 (và
+   NOTE.md).
+2. Trong thư mục đó chạy `git status`; dừng lại nếu thấy `.env`
+   hoặc database. Không thấy thì `git add -A`, commit (ví dụ
+   `git commit -m "Batch 26.73 admin scans and health"`), rồi
+   `git push`.
+3. Redis trên Render: nếu service `trustcheckout-api` KHÔNG có
+   biến `REDIS_URL` thì không phải làm gì. Nếu có `REDIS_URL`
+   trỏ về localhost thì xóa biến đó (hoặc để trống) — còn để
+   localhost thì hệ thống hiểu là Redis đã cấu hình nhưng mất kết
+   nối và vẫn báo Suy giảm, đúng như thiết kế.
+4. Chờ Render + Vercel deploy xong. Không có migration mới;
+   `alembic upgrade head` trong startCommand vẫn là no-op ở 0030.
+5. Kiểm tra live: Quản trị > Tổng quan không còn thẻ Tác vụ kiểm
+   toán, có thẻ Lượt quét dark pattern đã hoàn thành với số thật
+   cạnh thẻ Phát hiện; Sức khỏe & nhật ký hiện Trạng thái Bình
+   thường, API Đang hoạt động, Cơ sở dữ liệu Bình thường, Redis /
+   hàng đợi kiểm toán Không bật trong môi trường này, Migration
+   `0030_enterprise_copy`, Thời điểm kiểm tra vừa xong, không còn
+   dòng số lượng và không còn chữ degraded/down/ConnectionError.
+   Đổi sang tiếng Anh và chế độ tối kiểm tra lại hai thẻ; thu hẹp
+   cửa sổ xem thẻ Tổng quan không vỡ bố cục.
 
 ## 26.72 — Ẩn Lịch sử audit trên trang Kiểm toán website
 
@@ -27,8 +120,9 @@ deploy, chưa live-verified.
 - Câu trả lời FAQ ở landing về vượt giới hạn lượt quét cũng đổi
   theo: “lịch sử audit” thành “lịch sử quét trình duyệt” (VI/EN),
   vì lịch sử audit đầy đủ không còn xem được trên trang Kiểm toán.
-  Số đếm module “Audits” ở trang Tổng quan và trang Quản trị vẫn
-  giữ nguyên vì đó là số liệu backend, không phải khối UI này.
+  Số đếm module “Audits” ở trang Tổng quan vẫn giữ nguyên; thẻ
+  Tác vụ kiểm toán ở Quản trị được thay bằng lượt quét dark
+  pattern đã hoàn thành ở 26.73.
 - Chỉ Frontend, không migration.
 
 ## 26.71 — Thẻ giá ngắn gọn, trọng tâm, cốt lõi
