@@ -3557,18 +3557,29 @@ export function AdminPage() {
                       {s.technicalDetail}: {healthQuery.data.database.detail}
                     </p>
                   )}
-                <p>
-                  {s.redis}:{' '}
-                  <Badge variant={healthStatusVariant(healthQuery.data.redis.status)}>
-                    {healthStatusLabel(healthQuery.data.redis.status, s)}
-                  </Badge>
-                </p>
-                {healthQuery.data.redis.status === 'down' &&
-                  healthQuery.data.redis.detail && (
-                    <p className="pl-1 text-xs break-all text-muted-foreground">
-                      {s.technicalDetail}: {healthQuery.data.redis.detail}
+                {/* Batch 26.74: an unconfigured audit queue is not
+                    shown at all — environments without Redis (the
+                    Render demo) simply have no Redis line. A
+                    configured Redis always shows, ok or down, so a
+                    real incident is never hidden. */}
+                {healthQuery.data.redis.status !== 'disabled' && (
+                  <>
+                    <p>
+                      {s.redis}:{' '}
+                      <Badge
+                        variant={healthStatusVariant(healthQuery.data.redis.status)}
+                      >
+                        {healthStatusLabel(healthQuery.data.redis.status, s)}
+                      </Badge>
                     </p>
-                  )}
+                    {healthQuery.data.redis.status === 'down' &&
+                      healthQuery.data.redis.detail && (
+                        <p className="pl-1 text-xs break-all text-muted-foreground">
+                          {s.technicalDetail}: {healthQuery.data.redis.detail}
+                        </p>
+                      )}
+                  </>
+                )}
                 <p>
                   {s.alembicHead}:{' '}
                   <span className="font-mono text-xs">
