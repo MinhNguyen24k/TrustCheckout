@@ -52,6 +52,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     medianTimes: 'Thời gian trung vị giữa các bước',
     medianSession: 'Thời gian phiên trung vị',
     medianCheckout: 'Thời gian checkout trung vị',
+    medianSessionBasis: 'Tính trên {n} phiên có từ 2 sự kiện; phiên một sự kiện không có thời lượng đo được nên không tính.',
+    medianSessionNone: 'Chưa có phiên nào có từ 2 sự kiện để đo thời lượng.',
     topAbandonment: 'Bước khách không tiếp tục nhiều nhất',
     noAbandonment: 'Chưa xác định được bước khách không tiếp tục nhiều nhất (chưa có dữ liệu).',
     sessionsTitle: 'Phiên',
@@ -91,6 +93,8 @@ const STRINGS: Record<Lang, Record<string, string>> = {
     medianTimes: 'Median time between steps',
     medianSession: 'Median session duration',
     medianCheckout: 'Median checkout duration',
+    medianSessionBasis: 'Based on {n} sessions with at least 2 events; single-event sessions have no measurable duration and are left out.',
+    medianSessionNone: 'No session with at least 2 events yet, so there is no duration to measure.',
     topAbandonment: 'Top abandonment step',
     noAbandonment: 'No abandonment step identified (no data yet).',
     sessionsTitle: 'Sessions',
@@ -137,6 +141,7 @@ type NormFunnel = {
   steps: NormStep[]
   medians: NormMedian[]
   medianSession: number | null
+  measuredSessions: number | null
   medianCheckout: number | null
   topAbandonment: string | null
   computedAt?: string
@@ -222,6 +227,7 @@ function normalizeFunnel(raw: unknown): NormFunnel {
     medians,
     medianSession:
       num(durations.median_session_duration_seconds) ?? num(r.median_session_seconds),
+    measuredSessions: num(durations.measured_sessions),
     medianCheckout:
       num(durations.median_checkout_duration_seconds) ?? num(r.median_checkout_seconds),
     topAbandonment:
@@ -410,11 +416,20 @@ export function JourneyPage() {
             </CardHeader>
             <CardContent className="space-y-3 text-sm">
               <div className="grid gap-2 sm:grid-cols-2">
-                <div className="flex justify-between gap-2 rounded-md border px-3 py-2">
-                  <span className="text-muted-foreground">{s.medianSession}</span>
-                  <span className="font-medium">
-                    {secs(funnel.medianSession)} {funnel.medianSession === null ? '' : s.seconds}
-                  </span>
+                <div className="rounded-md border px-3 py-2">
+                  <div className="flex justify-between gap-2">
+                    <span className="text-muted-foreground">{s.medianSession}</span>
+                    <span className="font-medium">
+                      {secs(funnel.medianSession)} {funnel.medianSession === null ? '' : s.seconds}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {funnel.medianSession === null
+                      ? s.medianSessionNone
+                      : funnel.measuredSessions !== null
+                        ? s.medianSessionBasis.replace('{n}', String(funnel.measuredSessions))
+                        : ''}
+                  </p>
                 </div>
                 <div className="flex justify-between gap-2 rounded-md border px-3 py-2">
                   <span className="text-muted-foreground">{s.medianCheckout}</span>

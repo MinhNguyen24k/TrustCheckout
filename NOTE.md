@@ -1,86 +1,62 @@
-# Batch 26.76 — Xóa khuyến nghị cũ
-
-Batch lẻ trên nền 26.75 đã live. Không có migration. Có sửa cả Backend
-và Frontend nên phải chờ cả Render và Vercel.
+# Batch 26.77 — Thời gian phiên trung vị chỉ tính phiên có từ 2 sự kiện
 
 ## Vấn đề
+Hành trình khách hàng hiện "Thời gian phiên trung vị: 0 giây" trong khi
+thời gian giữa các bước là 300/360/240/180 giây và checkout trung vị
+420 giây. Nguyên nhân: trung vị cũ tính trên MỌI phiên; phiên một sự
+kiện có thời lượng 0 (sự kiện đầu = sự kiện cuối), và quy tắc cắt
+phiên 30 phút tách các sự kiện sau mua hàng (xác nhận, đóng gói, giao
+hàng cách nhau hàng giờ/ngày) thành phiên một sự kiện. Hơn nửa số
+phiên bằng 0 nên trung vị bằng 0.
 
-Trang Khuyến nghị tích lũy các dòng **Đã hủy** bên cạnh bản nháp thay
-thế, và bấm **Tạo khuyến nghị** trả "0 đã tạo mới · 6 đã bỏ qua" vì 6
-bản nháp đang mở đã phủ hết mọi nguồn. Trước batch này không có cách
-nào xóa một khuyến nghị.
+## Định nghĩa mới
+- `median_session_duration_seconds`: trung vị thời lượng chỉ trên
+  phiên có từ 2 sự kiện trở lên. Không phiên nào đủ điều kiện thì
+  `null`, không bao giờ 0 giả.
+- Trường mới trong `durations`: `measured_sessions` (số phiên được
+  tính) và `single_event_sessions` (số phiên một sự kiện bị loại).
+- KHÔNG đổi: tổng số phiên, funnel, tỷ lệ chuyển đổi, không tiếp tục,
+  thời gian giữa các bước, thời gian checkout trung vị. TRS/BPS/
+  Cao cấp không dùng chỉ số này. Báo cáo tạo sau bản sửa tự có giá
+  trị đúng + cơ sở trong snapshot; snapshot cũ giữ nguyên.
+- Giao diện ghi rõ cơ sở: "Tính trên N phiên có từ 2 sự kiện; phiên
+  một sự kiện không có thời lượng đo được nên không tính." (kèm bản
+  tiếng Anh), và trạng thái rỗng khi chưa đo được. Đơn vị giây giữ
+  nhất quán với cả khối thời gian giữa các bước.
+- Không có migration.
 
-## Quy tắc xóa
+## Hiệu quả dự kiến trên live
+Con số 0 giây thành thời lượng thật cỡ vài phút tới hơn mười phút tùy
+dữ liệu, kèm dòng cơ sở. Mọi số khác trên trang giữ nguyên.
 
-**Xóa từng dòng** — nút **Xóa** đỏ cạnh "Xem chi tiết", có hộp xác nhận:
+## Câu nói khi quay nếu được hỏi
+"Thời gian phiên trung vị chỉ tính trên các phiên có từ hai sự kiện,
+vì phiên một sự kiện không có thời lượng đo được; số phiên được tính
+hiện ngay bên dưới."
 
-- Xóa được: **Bản nháp**, **Đã hủy**, **Đã từ chối**.
-- Không hiện nút và backend trả 409: **Chờ duyệt**, **Đã duyệt**,
-  **Đang thực hiện**, **Đã hoàn thành**. Việc đang chờ/đã duyệt/đang làm
-  phải hủy hoặc từ chối qua vòng đời trước; khuyến nghị đã hoàn thành
-  được giữ làm bằng chứng công việc đã xong.
-- Xóa một **Bản nháp** sẽ giải phóng nguồn của nó: bấm **Tạo khuyến
-  nghị** lại sẽ tạo bản mới từ dữ liệu và điểm BPS hiện tại. Đây là
-  cách cập nhật một bản nháp cũ.
+## Kiểm chứng cục bộ
+- Journey: 21 passed, gồm 2 test mới (đa số phiên một sự kiện không
+  còn kéo trung vị về 0; toàn phiên một sự kiện ra null + đếm đúng)
+  và hồi quy funnel/chuyển đổi không đổi. 1 test cũ fail sẵn, không
+  liên quan: test_funnel_cross_org_and_wrong_scope_is_404 tạo website
+  thứ hai trong một tổ chức nên bị chặn 403 bởi quy tắc 1 website/tổ
+  chức từ batch trước.
+- Reports: 30 passed. Ruff sạch. Frontend typecheck + build đạt.
+- Chưa kiểm tra live/trình duyệt thật.
 
-**Xóa khuyến nghị cũ (n)** — nút ở đầu trang, chỉ hiện khi thật sự có
-dòng cũ, số đếm lấy chính xác từ API chứ không đếm trang đang hiện:
+## Lưu ý phạm vi zip
+Chỉ gồm thay đổi 26.77 trên nền 281092f (26.76). Sửa docstring cũ của
+reports.py trong bản làm việc KHÔNG đưa vào zip này.
 
-- Xóa mọi khuyến nghị **Đã hủy + Đã từ chối** của đúng website đang
-  chọn, một lần bấm.
-- Không bao giờ xóa hàng loạt Bản nháp hay Đã hoàn thành.
-- Hộp xác nhận nêu đúng số lượng từng trạng thái, những gì được giữ,
-  không hoàn tác được, và nói rõ việc dọn này **không tự tạo khuyến
-  nghị mới** vì các bản nháp đang mở vẫn còn — muốn có bản mới thì xóa
-  bản nháp tương ứng rồi tạo lại.
+## Alan push
+1. Giải nén đè lên C:\D_Disk\Thuongmaidientu\deploy\trustcheckout-git2
+2. git status (không có .env/database), git add -A
+3. git commit -m "Batch 26.77: median session duration over multi-event sessions"
+4. git push
+5. Chờ Render + Vercel deploy xong rồi mới kiểm tra (frontend có thể
+   lên trước backend; dòng cơ sở chỉ hiện khi backend mới đã chạy).
 
-**Quyền:** quyền mới `recommendation.delete`, chỉ **Chủ tổ chức** và
-**Quản trị viên** của tổ chức. Người xem và vai trò Chuyên viên phân
-tích cũ không thấy nút và backend trả 403. Mã của tổ chức khác hoặc
-website khác trả 404.
-
-**Dữ liệu đi kèm:** lịch sử trạng thái và thông báo giao việc bị xóa
-cùng khuyến nghị, để chuông không trỏ tới dòng đã mất. Nhật ký hoạt
-động của tổ chức ghi lại ai xóa khuyến nghị nào (tiêu đề, trạng thái,
-nguồn) hoặc dọn bao nhiêu dòng cũ, trong cùng giao dịch. Báo cáo đã
-tạo là bản chụp JSON nên không bị thay đổi.
-
-Thông báo thành công nay lưu dạng dữ liệu nên đổi VI/EN sẽ dịch lại cả
-thông báo đang hiện; lỗi xóa được viết lại bằng ngôn ngữ giao diện,
-không hiện mã trạng thái thô. Bảng quyền trong Cài đặt có thêm dòng
-quyền xóa khuyến nghị.
-
-## Kiểm chứng local
-
-- Backend: 4 test mới (`test_recommendation_delete.py`) — xóa được
-  nháp/đã hủy/đã từ chối, 409 cho bốn trạng thái được bảo vệ, lịch sử
-  và thông báo bị xóa kèm, nhật ký đúng; dọn hàng loạt chỉ đúng dòng cũ
-  của website đang chọn (website khác nguyên vẹn, chạy lại là 0);
-  Người xem/Chuyên viên 403, Quản trị viên xóa được, khác website/khác
-  tổ chức 404; xóa bản nháp rồi tạo lại ra đúng nguồn đó với mã mới.
-- Tổng 51 test khuyến nghị + 18 test cài đặt/tổ chức đạt; Ruff check và
-  format sạch.
-- Frontend: typecheck, Vite build đạt; oxlint trang Khuyến nghị và lib
-  0 cảnh báo/0 lỗi (một cảnh báo cũ trong settings.tsx không liên quan);
-  136 khóa chuỗi tiếng Việt khớp đúng 136 khóa tiếng Anh.
-- Chưa xem trực quan trong trình duyệt thật, chưa push/deploy/live.
-
-## Alan làm tay
-
-1. Giải nén zip đè `C:\D_Disk\Thuongmaidientu\deploy\trustcheckout-git2`.
-2. `git status` — dừng nếu thấy `.env` hoặc database; bình thường chỉ
-   thấy các file Backend/Frontend của batch này và `NOTE.md`.
-3. `git add -A`, `git commit -m "Batch 26.76 delete old recommendations"`,
-   `git push`.
-4. Chờ cả Render (backend) và Vercel (frontend) deploy xong. Không có
-   migration nên không phải chạy lệnh cơ sở dữ liệu.
-5. Kiểm tra live ở trang Khuyến nghị của TechShop:
-   - Nút **Xóa khuyến nghị cũ (n)** hiện ở đầu trang với đúng số dòng
-     Đã hủy/Đã từ chối; bấm, đọc hộp xác nhận, đồng ý — các dòng Đã hủy
-     biến mất, 6 bản nháp và dòng việc khắc phục Cao cấp đã duyệt vẫn còn.
-   - Dòng đã duyệt/đang thực hiện/đã hoàn thành không có nút Xóa.
-   - Xóa thử một **Bản nháp**, rồi bấm **Tạo khuyến nghị**: phải tạo lại
-     đúng 1 khuyến nghị cho nguồn đó, các nguồn còn lại vẫn bị bỏ qua.
-   - Vào Cài đặt > Nhật ký hoạt động xem hai dòng xóa/dọn mới.
-   - Đổi tiếng Anh, chế độ tối và thu hẹp cửa sổ: nút, hộp xác nhận và
-     thông báo không vỡ bố cục, thông báo đang hiện đổi ngôn ngữ theo.
+## Kiểm tra live
+- Hành trình khách hàng: trung vị phiên khác 0, có dòng "Tính trên N
+  phiên..."; funnel/chuyển đổi/420 giây checkout giữ nguyên.
+- Chuyển tiếng Anh và giao diện tối; website/dataset ít dữ liệu nếu có.

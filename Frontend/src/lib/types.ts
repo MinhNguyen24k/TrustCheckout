@@ -278,6 +278,8 @@ export interface FunnelResponse {
   top_abandonment_step?: string | null
   durations?: {
     median_session_duration_seconds?: number | null
+    measured_sessions?: number
+    single_event_sessions?: number
     median_checkout_duration_seconds?: number | null
   }
   median_session_seconds?: number | null

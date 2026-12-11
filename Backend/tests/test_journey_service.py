@@ -140,7 +140,7 @@ def test_funnel_median_times_and_checkout_duration():
     funnel = compute_funnel(sessionize(_ten_case_events(), 30))
     medians = [t["median_seconds"] for t in funnel["time_between_steps"]]
     assert medians == [150.0, 120.0, 90.0, 120.0]
-    assert funnel["durations"]["median_session_duration_seconds"] == 240.0
+    assert funnel["durations"]["median_session_duration_seconds"] == 270.0
     assert funnel["durations"]["median_checkout_duration_seconds"] == 240.0
 
 
@@ -205,3 +205,33 @@ def test_funnel_duplicate_step_events_count_once_per_session():
     assert [s["sessions_reached"] for s in funnel["steps"]] == [1, 1, 0, 0, 0]
     counts = activity_counts(events, sessions)
     assert counts["Product Viewed"] == {"sessions": 1, "events": 2}
+
+
+def test_median_session_ignores_majority_single_event_sessions():
+    # Batch 26.77 live case: most sessions are one isolated lifecycle
+    # event, which used to drag the median to 0 seconds.
+    events = [_ev(f"lone{i}", "Order Shipped", _at(10, i)) for i in range(7)]
+    events += [
+        _ev("a", "Product Viewed", _at(10, 0)),
+        _ev("a", "Added to Cart", _at(10, 5)),
+        _ev("b", "Product Viewed", _at(11, 0)),
+        _ev("b", "Added to Cart", _at(11, 10)),
+        _ev("c", "Product Viewed", _at(12, 0)),
+        _ev("c", "Added to Cart", _at(12, 20)),
+    ]
+    funnel = compute_funnel(sessionize(events, 30))
+    assert funnel["total_sessions"] == 10
+    assert funnel["durations"]["median_session_duration_seconds"] == 600.0
+    assert funnel["durations"]["measured_sessions"] == 3
+    assert funnel["durations"]["single_event_sessions"] == 7
+    # Funnel and conversion still count every session.
+    assert [s["sessions_reached"] for s in funnel["steps"]] == [3, 3, 0, 0, 0]
+    assert funnel["steps"][0]["overall_conversion"] == 0.3
+
+
+def test_median_session_null_when_every_session_is_single_event():
+    events = [_ev(f"lone{i}", "Product Viewed", _at(10, i)) for i in range(4)]
+    funnel = compute_funnel(sessionize(events, 30))
+    assert funnel["durations"]["median_session_duration_seconds"] is None
+    assert funnel["durations"]["measured_sessions"] == 0
+    assert funnel["durations"]["single_event_sessions"] == 4

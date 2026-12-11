@@ -40,6 +40,10 @@ class AbandonmentResponse(BaseModel):
 
 class DurationsResponse(BaseModel):
     median_session_duration_seconds: float | None
+    # Basis of the session median (batch 26.77): sessions with at
+    # least two events, and the single-event sessions left out.
+    measured_sessions: int = 0
+    single_event_sessions: int = 0
     median_checkout_duration_seconds: float | None
 
 

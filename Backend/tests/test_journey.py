@@ -153,7 +153,7 @@ def test_funnel_exact_counts_rates_times_and_abandonment(client):
         90.0,
         120.0,
     ]
-    assert body["durations"]["median_session_duration_seconds"] == 240.0
+    assert body["durations"]["median_session_duration_seconds"] == 270.0
     assert body["durations"]["median_checkout_duration_seconds"] == 240.0
     assert body["abandonment"]["top_abandonment_step"] == "Added to Cart"
     assert body["activity_counts"]["Product Viewed"] == {"sessions": 10, "events": 10}

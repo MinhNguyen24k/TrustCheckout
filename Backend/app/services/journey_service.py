@@ -31,6 +31,14 @@ Definitions (see ``docs/phase7/DECISIONS.md`` for the rationale):
   steps, in order, as seconds between the first occurrences.
   ``median_checkout_duration_seconds`` is Checkout Started →
   Order Completed. Every median is ``null`` when no session qualifies.
+  ``median_session_duration_seconds`` covers only sessions with at
+  least two events (batch 26.77): a single-event session has no
+  measurable duration (first == last event), and 30-minute
+  splitting isolates post-purchase lifecycle events hours or days
+  apart, so including those zeros dragged the live median to
+  0 seconds. ``measured_sessions`` / ``single_event_sessions``
+  expose the basis. Funnel counts and conversion still use every
+  session, unchanged.
 """
 
 from __future__ import annotations
@@ -253,6 +261,11 @@ def compute_funnel(sessions: list[JourneySession]) -> dict:
         if start is not None and end is not None:
             checkout_gaps.append((end - start).total_seconds())
 
+    # Batch 26.77: a session with one event has no measurable
+    # duration. Excluding it from the median (not from the funnel)
+    # keeps the metric honest; null when nothing qualifies.
+    measured = [s for s in sessions if s.event_count >= 2]
+
     return {
         "total_sessions": total_sessions,
         "steps": steps,
@@ -263,8 +276,10 @@ def compute_funnel(sessions: list[JourneySession]) -> dict:
         },
         "durations": {
             "median_session_duration_seconds": _median_seconds(
-                [s.duration_seconds for s in sessions]
+                [s.duration_seconds for s in measured]
             ),
+            "measured_sessions": len(measured),
+            "single_event_sessions": total_sessions - len(measured),
             "median_checkout_duration_seconds": _median_seconds(checkout_gaps),
         },
     }

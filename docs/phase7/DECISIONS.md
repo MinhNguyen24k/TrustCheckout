@@ -90,6 +90,14 @@ module (now a real count of sessions), and the app version
   occurrences of the two steps, over the sessions that reached both
   steps in order. `median_checkout_duration_seconds` is Checkout
   Started → Order Completed over completed sessions only.
+- **Batch 26.77:** `median_session_duration_seconds` covers only
+  sessions with at least two events, with `measured_sessions` and
+  `single_event_sessions` exposing the basis. A single-event
+  session has no measurable duration, and 30-minute splitting
+  isolates post-purchase events hours or days apart, so the old
+  all-session median read 0 seconds live. Funnel counts,
+  conversion, checkout median and time-between-steps are unchanged;
+  stored report snapshots keep their original values.
 - `top_abandonment_step` is the earliest step on a tie, so the
   answer is deterministic (the 10-case fixture has a 2-session
   drop-off at every step, and the answer is "Added to Cart").
