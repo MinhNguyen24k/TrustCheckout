@@ -69,7 +69,11 @@ class Role(enum.StrEnum):
 #   read assessments but may not compute one).
 #   recommendation.read (Phase 10 — every role, including Viewer),
 #   recommendation.generate and recommendation.update (Phase 10 —
-#   Owner / Admin / Analyst; a Viewer is read-only). Approving or
+#   Owner / Admin / Analyst; a Viewer is read-only) and
+#   recommendation.delete (batch 26.76 — Owner / Admin only;
+#   deleting a Draft / Cancelled / Rejected recommendation or
+#   cleaning up old ones is a management action, not an Analyst
+#   one). Approving or
 #   rejecting additionally requires Owner / Admin (see
 #   app/models/recommendations.py APPROVAL_ROLES).
 #   report.read and activity_log.read (Phase 11 — every role,
@@ -110,6 +114,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "recommendation.read",
             "recommendation.generate",
             "recommendation.update",
+            "recommendation.delete",
             "report.read",
             "report.generate",
             "activity_log.read",
@@ -146,6 +151,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "recommendation.read",
             "recommendation.generate",
             "recommendation.update",
+            "recommendation.delete",
             "report.read",
             "report.generate",
             "activity_log.read",

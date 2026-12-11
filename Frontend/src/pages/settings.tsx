@@ -288,6 +288,13 @@ function summarizePermissions(lang: 'vi' | 'en', permissions: string[]): string[
         : 'Compute risk scores, generate recommendations and create reports',
     )
   }
+  if (has('recommendation.delete')) {
+    lines.push(
+      vi
+        ? 'Xóa khuyến nghị bản nháp, đã hủy hoặc đã từ chối và dọn khuyến nghị cũ'
+        : 'Delete draft, cancelled or rejected recommendations and clean up old ones',
+    )
+  }
   if (has('billing.purchase')) {
     lines.push(
       vi ? 'Xem gói và mua hoặc nâng cấp gói' : 'View plans and buy or upgrade a plan',

@@ -100,6 +100,26 @@ VALID_TRANSITIONS: dict[RecommendationStatus, frozenset[RecommendationStatus]] =
 # transitions. Enforced in the service, not the router.
 APPROVAL_ROLES: frozenset[str] = frozenset({"owner", "admin"})
 
+# Batch 26.76: what may be deleted outright. A Draft can always be
+# regenerated from the same evidence, and Cancelled / Rejected rows
+# are old clutter beside their replacements. Work under review,
+# approved or in progress must go through the lifecycle first
+# (cancel / reject), and a Completed recommendation is the proof
+# the work happened — it is never deletable.
+DELETABLE_STATUSES: frozenset[RecommendationStatus] = frozenset(
+    {
+        RecommendationStatus.DRAFT,
+        RecommendationStatus.CANCELLED,
+        RecommendationStatus.REJECTED,
+    }
+)
+
+# The bulk "delete old recommendations" cleanup removes exactly
+# these — never Drafts (still actionable) and never Completed.
+OLD_STATUSES: frozenset[RecommendationStatus] = frozenset(
+    {RecommendationStatus.CANCELLED, RecommendationStatus.REJECTED}
+)
+
 
 class Recommendation(Base, OrganizationScopedMixin):
     """One improvement action, generated from real evidence.

@@ -21,6 +21,13 @@
 - PATCH .../recommendations/{id} — assign, set a due date, and edit
   content while the recommendation is still a Draft (409 otherwise).
   Requires ``recommendation.update``.
+- DELETE .../recommendations/old — batch 26.76 cleanup: remove every
+  Cancelled + Rejected recommendation of this website. Drafts and
+  approved / in-progress / completed work stay.
+- DELETE .../recommendations/{id} — delete one Draft / Cancelled /
+  Rejected recommendation; anything else is 409. Both deletes
+  require ``recommendation.delete`` (Owner / Admin only) and are
+  written to the organization activity log.
 """
 
 from __future__ import annotations
@@ -39,6 +46,8 @@ from app.models.recommendations import RecommendationSource, RecommendationStatu
 from app.schemas.pagination import page_params, paginate
 from app.schemas.recommendations import (
     ChangeStatusRequest,
+    CleanupRecommendationsResponse,
+    DeleteRecommendationResponse,
     GenerateRecommendationsRequest,
     GenerateRecommendationsResponse,
     RecommendationHistoryListResponse,
@@ -266,3 +275,44 @@ async def update_recommendation(
                 updated.id,
             )
     return _to_response(updated)
+
+
+@router.delete(
+    "/websites/{website_id}/recommendations/old",
+    response_model=CleanupRecommendationsResponse,
+)
+async def cleanup_old_recommendations(
+    org_id: uuid.UUID,
+    website_id: uuid.UUID,
+    org_and_member: Annotated[tuple, Depends(require_permission("recommendation.delete"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Delete all Cancelled + Rejected recommendations of this
+    website only. Declared before the ``{recommendation_id}`` delete
+    so ``old`` is never read as an id."""
+    org, member = org_and_member
+    await website_service.get_website(db, org.id, website_id)
+    result = await recommendation_service.cleanup_old_recommendations(
+        db, org.id, website_id, member
+    )
+    await db.commit()
+    return CleanupRecommendationsResponse(**result)
+
+
+@router.delete(
+    "/websites/{website_id}/recommendations/{recommendation_id}",
+    response_model=DeleteRecommendationResponse,
+)
+async def delete_recommendation(
+    org_id: uuid.UUID,
+    website_id: uuid.UUID,
+    recommendation_id: uuid.UUID,
+    org_and_member: Annotated[tuple, Depends(require_permission("recommendation.delete"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, member = org_and_member
+    await website_service.get_website(db, org.id, website_id)
+    rec = await recommendation_service.get_recommendation(db, org.id, website_id, recommendation_id)
+    result = await recommendation_service.delete_recommendation(db, rec, member)
+    await db.commit()
+    return DeleteRecommendationResponse(**result)

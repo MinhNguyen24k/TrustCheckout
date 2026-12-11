@@ -40,6 +40,8 @@ import type {
   ProcessStepConfig,
   PublicTopic,
   Recommendation,
+  RecommendationCleanupResult,
+  RecommendationDeleteResult,
   Report,
   RiskAssessment,
   SessionRow,
@@ -729,6 +731,20 @@ export const recommendationApi = {
       api.patch(
         `/organizations/${orgId}/websites/${websiteId}/recommendations/${id}`,
         body,
+      ),
+    ),
+  /** Batch 26.76 — Owner/Admin only; 409 outside Draft/Cancelled/Rejected. */
+  remove: (orgId: string, websiteId: string, id: string) =>
+    req<RecommendationDeleteResult>(() =>
+      api.delete(
+        `/organizations/${orgId}/websites/${websiteId}/recommendations/${id}`,
+      ),
+    ),
+  /** Batch 26.76 — delete every Cancelled + Rejected row of this website. */
+  cleanupOld: (orgId: string, websiteId: string) =>
+    req<RecommendationCleanupResult>(() =>
+      api.delete(
+        `/organizations/${orgId}/websites/${websiteId}/recommendations/old`,
       ),
     ),
 }

@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, recommendationApi, orgApi, toApiError } from '@/lib/api'
-import { useOrg } from '@/lib/auth'
+import { useAuth, useOrg } from '@/lib/auth'
 import { useOrgTimezone } from '@/lib/dates'
 import { useLang, type Lang } from '@/lib/i18n'
 import { categoryLabel } from '@/lib/findingLabels'
@@ -48,6 +48,23 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     generating: 'Đang tạo…',
     generated: 'Đã tạo mới',
     skipped: 'đã bỏ qua (đã có khuyến nghị đang mở cho cùng nguồn)',
+    deleteRec: 'Xóa',
+    deleting: 'Đang xóa…',
+    deleteConfirm:
+      'Xóa khuyến nghị “{title}” ({status})? Lịch sử trạng thái của khuyến nghị này cũng bị xóa và không thể hoàn tác.',
+    deleteDraftNote:
+      'Sau khi xóa bản nháp này, bấm “Tạo khuyến nghị” sẽ tạo lại nó từ dữ liệu hiện tại.',
+    deletedOk: 'Đã xóa khuyến nghị “{title}”.',
+    cleanupOld: 'Xóa khuyến nghị cũ ({count})',
+    cleanupConfirm:
+      'Xóa {count} khuyến nghị cũ của website này ({cancelled} đã hủy, {rejected} đã từ chối)? Bản nháp, khuyến nghị chờ duyệt, đã duyệt, đang thực hiện và đã hoàn thành vẫn được giữ. Việc dọn này không tự tạo khuyến nghị mới, vì các bản nháp đang mở vẫn còn. Không thể hoàn tác.',
+    cleanupOk:
+      'Đã xóa {count} khuyến nghị cũ ({cancelled} đã hủy, {rejected} đã từ chối). Các bản nháp đang mở vẫn được giữ.',
+    deleteProtected:
+      'Khuyến nghị này đang chờ duyệt, đã duyệt, đang thực hiện hoặc đã hoàn thành nên không xóa trực tiếp được. Hãy hủy hoặc từ chối qua vòng đời trước; khuyến nghị đã hoàn thành được giữ làm bằng chứng.',
+    deleteForbidden:
+      'Chỉ Chủ tổ chức hoặc Quản trị viên của tổ chức mới được xóa khuyến nghị.',
+    deleteNotFound: 'Không tìm thấy khuyến nghị này nữa. Hãy tải lại trang.',
     bps: 'Điểm BPS',
     priority: 'Ưu tiên',
     status: 'Trạng thái',
@@ -191,6 +208,23 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     generating: 'Generating…',
     generated: 'newly created',
     skipped: 'skipped (an open recommendation already exists for the same source)',
+    deleteRec: 'Delete',
+    deleting: 'Deleting…',
+    deleteConfirm:
+      'Delete the recommendation “{title}” ({status})? Its status history is deleted with it and this cannot be undone.',
+    deleteDraftNote:
+      'After deleting this draft, “Generate recommendations” will create it again from the current data.',
+    deletedOk: 'Deleted the recommendation “{title}”.',
+    cleanupOld: 'Delete old recommendations ({count})',
+    cleanupConfirm:
+      'Delete {count} old recommendations of this website ({cancelled} cancelled, {rejected} rejected)? Drafts and pending-review, approved, in-progress and completed recommendations stay. This cleanup does not create new recommendations, because the open drafts remain. This cannot be undone.',
+    cleanupOk:
+      'Deleted {count} old recommendations ({cancelled} cancelled, {rejected} rejected). The open drafts remain.',
+    deleteProtected:
+      'This recommendation is pending review, approved, in progress or completed, so it cannot be deleted directly. Cancel or reject it through the lifecycle first; completed work is kept as proof.',
+    deleteForbidden:
+      'Only the organization owner or an organization admin may delete recommendations.',
+    deleteNotFound: 'This recommendation no longer exists. Please reload the page.',
     bps: 'BPS score',
     priority: 'Priority',
     status: 'Status',
@@ -857,16 +891,53 @@ function plainExplanation(
   return { intro, bullets, next }
 }
 
+/** Batch 26.76, mirroring DELETABLE_STATUSES in the backend model:
+ * a Draft can be regenerated, Cancelled / Rejected are old clutter.
+ * Pending review / Approved / In progress must go through the
+ * lifecycle first and Completed work is kept as proof, so those rows
+ * never show a delete button. */
+const DELETABLE_STATUSES = new Set(['draft', 'cancelled', 'rejected'])
+
+/** Success notices are stored as data, not finished sentences, so
+ * switching VI/EN re-renders a notice that is already on screen. */
+type Notice =
+  | { kind: 'generated'; created: number; skipped: number }
+  | { kind: 'deleted'; title: string }
+  | { kind: 'cleanup'; count: number; cancelled: number; rejected: number }
+
+function noticeText(notice: Notice, s: Record<string, string>): string {
+  if (notice.kind === 'generated') {
+    return `${notice.created} ${s.generated} · ${notice.skipped} ${s.skipped}`
+  }
+  if (notice.kind === 'deleted') return fill(s.deletedOk, { title: notice.title })
+  return fill(s.cleanupOk, {
+    count: notice.count,
+    cancelled: notice.cancelled,
+    rejected: notice.rejected,
+  })
+}
+
+/** The backend answers in English; the delete failures a user can
+ * actually hit are re-worded in the interface language at render
+ * time instead of showing a raw status code. */
+function localizeRecError(message: string, s: Record<string, string>): string {
+  if (message.includes('cannot be deleted')) return s.deleteProtected
+  if (message.includes('may not perform this action')) return s.deleteForbidden
+  if (message === 'Recommendation not found') return s.deleteNotFound
+  return message
+}
+
 export function RecommendationsPage() {
   const { lang, t } = useLang()
   const s = STRINGS[lang]
   const { org, orgsLoading } = useOrg()
+  const { user } = useAuth()
   const timeZone = useOrgTimezone()
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<string | null>(null)
   const [detailId, setDetailId] = useState<string | null>(null)
   const [actionError, setActionError] = useState<string | null>(null)
-  const [generateInfo, setGenerateInfo] = useState<string | null>(null)
+  const [notice, setNotice] = useState<Notice | null>(null)
   const { data: websites } = useWebsites()
   const websiteId = selected ?? websites?.[0]?.id ?? null
 
@@ -881,12 +952,89 @@ export function RecommendationsPage() {
     onSuccess: (res) => {
       const created = Array.isArray(res.created) ? res.created.length : 0
       const skipped = Array.isArray(res.skipped) ? res.skipped.length : 0
-      setGenerateInfo(`${created} ${s.generated} · ${skipped} ${s.skipped}`)
+      setNotice({ kind: 'generated', created, skipped })
       setActionError(null)
       void queryClient.invalidateQueries({ queryKey: ['recommendations'] })
     },
     onError: (err) => setActionError(toApiError(err).message),
   })
+
+  // Batch 26.76: deleting is Owner/Admin only (recommendation.delete
+  // in the backend). The role comes from the same member list the
+  // detail dialog already loads.
+  const membersQuery = useQuery({
+    queryKey: ['members', org?.id],
+    queryFn: () => orgApi.members(org!.id),
+    enabled: !!org,
+  })
+  const myRole = (membersQuery.data?.items ?? []).find((m) => m.user_id === user?.id)?.role
+  const canDelete = myRole === 'owner' || myRole === 'admin'
+
+  // Exact old-row counts from the API totals, not from the page on
+  // screen (the list is paginated), so the cleanup button and its
+  // confirmation never understate what will be removed.
+  const oldCountQuery = useQuery({
+    queryKey: ['recommendations', 'old-count', org?.id, websiteId],
+    queryFn: async () => {
+      const [cancelled, rejected] = await Promise.all([
+        recommendationApi.list(org!.id, websiteId!, lang, {
+          status: 'cancelled',
+          page_size: '1',
+        }),
+        recommendationApi.list(org!.id, websiteId!, lang, {
+          status: 'rejected',
+          page_size: '1',
+        }),
+      ])
+      return { cancelled: cancelled.total, rejected: rejected.total }
+    },
+    enabled: !!org && !!websiteId && canDelete,
+  })
+  const oldCancelled = oldCountQuery.data?.cancelled ?? 0
+  const oldRejected = oldCountQuery.data?.rejected ?? 0
+  const oldCount = oldCancelled + oldRejected
+
+  const deleteOne = useMutation({
+    mutationFn: (rec: Recommendation) => recommendationApi.remove(org!.id, websiteId!, rec.id),
+    onSuccess: (_res, rec) => {
+      setNotice({ kind: 'deleted', title: rec.title })
+      setActionError(null)
+      if (detailId === rec.id) setDetailId(null)
+      void queryClient.invalidateQueries({ queryKey: ['recommendations'] })
+    },
+    onError: (err) => setActionError(toApiError(err).message),
+  })
+
+  const cleanupOld = useMutation({
+    mutationFn: () => recommendationApi.cleanupOld(org!.id, websiteId!),
+    onSuccess: (res) => {
+      setNotice({
+        kind: 'cleanup',
+        count: res.deleted,
+        cancelled: res.cancelled,
+        rejected: res.rejected,
+      })
+      setActionError(null)
+      void queryClient.invalidateQueries({ queryKey: ['recommendations'] })
+    },
+    onError: (err) => setActionError(toApiError(err).message),
+  })
+
+  const confirmDelete = (rec: Recommendation) => {
+    const question =
+      fill(s.deleteConfirm, { title: rec.title, status: statusLabel(rec.status, s) }) +
+      (rec.status === 'draft' ? ` ${s.deleteDraftNote}` : '')
+    if (window.confirm(question)) void deleteOne.mutate(rec)
+  }
+
+  const confirmCleanup = () => {
+    const question = fill(s.cleanupConfirm, {
+      count: oldCount,
+      cancelled: oldCancelled,
+      rejected: oldRejected,
+    })
+    if (window.confirm(question)) void cleanupOld.mutate()
+  }
 
   const sorted = useMemo(() => {
     const items = [...(listQuery.data?.items ?? [])]
@@ -914,12 +1062,26 @@ export function RecommendationsPage() {
         title={s.title}
         description={s.desc}
         actions={
-          <Button
-            onClick={() => void generate.mutate()}
-            disabled={!websiteId || generate.isPending}
-          >
-            {generate.isPending ? s.generating : s.generate}
-          </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            {canDelete && oldCount > 0 ? (
+              <Button
+                variant="outline"
+                className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                onClick={confirmCleanup}
+                disabled={!websiteId || cleanupOld.isPending}
+              >
+                {cleanupOld.isPending
+                  ? s.deleting
+                  : fill(s.cleanupOld, { count: oldCount })}
+              </Button>
+            ) : null}
+            <Button
+              onClick={() => void generate.mutate()}
+              disabled={!websiteId || generate.isPending}
+            >
+              {generate.isPending ? s.generating : s.generate}
+            </Button>
+          </div>
         }
       />
 
@@ -939,12 +1101,12 @@ export function RecommendationsPage() {
 
       {actionError ? (
         <Alert className="mb-4">
-          {t.error}: {actionError}
+          {t.error}: {localizeRecError(actionError, s)}
         </Alert>
       ) : null}
-      {generateInfo ? (
+      {notice ? (
         <Alert tone="success" className="mb-4">
-          {generateInfo}
+          {noticeText(notice, s)}
         </Alert>
       ) : null}
 
@@ -990,13 +1152,28 @@ export function RecommendationsPage() {
                     </TableCell>
                     <TableCell>{r.due_date ? fmtDate(r.due_date, timeZone) : '—'}</TableCell>
                     <TableCell>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => setDetailId(r.id)}
-                      >
-                        {t.viewDetails}
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setDetailId(r.id)}
+                        >
+                          {t.viewDetails}
+                        </Button>
+                        {canDelete && DELETABLE_STATUSES.has(r.status) ? (
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            className="border-destructive/50 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                            onClick={() => confirmDelete(r)}
+                            disabled={deleteOne.isPending}
+                          >
+                            {deleteOne.isPending && deleteOne.variables?.id === r.id
+                              ? s.deleting
+                              : s.deleteRec}
+                          </Button>
+                        ) : null}
+                      </div>
                     </TableCell>
                   </TableRow>
                 ))}

@@ -118,3 +118,14 @@ class RecommendationHistoryListResponse(BaseModel):
     page: int
     page_size: int
     pages: int
+
+
+class DeleteRecommendationResponse(BaseModel):
+    deleted: int
+    status: str
+
+
+class CleanupRecommendationsResponse(BaseModel):
+    deleted: int
+    cancelled: int
+    rejected: int

@@ -369,6 +369,19 @@ export interface Recommendation {
   created_at?: string
 }
 
+/** Batch 26.76: deleting one Draft / Cancelled / Rejected recommendation. */
+export interface RecommendationDeleteResult {
+  deleted: number
+  status: RecommendationStatus
+}
+
+/** Batch 26.76: the bulk cleanup of Cancelled + Rejected rows. */
+export interface RecommendationCleanupResult {
+  deleted: number
+  cancelled: number
+  rejected: number
+}
+
 export interface Report {
   id: string
   organization_id: string

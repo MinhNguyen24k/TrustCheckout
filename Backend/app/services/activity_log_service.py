@@ -40,6 +40,8 @@ ACTION_BROWSER_SCAN_CREATED = "browser_scan.created"
 ACTION_FINDING_REVIEWED = "finding.reviewed"
 ACTION_RISK_COMPUTED = "risk.computed"
 ACTION_RECOMMENDATION_STATUS_CHANGED = "recommendation.status_changed"
+ACTION_RECOMMENDATION_DELETED = "recommendation.deleted"
+ACTION_RECOMMENDATIONS_CLEANED_UP = "recommendation.cleanup"
 ACTION_REPORT_GENERATED = "report.generated"
 ACTION_SETTINGS_UPDATED = "settings.updated"
 ACTION_MEMBER_ADDED = "member.added"
@@ -55,6 +57,8 @@ ACTIONS: frozenset[str] = frozenset(
         ACTION_FINDING_REVIEWED,
         ACTION_RISK_COMPUTED,
         ACTION_RECOMMENDATION_STATUS_CHANGED,
+        ACTION_RECOMMENDATION_DELETED,
+        ACTION_RECOMMENDATIONS_CLEANED_UP,
         ACTION_REPORT_GENERATED,
         ACTION_SETTINGS_UPDATED,
         ACTION_MEMBER_ADDED,
@@ -199,6 +203,23 @@ def _summary(action: str, detail: dict) -> dict[str, str] | None:
                 f" → {_REC_STATUS_LABELS['en'].get(to_status, to_status)}"
             ),
         }
+    if action == ACTION_RECOMMENDATION_DELETED:
+        status = str(detail.get("status") or "")
+        return {
+            "vi": f"Đã xóa khuyến nghị ({_REC_STATUS_LABELS['vi'].get(status, status)})",
+            "en": f"Deleted a recommendation ({_REC_STATUS_LABELS['en'].get(status, status)})",
+        }
+    if action == ACTION_RECOMMENDATIONS_CLEANED_UP:
+        deleted = _fmt_number(detail.get("deleted"))
+        cancelled = _fmt_number(detail.get("cancelled"))
+        rejected = _fmt_number(detail.get("rejected"))
+        return {
+            "vi": (f"Đã xóa {deleted} khuyến nghị cũ ({cancelled} đã hủy, {rejected} đã từ chối)"),
+            "en": (
+                f"Deleted {deleted} old recommendations "
+                f"({cancelled} cancelled, {rejected} rejected)"
+            ),
+        }
     if action == ACTION_REPORT_GENERATED:
         report_type = detail.get("report_type") or "—"
         return {
@@ -318,6 +339,10 @@ def _object_label(entry: ActivityLog, loaded: dict) -> str:
         rec = loaded["recommendations"].get(entry.entity_id)
         if rec is not None and rec.title:
             return rec.title[:80]
+        # Batch 26.76: a deleted recommendation keeps its stored
+        # title in the log detail, so the entry stays readable.
+        if detail.get("title"):
+            return str(detail["title"])[:80]
         return f"Recommendation {_short_id(entry.entity_id)}"
     if entity_type == "finding":
         finding = loaded["findings"].get(entry.entity_id)

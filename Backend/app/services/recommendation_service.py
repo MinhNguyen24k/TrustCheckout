@@ -85,13 +85,16 @@ import uuid
 from datetime import UTC, date, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.findings import DetectionRun, Finding, FindingStatus, PatternCategory
 from app.models.identity import OrganizationMember
+from app.models.notifications import UserNotification
 from app.models.recommendations import (
     APPROVAL_ROLES,
+    DELETABLE_STATUSES,
+    OLD_STATUSES,
     TERMINAL_STATUSES,
     VALID_TRANSITIONS,
     Recommendation,
@@ -1353,3 +1356,111 @@ async def count_recommendations_for_org(db: AsyncSession, organization_id: uuid.
         .where(Recommendation.organization_id == organization_id)
     )
     return int(row.scalar_one())
+
+
+# --- Batch 26.76: deleting recommendations -------------------------------
+#
+# Generation skips a source that already has an open recommendation,
+# so Cancelled / Rejected rows pile up beside their replacements and
+# a stale Draft could only be cancelled, never removed. Deletion is
+# deliberately narrow (see DELETABLE_STATUSES / OLD_STATUSES in the
+# model) and Owner / Admin only (``recommendation.delete``).
+#
+# References: RecommendationHistory cascades at the database level,
+# but the rows are deleted explicitly here too so the behaviour does
+# not depend on the engine enforcing foreign keys (SQLite in tests
+# does not, by default). Assignment notifications carry only an
+# entity id, so they are removed with the recommendation instead of
+# leaving a bell entry pointing at a row that no longer exists.
+# Stored report snapshots are JSON copies and stay untouched.
+
+
+async def _delete_rows(db: AsyncSession, recommendations: list[Recommendation]) -> None:
+    ids = [rec.id for rec in recommendations]
+    if not ids:
+        return
+    await db.execute(
+        delete(RecommendationHistory).where(RecommendationHistory.recommendation_id.in_(ids))
+    )
+    await db.execute(
+        delete(UserNotification).where(
+            UserNotification.entity_type == "recommendation",
+            UserNotification.entity_id.in_(ids),
+        )
+    )
+    await db.execute(delete(Recommendation).where(Recommendation.id.in_(ids)))
+
+
+async def delete_recommendation(
+    db: AsyncSession, rec: Recommendation, member: OrganizationMember
+) -> dict:
+    """Delete one Draft / Cancelled / Rejected recommendation.
+
+    Anything under review, approved, in progress or completed is a
+    409: cancel or reject it through the lifecycle first where that
+    is valid, and Completed work is kept as proof. Deleting a Draft
+    frees its source, so the next generation creates a fresh
+    recommendation from the current data."""
+    if rec.status not in DELETABLE_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"A recommendation in status {rec.status.value} cannot be deleted; "
+                "only draft, cancelled or rejected recommendations can"
+            ),
+        )
+    detail = {
+        "title": rec.title,
+        "status": rec.status.value,
+        "source_type": rec.source_type.value,
+        "website_id": str(rec.website_id),
+    }
+    # Same transaction as the delete: a rollback leaves no log row
+    # claiming a deletion that never happened.
+    activity_log_service.record(
+        db,
+        rec.organization_id,
+        member.user_id,
+        activity_log_service.ACTION_RECOMMENDATION_DELETED,
+        "recommendation",
+        rec.id,
+        detail,
+    )
+    await _delete_rows(db, [rec])
+    await db.flush()
+    return {"deleted": 1, "status": detail["status"]}
+
+
+async def cleanup_old_recommendations(
+    db: AsyncSession,
+    organization_id: uuid.UUID,
+    website_id: uuid.UUID,
+    member: OrganizationMember,
+) -> dict:
+    """Delete every Cancelled + Rejected recommendation of ONE
+    website. Drafts stay (they are still actionable, and generation
+    will keep skipping their sources), as do approved, in-progress
+    and completed work. Returns the exact counts removed."""
+    rows = await db.execute(
+        select(Recommendation).where(
+            Recommendation.organization_id == organization_id,
+            Recommendation.website_id == website_id,
+            Recommendation.status.in_(OLD_STATUSES),
+        )
+    )
+    old = list(rows.scalars().all())
+    cancelled = sum(1 for rec in old if rec.status == RecommendationStatus.CANCELLED)
+    rejected = len(old) - cancelled
+    if old:
+        activity_log_service.record(
+            db,
+            organization_id,
+            member.user_id,
+            activity_log_service.ACTION_RECOMMENDATIONS_CLEANED_UP,
+            "website",
+            website_id,
+            {"deleted": len(old), "cancelled": cancelled, "rejected": rejected},
+        )
+        await _delete_rows(db, old)
+        await db.flush()
+    return {"deleted": len(old), "cancelled": cancelled, "rejected": rejected}
