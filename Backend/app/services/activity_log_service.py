@@ -120,7 +120,7 @@ _BAND_LABELS: dict[str, dict[str, str]] = {
 
 _REC_STATUS_LABELS: dict[str, dict[str, str]] = {
     "vi": {
-        "draft": "nháp",
+        "draft": "chờ xử lý",
         "pending_review": "chờ duyệt",
         "approved": "đã duyệt",
         "in_progress": "đang làm",
@@ -129,7 +129,7 @@ _REC_STATUS_LABELS: dict[str, dict[str, str]] = {
         "cancelled": "đã hủy",
     },
     "en": {
-        "draft": "draft",
+        "draft": "to do",
         "pending_review": "pending review",
         "approved": "approved",
         "in_progress": "in progress",

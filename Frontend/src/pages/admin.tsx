@@ -27,6 +27,7 @@ import { Badge } from '@/components/ui/misc'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { DateField } from '@/components/DateField'
 import { Label } from '@/components/ui/misc'
 import {
   Select,
@@ -1348,6 +1349,7 @@ export function AdminPage() {
   const [editSubId, setEditSubId] = useState<string | null>(null)
   const [editSubPlan, setEditSubPlan] = useState('')
   const [editSubEndAt, setEditSubEndAt] = useState('')
+  const [editSubEndValid, setEditSubEndValid] = useState(true)
   const [editSubPeriod, setEditSubPeriod] = useState('monthly')
   const [expandedSubOrgId, setExpandedSubOrgId] = useState<string | null>(null)
   const [expandedCreatorId, setExpandedCreatorId] = useState<string | null>(null)
@@ -1678,7 +1680,8 @@ export function AdminPage() {
     mutationFn: (body: Record<string, unknown>) =>
       adminApi.updateSubscription(editSubId!, body),
     onSuccess: () => {
-      setSubEditError(null)
+      setEditSubEndValid(true)
+                                  setSubEditError(null)
       setSubEditSaved('notice:subUpdated')
       setEditSubId(null)
       invalidateSubs()
@@ -3400,11 +3403,13 @@ export function AdminPage() {
                           </div>
                           <div className="space-y-1">
                             <Label htmlFor="edit-sub-end">{s.newEndAt}</Label>
-                            <Input
+                            <DateField
                               id="edit-sub-end"
-                              type="datetime-local"
                               value={editSubEndAt}
-                              onChange={(e) => setEditSubEndAt(e.target.value)}
+                              onChange={setEditSubEndAt}
+                              onValidityChange={setEditSubEndValid}
+                              lang={lang}
+                              withTime
                             />
                           </div>
                         </div>
@@ -3421,7 +3426,7 @@ export function AdminPage() {
                               }
                               updateSubMut.mutate(body)
                             }}
-                            disabled={updateSubMut.isPending}
+                            disabled={updateSubMut.isPending || !editSubEndValid}
                           >
                             {updateSubMut.isPending
                               ? s.saving

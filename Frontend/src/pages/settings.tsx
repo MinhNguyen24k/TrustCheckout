@@ -291,7 +291,7 @@ function summarizePermissions(lang: 'vi' | 'en', permissions: string[]): string[
   if (has('recommendation.delete')) {
     lines.push(
       vi
-        ? 'Xóa khuyến nghị bản nháp, đã hủy hoặc đã từ chối và dọn khuyến nghị cũ'
+        ? 'Xóa khuyến nghị chờ xử lý, đã hủy hoặc đã từ chối và dọn khuyến nghị cũ'
         : 'Delete draft, cancelled or rejected recommendations and clean up old ones',
     )
   }

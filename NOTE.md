@@ -1,18 +1,9 @@
-# Batch 26.80 — Việt hóa tên bước, ngày giờ, thời lượng; in đậm Cao cấp
+# Batch 26.81 + 26.82 + 26.83 (gộp, push một lần)
 
-Chỉ Frontend, không migration, không đổi logic/điểm số. Deploy chỉ cần Vercel (push vẫn kích hoạt cả hai, Render không đổi gì).
+- 26.81: ẩn mã UUID/None trong chi tiết khuyến nghị.
+- 26.82: ô ngày dd/mm/yyyy (VI) / mm/dd/yyyy (EN), cả ô sửa gói đăng ký ở Quản trị.
+- 26.83: đổi nhãn trạng thái khuyến nghị "Bản nháp" → "Chờ xử lý" (EN: Draft → To do) trên bảng, cửa sổ chi tiết, lịch sử, báo cáo web/PDF, nhật ký hoạt động, mô tả quyền ở Cài đặt, thông điệp xóa/dọn. "Chờ duyệt" giữ nguyên. Giá trị nội bộ `draft` không đổi, không migration, không đổi API/logic; báo cáo cũ hiển thị nhãn mới vì nhãn tra tại thời điểm vẽ/xuất. Email/thông báo không chứa nhãn này.
 
-## Đã sửa
-- Tên hoạt động dùng chung một bản đồ (`Frontend/src/lib/activityLabels.ts`): Risk (thẻ bổ sung, bước tiếp theo, chuyển đổi chậm nhất), Khuyến nghị, Báo cáo, Process Mining. "Order Confirmed" → "Xác nhận đơn", "Order Packed → Order Delivered" → "Đóng gói → Giao thành công". Hoạt động tùy chỉnh của người dùng giữ nguyên. Tiếng Anh giữ nguyên.
-- Thời lượng dễ đọc bằng bộ định dạng chung: 5535,8 phút → "3 ngày 20 giờ" (EN "3d 20h"). Áp dụng cho chuyển đổi chậm nhất ở Risk và bằng chứng điểm nghẽn ở Khuyến nghị. Khối giây của Hành trình giữ nguyên theo quyết định 26.77 cho nhất quán.
-- Ngày giờ toàn hệ thống: tiếng Việt luôn dd/MM/yyyy, HH:mm:ss (24 giờ), ví dụ 13/12/2026, 21:07:25; tiếng Anh MM/dd/yyyy, h:mm:ss AM/PM. Không còn phụ thuộc định dạng trình duyệt. Múi giờ tổ chức vẫn được tôn trọng. Chỉ hiển thị, không đổi dữ liệu gửi lên.
-- Chữ "Cao cấp"/"Premium" in đậm: huy hiệu trong bảng Khuyến nghị, tiền tố tiêu đề khuyến nghị Cao cấp, tiêu đề thẻ Đánh giá bổ sung Cao cấp, nhãn tab Cao cấp, tiêu đề phần Cao cấp trong Báo cáo web.
+Kiểm chứng: typecheck + build đạt; test xuất PDF 17 đạt; Ruff sạch; rà soát không còn "Bản nháp" trong mã giao diện/backend.
 
-## Kiểm chứng
-- typecheck + build đạt. Rà soát: không còn định dạng ngày mặc định trình duyệt trong mã.
-- Chưa kiểm tra trình duyệt thật/dark mode bằng mắt — Alan kiểm tra sau deploy.
-
-## Push và kiểm tra
-1. Giải nén đè lên trustcheckout-git2, git status, git add -A, commit "Batch 26.80: Vietnamese dates, activity labels, human durations, bold Premium", git push.
-2. Chờ Vercel deploy xong, Ctrl+F5.
-3. Kiểm tra: Risk thẻ bổ sung hiện "Xác nhận đơn", chuyển đổi chậm nhất "Đóng gói → Giao thành công (3 ngày 20 giờ)", lịch sử ngày 13/12/2026, 21:07:25; Khuyến nghị huy hiệu và tiền tố Cao cấp in đậm; thử tiếng Anh và giao diện tối.
+Alan: giải nén đè trustcheckout-git2 → git status → git add -A → commit → git push → chờ Vercel và Render (backend chỉ đổi chữ trong PDF/nhật ký) → Ctrl+F5 → bảng Khuyến nghị hiện huy hiệu "Chờ xử lý", mở chi tiết kiểm tra lịch sử và ô hạn dd/mm/yyyy, thử tiếng Anh "To do", xuất thử PDF báo cáo.

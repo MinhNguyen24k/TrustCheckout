@@ -30,6 +30,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
+import { DateField } from '@/components/DateField'
 import { Label } from '@/components/ui/misc'
 import {
   Table,
@@ -56,13 +57,13 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     deleteConfirm:
       'Xóa khuyến nghị “{title}” ({status})? Lịch sử trạng thái của khuyến nghị này cũng bị xóa và không thể hoàn tác.',
     deleteDraftNote:
-      'Sau khi xóa bản nháp này, bấm “Tạo khuyến nghị” sẽ tạo lại nó từ dữ liệu hiện tại.',
+      'Sau khi xóa khuyến nghị chờ xử lý này, bấm “Tạo khuyến nghị” sẽ tạo lại nó từ dữ liệu hiện tại.',
     deletedOk: 'Đã xóa khuyến nghị “{title}”.',
     cleanupOld: 'Xóa khuyến nghị cũ ({count})',
     cleanupConfirm:
-      'Xóa {count} khuyến nghị cũ của website này ({cancelled} đã hủy, {rejected} đã từ chối)? Bản nháp, khuyến nghị chờ duyệt, đã duyệt, đang thực hiện và đã hoàn thành vẫn được giữ. Việc dọn này không tự tạo khuyến nghị mới, vì các bản nháp đang mở vẫn còn. Không thể hoàn tác.',
+      'Xóa {count} khuyến nghị cũ của website này ({cancelled} đã hủy, {rejected} đã từ chối)? Khuyến nghị chờ xử lý, chờ duyệt, đã duyệt, đang thực hiện và đã hoàn thành vẫn được giữ. Việc dọn này không tự tạo khuyến nghị mới, vì các khuyến nghị chờ xử lý đang mở vẫn còn. Không thể hoàn tác.',
     cleanupOk:
-      'Đã xóa {count} khuyến nghị cũ ({cancelled} đã hủy, {rejected} đã từ chối). Các bản nháp đang mở vẫn được giữ.',
+      'Đã xóa {count} khuyến nghị cũ ({cancelled} đã hủy, {rejected} đã từ chối). Các khuyến nghị chờ xử lý đang mở vẫn được giữ.',
     deleteProtected:
       'Khuyến nghị này đang chờ duyệt, đã duyệt, đang thực hiện hoặc đã hoàn thành nên không xóa trực tiếp được. Hãy hủy hoặc từ chối qua vòng đời trước; khuyến nghị đã hoàn thành được giữ làm bằng chứng.',
     deleteForbidden:
@@ -81,6 +82,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     assignee: 'Người phụ trách',
     dueDate: 'Hạn hoàn thành',
     unassigned: 'Chưa giao',
+    currentAssignee: 'Người phụ trách hiện tại',
     membersLoading: 'Đang tải danh sách thành viên…',
     membersError: 'Không tải được danh sách thành viên. Hãy đóng và mở lại chi tiết.',
     saveAssignment: 'Lưu giao việc',
@@ -111,7 +113,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     evPremiumCases: 'Tổng số đơn',
     evPremiumScenario: 'Kịch bản giả định',
     evPremiumPreliminary: 'Phát hiện sơ bộ / đã xác nhận',
-    stDraft: 'Bản nháp',
+    stDraft: 'Chờ xử lý',
     stPendingReview: 'Chờ duyệt',
     stApproved: 'Đã duyệt',
     stRejected: 'Đã từ chối',
@@ -127,7 +129,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     roleAnalyst: 'Chuyên viên phân tích',
     roleViewer: 'Người xem',
     editNote:
-      'Nội dung chỉ sửa được khi còn ở trạng thái bản nháp; giao việc và hạn hoàn thành sửa được cho tới khi kết thúc.',
+      'Nội dung chỉ sửa được khi còn ở trạng thái Chờ xử lý; giao việc và hạn hoàn thành sửa được cho tới khi kết thúc.',
     plainTitle: 'Giải thích đơn giản',
     plainOverallJourney:
       'Khuyến nghị này đề nghị giảm số phiên không tiếp tục ở bước “{step}” (từ “{from}”). Mức ưu tiên {priority} — điểm BPS {score} trên 100.',
@@ -189,8 +191,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     evDropoffRate: 'Tỷ lệ không tiếp tục',
     evTotalSessions: 'Tổng số phiên',
     evOverallConversion: 'Tỉ lệ chuyển đổi tổng thể',
-    evDataset: 'Bộ dữ liệu',
-    evRiskAssessment: 'Đánh giá rủi ro',
     evTrs: 'Điểm TRS',
     evMedianWait: 'Thời gian chờ trung vị',
     evMeanWait: 'Thời gian chờ trung bình',
@@ -209,8 +209,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     evConfidence: 'Độ tin cậy',
     evSameRule: 'Phát hiện cùng quy tắc',
     evTotalCounted: 'Tổng phát hiện được tính',
-    evDetectionRun: 'Lượt phát hiện',
-    evAuditJob: 'Lượt kiểm toán',
   },
   en: {
     title: 'Recommendations',
@@ -227,13 +225,13 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     deleteConfirm:
       'Delete the recommendation “{title}” ({status})? Its status history is deleted with it and this cannot be undone.',
     deleteDraftNote:
-      'After deleting this draft, “Generate recommendations” will create it again from the current data.',
+      'After deleting this to-do recommendation, “Generate recommendations” will create it again from the current data.',
     deletedOk: 'Deleted the recommendation “{title}”.',
     cleanupOld: 'Delete old recommendations ({count})',
     cleanupConfirm:
-      'Delete {count} old recommendations of this website ({cancelled} cancelled, {rejected} rejected)? Drafts and pending-review, approved, in-progress and completed recommendations stay. This cleanup does not create new recommendations, because the open drafts remain. This cannot be undone.',
+      'Delete {count} old recommendations of this website ({cancelled} cancelled, {rejected} rejected)? To-do and pending-review, approved, in-progress and completed recommendations stay. This cleanup does not create new recommendations, because the open to-do recommendations remain. This cannot be undone.',
     cleanupOk:
-      'Deleted {count} old recommendations ({cancelled} cancelled, {rejected} rejected). The open drafts remain.',
+      'Deleted {count} old recommendations ({cancelled} cancelled, {rejected} rejected). The open to-do recommendations remain.',
     deleteProtected:
       'This recommendation is pending review, approved, in progress or completed, so it cannot be deleted directly. Cancel or reject it through the lifecycle first; completed work is kept as proof.',
     deleteForbidden:
@@ -252,6 +250,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     assignee: 'Assignee',
     dueDate: 'Due date',
     unassigned: 'Unassigned',
+    currentAssignee: 'Current assignee',
     membersLoading: 'Loading members…',
     membersError: 'Could not load the member list. Close and reopen the details.',
     saveAssignment: 'Save assignment',
@@ -282,7 +281,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     evPremiumCases: 'Total cases',
     evPremiumScenario: 'Assumed scenario',
     evPremiumPreliminary: 'Preliminary / confirmed findings',
-    stDraft: 'Draft',
+    stDraft: 'To do',
     stPendingReview: 'Pending review',
     stApproved: 'Approved',
     stRejected: 'Rejected',
@@ -298,7 +297,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     roleAnalyst: 'Analyst',
     roleViewer: 'Viewer',
     editNote:
-      'Content can only be edited while in Draft; assignee and due date can be changed until the recommendation is terminal.',
+      'Content can only be edited while in To do; assignee and due date can be changed until the recommendation is terminal.',
     plainTitle: 'In plain language',
     plainOverallJourney:
       'This recommendation asks to reduce drop-offs at the “{step}” step (from “{from}”). Priority {priority} — BPS score {score} out of 100.',
@@ -360,8 +359,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     evDropoffRate: 'Drop-off rate',
     evTotalSessions: 'Total sessions',
     evOverallConversion: 'Overall conversion',
-    evDataset: 'Bộ dữ liệu',
-    evRiskAssessment: 'Risk assessment',
     evTrs: 'TRS score',
     evMedianWait: 'Median wait',
     evMeanWait: 'Mean wait',
@@ -380,8 +377,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     evConfidence: 'Confidence',
     evSameRule: 'Findings sharing the rule',
     evTotalCounted: 'Total counted findings',
-    evDetectionRun: 'Detection run',
-    evAuditJob: 'Audit job',
   },
 }
 
@@ -600,11 +595,14 @@ function ComponentsTable({
 }
 
 function EvidenceKv({ rows }: { rows: [string, string][] }) {
+  const visible = rows.filter(
+    ([, v]) => v.trim() !== '' && v !== '—' && v !== 'None' && v !== 'null' && v !== 'undefined',
+  )
   return (
     <div className="overflow-x-auto">
       <Table>
         <TableBody>
-          {rows.map(([k, v]) => (
+          {visible.map(([k, v]) => (
             <TableRow key={k}>
               <TableCell className="w-48 font-medium">{k}</TableCell>
               <TableCell className="break-words">{v}</TableCell>
@@ -671,8 +669,6 @@ function EvidenceDetail({
       [s.evDropoffRate, fmtPct(evidence.dropoff_rate)],
       [s.evTotalSessions, cell(evidence.total_sessions)],
       [s.evOverallConversion, fmtPct(evidence.overall_conversion)],
-      [s.evDataset, cell(evidence.dataset_id)],
-      [s.evRiskAssessment, cell(evidence.risk_assessment_id)],
       [s.evTrs, cell(evidence.trs_score)],
     ]
   } else if (kind === 'bottleneck') {
@@ -696,7 +692,6 @@ function EvidenceDetail({
       [s.evFitness, fmtPct(evidence.overall_fitness)],
       [s.evTotalCases, cell(evidence.total_cases)],
       [s.evNonConforming, cell(evidence.non_conforming_cases)],
-      [s.evRiskAssessment, cell(evidence.risk_assessment_id)],
       [s.evTrs, cell(evidence.trs_score)],
     ]
   } else if (kind === 'finding') {
@@ -719,16 +714,14 @@ function EvidenceDetail({
       [s.evConfidence, cell(evidence.confidence)],
       [s.evSameRule, cell(evidence.same_rule_counted_findings)],
       [s.evTotalCounted, cell(evidence.total_counted_findings)],
-      [s.evDetectionRun, cell(evidence.detection_run_id)],
-      [s.evAuditJob, cell(evidence.audit_job_id)],
-      [s.evRiskAssessment, cell(evidence.risk_assessment_id)],
       [s.evTrs, cell(evidence.trs_score)],
     ]
   } else {
     rows = Object.entries(evidence)
       .filter(
-        ([, v]) =>
-          typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean',
+        ([k, v]) =>
+          !k.endsWith('_id') &&
+          (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean'),
       )
       .map(([k, v]) => [k, cell(v)] as [string, string])
   }
@@ -1295,6 +1288,7 @@ function RecommendationDialog({
   const [localError, setLocalError] = useState<string | null>(null)
   const [assigneeId, setAssigneeId] = useState(rec.assignee_id ?? '')
   const [dueDate, setDueDate] = useState(rec.due_date ? rec.due_date.slice(0, 10) : '')
+  const [dueDateValid, setDueDateValid] = useState(true)
   const isTerminal = TERMINAL.includes(rec.status)
   const transitions = VALID_TRANSITIONS[rec.status] ?? []
 
@@ -1371,7 +1365,6 @@ function RecommendationDialog({
             </span>
             <span className="text-sm text-muted-foreground">
               {s.source}: {sourceLabel(rec.source_type, s)}
-              {wire.source_key ? ` (${wire.source_key})` : ''}
             </span>
           </div>
 
@@ -1448,7 +1441,7 @@ function RecommendationDialog({
                       ))}
                       {assigneeId &&
                       !(membersQuery.data?.items ?? []).some((m) => m.user_id === assigneeId) ? (
-                        <option value={assigneeId}>{assigneeId}</option>
+                        <option value={assigneeId}>{s.currentAssignee}</option>
                       ) : null}
                     </select>
                     {membersQuery.isLoading ? (
@@ -1459,16 +1452,17 @@ function RecommendationDialog({
                   </div>
                   <div className="space-y-1">
                     <Label>{s.dueDate}</Label>
-                    <Input
-                      type="date"
+                    <DateField
                       value={dueDate}
-                      onChange={(e) => setDueDate(e.target.value)}
+                      onChange={setDueDate}
+                      onValidityChange={setDueDateValid}
+                      lang={lang}
                     />
                   </div>
                 </div>
                 <Button
                   size="sm"
-                  disabled={updateAssignment.isPending}
+                  disabled={updateAssignment.isPending || !dueDateValid}
                   onClick={() => void updateAssignment.mutate()}
                 >
                   {s.saveAssignment}

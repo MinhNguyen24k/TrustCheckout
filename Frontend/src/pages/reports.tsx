@@ -544,7 +544,7 @@ function evidenceLabel(v: unknown, lang: Lang): string {
 
 const ENUM_LABELS: Record<Lang, Record<string, string>> = {
   vi: {
-    generated: 'Đã tạo', computed: 'Đã tính', draft: 'Bản nháp', pending_review: 'Chờ duyệt',
+    generated: 'Đã tạo', computed: 'Đã tính', draft: 'Chờ xử lý', pending_review: 'Chờ duyệt',
     approved: 'Đã duyệt', rejected: 'Đã từ chối', in_progress: 'Đang thực hiện', completed: 'Đã hoàn thành',
     cancelled: 'Đã hủy', queued: 'Đang chờ', running: 'Đang chạy', failed: 'Thất bại', partial: 'Một phần',
     succeeded: 'Thành công', finding: 'Phát hiện dark pattern', journey: 'Hành trình khách hàng',
@@ -564,7 +564,7 @@ const ENUM_LABELS: Record<Lang, Record<string, string>> = {
     'Scarcity message: only a few items left': 'Thông điệp khan hiếm: chỉ còn vài sản phẩm',
   },
   en: {
-    generated: 'Generated', computed: 'Computed', draft: 'Draft', pending_review: 'Pending review',
+    generated: 'Generated', computed: 'Computed', draft: 'To do', pending_review: 'Pending review',
     approved: 'Approved', rejected: 'Rejected', in_progress: 'In progress', completed: 'Completed',
     cancelled: 'Cancelled', queued: 'Queued', running: 'Running', failed: 'Failed', partial: 'Partial',
     succeeded: 'Succeeded', finding: 'Dark-pattern finding', journey: 'Customer journey',
