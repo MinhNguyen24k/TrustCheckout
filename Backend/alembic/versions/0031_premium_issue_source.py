@@ -47,9 +47,26 @@ def _replace(values: tuple[str, ...]) -> None:
     if bind.dialect.name == "postgresql":
         for name in _existing_source_constraints(bind):
             op.drop_constraint(name, "recommendations", type_="check")
+        # The original column is VARCHAR(10) (longest value then was
+        # "bottleneck"); "premium_issue" is 13 chars and PostgreSQL
+        # rejects it with "value too long" (batch 26.79 root cause —
+        # SQLite tests never saw it). Widen with headroom.
+        op.alter_column(
+            "recommendations",
+            "source_type",
+            type_=sa.String(length=20),
+            existing_type=sa.String(length=10),
+            existing_nullable=False,
+        )
         op.create_check_constraint(CONSTRAINT_NAME, "recommendations", _check_sql(values))
     else:
         with op.batch_alter_table("recommendations") as batch_op:
+            batch_op.alter_column(
+                "source_type",
+                type_=sa.String(length=20),
+                existing_type=sa.String(length=10),
+                existing_nullable=False,
+            )
             batch_op.create_check_constraint(CONSTRAINT_NAME, _check_sql(values))
 
 

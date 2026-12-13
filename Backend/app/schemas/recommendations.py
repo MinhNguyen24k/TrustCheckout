@@ -26,10 +26,12 @@ class GenerateRecommendationsRequest(BaseModel):
 
 
 class RecommendationComponentsResponse(BaseModel):
-    impact: float | None
-    risk: float | None
-    frequency: float | None
-    feasibility: float | None
+    # Defaults: legacy rows may store an empty/partial components
+    # dict; listing them must never 500 (batch 26.79).
+    impact: float | None = None
+    risk: float | None = None
+    frequency: float | None = None
+    feasibility: float | None = None
     weights_used: dict[str, float] = {}
 
 

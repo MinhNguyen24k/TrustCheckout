@@ -165,6 +165,12 @@ class Recommendation(Base, OrganizationScopedMixin):
             RecommendationSource,
             native_enum=False,
             values_callable=lambda e: [m.value for m in e],
+            # Explicit length with headroom: the original column was
+            # VARCHAR(10) (longest value then, "bottleneck"), and
+            # "premium_issue" (13 chars, batch 26.78) overflowed it on
+            # PostgreSQL while SQLite silently ignored the length.
+            # Migrations 0031/0032 widen the live column to match.
+            length=20,
         ),
         nullable=False,
     )

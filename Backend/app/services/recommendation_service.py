@@ -607,17 +607,20 @@ def localise_recommendation_texts(rec: Recommendation, lang: str = "en") -> dict
     }
     if lang != "vi":
         return stored
-    evidence = rec.evidence or {}
+    evidence = rec.evidence if isinstance(rec.evidence, dict) else {}
     source = rec.source_type
-    if source == RecommendationSource.JOURNEY:
-        rendered = _journey_texts_vi(evidence)
-    elif source == RecommendationSource.BOTTLENECK:
-        rendered = _bottleneck_texts_vi(evidence)
-    elif source == RecommendationSource.FINDING:
-        rendered = _finding_texts_vi(evidence, rec.title)
-    elif source == RecommendationSource.PREMIUM_ISSUE:
-        rendered = _premium_texts_vi(evidence)
-    else:
+    try:
+        if source == RecommendationSource.JOURNEY:
+            rendered = _journey_texts_vi(evidence)
+        elif source == RecommendationSource.BOTTLENECK:
+            rendered = _bottleneck_texts_vi(evidence)
+        elif source == RecommendationSource.FINDING:
+            rendered = _finding_texts_vi(evidence, rec.title)
+        elif source == RecommendationSource.PREMIUM_ISSUE:
+            rendered = _premium_texts_vi(evidence)
+        else:
+            rendered = None
+    except Exception:  # noqa: BLE001 - legacy evidence must never 500 the list
         rendered = None
     if rendered is None:
         return stored
@@ -1527,8 +1530,9 @@ def recommendation_response(rec: Recommendation, lang: str = "en") -> dict:
         "bps_score": rec.bps_score,
         "formula_version": rec.formula_version,
         "formula": FORMULA,
-        "components": rec.components,
-        "evidence": rec.evidence,
+        # Legacy rows may hold empty/partial JSON; never 500 listing.
+        "components": rec.components if isinstance(rec.components, dict) else {},
+        "evidence": rec.evidence if isinstance(rec.evidence, dict) else {},
         "assignee_id": str(rec.assignee_id) if rec.assignee_id else None,
         "due_date": rec.due_date.isoformat() if rec.due_date else None,
         "completed_at": rec.completed_at.isoformat() if rec.completed_at else None,
