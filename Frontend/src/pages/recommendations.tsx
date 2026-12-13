@@ -5,6 +5,8 @@ import { useAuth, useOrg } from '@/lib/auth'
 import { useOrgTimezone } from '@/lib/dates'
 import { useLang, type Lang } from '@/lib/i18n'
 import { categoryLabel } from '@/lib/findingLabels'
+import { activityLabel } from '@/lib/activityLabels'
+import { fmtDuration as fmtDurationLang } from '@/lib/duration'
 import type { Recommendation, RecommendationStatus } from '@/lib/types'
 import {
   EmptyState,
@@ -12,6 +14,7 @@ import {
   LoadingState,
   PageHeader,
   WebsitePicker,
+  BoldPremium,
   fmtDate,
   statusVariant,
   useWebsites,
@@ -167,8 +170,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     sevHigh: 'cao',
     sevMedium: 'trung bình',
     sevLow: 'thấp',
-    durMinute: 'phút',
-    durSecond: 'giây',
     rawJson: 'Dữ liệu gốc (JSON)',
     colComponent: 'Thành phần',
     colValue: 'Giá trị',
@@ -340,8 +341,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     sevHigh: 'high',
     sevMedium: 'medium',
     sevLow: 'low',
-    durMinute: 'min',
-    durSecond: 's',
     rawJson: 'Raw JSON',
     colComponent: 'Component',
     colValue: 'Value',
@@ -422,19 +421,6 @@ function priorityVariant(
   return 'secondary'
 }
 
-const ACTIVITY_LABELS_VI: Record<string, string> = {
-  'Product Viewed': 'Xem sản phẩm',
-  'Added to Cart': 'Thêm vào giỏ hàng',
-  'Checkout Started': 'Bắt đầu thanh toán',
-  'Payment Initiated': 'Khởi tạo thanh toán',
-  'Order Completed': 'Hoàn tất đơn hàng',
-  'Payment Failed': 'Thanh toán thất bại',
-}
-
-function activityLabel(name: string | null, lang: Lang): string {
-  if (!name) return '—'
-  return lang === 'vi' ? (ACTIVITY_LABELS_VI[name] ?? name) : name
-}
 
 function priorityLabel(p: string | null, s: Record<string, string>): string {
   if (p === 'low') return s.priorityLow
@@ -518,9 +504,8 @@ function fmtPct(v: unknown): string {
   return n === null ? '—' : `${fmt1(n * 100)}%`
 }
 
-function fmtDuration(seconds: number, minute: string, second: string): string {
-  if (seconds >= 60) return `${fmt1(seconds / 60)} ${minute}`
-  return `${fmt1(seconds)} ${second}`
+function fmtDuration(seconds: number, lang: Lang): string {
+  return fmtDurationLang(seconds, lang)
 }
 
 function fill(template: string, vars: Record<string, string | number>): string {
@@ -698,11 +683,11 @@ function EvidenceDetail({
       [s.evTo, activityLabel(asStr(evidence.to_activity), lang)],
       [
         s.evMedianWait,
-        median === null ? '—' : fmtDuration(median, s.durMinute, s.durSecond),
+        median === null ? '—' : fmtDuration(median, lang),
       ],
       [
         s.evMeanWait,
-        mean === null ? '—' : fmtDuration(mean, s.durMinute, s.durSecond),
+        mean === null ? '—' : fmtDuration(mean, lang),
       ],
       [s.evTransitionCount, cell(evidence.count)],
       [s.evTotalTransitions, cell(evidence.total_transitions)],
@@ -860,9 +845,9 @@ function plainExplanation(
         fill(s.plainBottleneckNumbers, {
           traces: asNum(ev.traces_with_transition) ?? '—',
           total: asNum(ev.total_traces) ?? '—',
-          dur: fmtDuration(median, s.durMinute, s.durSecond),
+          dur: fmtDuration(median, lang),
           mean:
-            mean === null ? '—' : fmtDuration(mean, s.durMinute, s.durSecond),
+            mean === null ? '—' : fmtDuration(mean, lang),
         }),
       )
     }
@@ -1220,10 +1205,10 @@ export function RecommendationsPage() {
                         {priorityLabel(r.priority, s)}
                       </Badge>
                     </TableCell>
-                    <TableCell className="max-w-xs">{r.title}</TableCell>
+                    <TableCell className="max-w-xs"><BoldPremium text={r.title} /></TableCell>
                     <TableCell>
                         {r.source_type === 'premium_issue' ? (
-                          <Badge>{s.srcPremium}</Badge>
+                          <Badge className="font-bold"><BoldPremium text={s.srcPremium} /></Badge>
                         ) : (
                           sourceLabel(r.source_type, s)
                         )}

@@ -11,12 +11,14 @@ import {
 import { useLang, type Lang } from '@/lib/i18n'
 import type { ProcessComparisonResult, Report } from '@/lib/types'
 import { fmtDuration } from '@/lib/duration'
+import { activityLabel as sharedActivityLabel } from '@/lib/activityLabels'
 import { ProcessComparisonFlow } from '@/components/ProcessComparisonFlow'
 import {
   EmptyState,
   ErrorState,
   LoadingState,
   PageHeader,
+  BoldPremium,
   fmtDate,
   fmtVnd,
   statusVariant,
@@ -508,26 +510,8 @@ const SUMMARY_LABELS: Record<Lang, Record<string, string>> = {
   },
 }
 
-const ACTIVITY_LABELS_VI: Record<string, string> = {
-  'Product Viewed': 'Xem sản phẩm',
-  'Added to Cart': 'Thêm vào giỏ hàng',
-  'Checkout Started': 'Bắt đầu thanh toán',
-  'Payment Initiated': 'Khởi tạo thanh toán',
-  'Order Completed': 'Hoàn tất đơn hàng',
-  'Payment Failed': 'Thanh toán thất bại',
-  'Order Confirmed': 'Xác nhận đơn',
-  'Order Packed': 'Đóng gói',
-  'Order Shipped': 'Đang giao hàng',
-  'Order Delivered': 'Giao thành công',
-  'Delivery Failed': 'Giao thất bại',
-  'Refund Completed': 'Hoàn tiền',
-  'Support Requested': 'Yêu cầu hỗ trợ',
-}
-
 function activityLabel(v: unknown, lang: Lang): string {
-  const text = str(v)
-  if (!text) return '—'
-  return lang === 'vi' ? (ACTIVITY_LABELS_VI[text] ?? text) : text
+  return sharedActivityLabel(str(v), lang)
 }
 
 function evidenceLabel(v: unknown, lang: Lang): string {
@@ -662,7 +646,7 @@ function DetailSection({
 }) {
   return (
     <div>
-      <h4 className="mb-2 text-sm font-semibold">{title}</h4>
+      <h4 className="mb-2 text-sm font-semibold"><BoldPremium text={title} /></h4>
       {children}
     </div>
   )

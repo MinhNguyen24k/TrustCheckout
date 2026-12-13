@@ -1,36 +1,18 @@
-# Batch 26.79 — Sửa lỗi 500 Khuyến nghị (gộp 26.77 + 26.78 + 26.79)
+# Batch 26.80 — Việt hóa tên bước, ngày giờ, thời lượng; in đậm Cao cấp
 
-## Nguyên nhân (đã chứng minh)
-Cột `recommendations.source_type` tạo ở migration 0007 là VARCHAR(10)
-(SQLAlchemy lấy độ dài theo giá trị dài nhất lúc đó: "bottleneck").
-Batch 26.78 thêm nguồn "premium_issue" (13 ký tự), migration 0031 chỉ
-đổi CHECK constraint nên PostgreSQL thật chặn insert với lỗi
-"value too long for type character varying(10)". SQLite bỏ qua độ dài
-VARCHAR nên test local vẫn xanh. Render chạy `alembic upgrade head`
-trước khi mở cổng nên /health vẫn OK, chỉ thao tác tạo khuyến nghị
-Cao cấp mới 500.
+Chỉ Frontend, không migration, không đổi logic/điểm số. Deploy chỉ cần Vercel (push vẫn kích hoạt cả hai, Render không đổi gì).
 
 ## Đã sửa
-- Migration 0032: nới cột lên VARCHAR(20) (cứu database đã chạy 0031).
-- Migration 0031 sửa tại chỗ cho cài đặt mới.
-- Model khai báo length=20 tường minh.
-- Danh sách khuyến nghị không còn 500 vì dữ liệu cũ: components/
-  evidence rỗng, thiếu hoặc sai dạng đều hiển thị an toàn.
+- Tên hoạt động dùng chung một bản đồ (`Frontend/src/lib/activityLabels.ts`): Risk (thẻ bổ sung, bước tiếp theo, chuyển đổi chậm nhất), Khuyến nghị, Báo cáo, Process Mining. "Order Confirmed" → "Xác nhận đơn", "Order Packed → Order Delivered" → "Đóng gói → Giao thành công". Hoạt động tùy chỉnh của người dùng giữ nguyên. Tiếng Anh giữ nguyên.
+- Thời lượng dễ đọc bằng bộ định dạng chung: 5535,8 phút → "3 ngày 20 giờ" (EN "3d 20h"). Áp dụng cho chuyển đổi chậm nhất ở Risk và bằng chứng điểm nghẽn ở Khuyến nghị. Khối giây của Hành trình giữ nguyên theo quyết định 26.77 cho nhất quán.
+- Ngày giờ toàn hệ thống: tiếng Việt luôn dd/MM/yyyy, HH:mm:ss (24 giờ), ví dụ 13/12/2026, 21:07:25; tiếng Anh MM/dd/yyyy, h:mm:ss AM/PM. Không còn phụ thuộc định dạng trình duyệt. Múi giờ tổ chức vẫn được tôn trọng. Chỉ hiển thị, không đổi dữ liệu gửi lên.
+- Chữ "Cao cấp"/"Premium" in đậm: huy hiệu trong bảng Khuyến nghị, tiền tố tiêu đề khuyến nghị Cao cấp, tiêu đề thẻ Đánh giá bổ sung Cao cấp, nhãn tab Cao cấp, tiêu đề phần Cao cấp trong Báo cáo web.
 
-## Push
-1. Giải nén đè lên thư mục trustcheckout-git2.
-2. git status (không có .env/database), git add -A,
-   commit "Batch 26.79: widen source_type, fix premium recommendations 500",
-   git push.
-3. Chờ Render deploy xong (migration 0032 tự chạy) và Vercel xong.
+## Kiểm chứng
+- typecheck + build đạt. Rà soát: không còn định dạng ngày mặc định trình duyệt trong mã.
+- Chưa kiểm tra trình duyệt thật/dark mode bằng mắt — Alan kiểm tra sau deploy.
 
-## Kiểm tra live
-- Trang Khuyến nghị techshop hiện lại danh sách cũ, không còn banner đỏ.
-- Bấm Tạo khuyến nghị: thêm tối đa 5 bản nháp huy hiệu Cao cấp.
-- Trang Rủi ro: thẻ Đánh giá bổ sung Cao cấp.
-- Hành trình: trung vị phiên khác 0 kèm dòng cơ sở (26.77).
-
-## Nếu vẫn lỗi
-Render > trustcheckout-api > Logs, chụp đoạn log quanh thời điểm bấm
-Tạo khuyến nghị, gồm dòng ERROR/Traceback và dòng cuối của traceback
-(tên exception + file:dòng). Không chụp biến môi trường/secret.
+## Push và kiểm tra
+1. Giải nén đè lên trustcheckout-git2, git status, git add -A, commit "Batch 26.80: Vietnamese dates, activity labels, human durations, bold Premium", git push.
+2. Chờ Vercel deploy xong, Ctrl+F5.
+3. Kiểm tra: Risk thẻ bổ sung hiện "Xác nhận đơn", chuyển đổi chậm nhất "Đóng gói → Giao thành công (3 ngày 20 giờ)", lịch sử ngày 13/12/2026, 21:07:25; Khuyến nghị huy hiệu và tiền tố Cao cấp in đậm; thử tiếng Anh và giao diện tối.

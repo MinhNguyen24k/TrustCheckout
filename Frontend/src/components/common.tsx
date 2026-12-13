@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { websiteApi } from '@/lib/api'
 import { useOrg } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
+import { formatDateTime } from '@/lib/dates'
 import type { Website } from '@/lib/types'
 import { Alert } from './ui/misc'
 import { Skeleton } from './ui/misc'
@@ -149,12 +150,25 @@ export function WebsitePicker({
  * ``useOrgTimezone`` in ``@/lib/dates``) to render it in that zone;
  * without one the browser's timezone is used, as before. */
 export function fmtDate(value?: string | null, timeZone?: string | null) {
-  if (!value) return '—'
-  try {
-    return new Date(value).toLocaleString(undefined, timeZone ? { timeZone } : undefined)
-  } catch {
-    return value
-  }
+  return formatDateTime(value, timeZone)
+}
+
+/** Bold the word Cao cấp / Premium inside a label (batch 26.80):
+ *  Premium is a paid differentiator, so its name stands out wherever
+ *  it labels a feature, badge or section. Other text is unchanged. */
+export function BoldPremium({ text }: { text: string }) {
+  const parts = text.split(/(Cao cấp|Premium)/g)
+  return (
+    <>
+      {parts.map((part, i) =>
+        part === 'Cao cấp' || part === 'Premium' ? (
+          <strong key={i} className="font-bold">{part}</strong>
+        ) : (
+          <span key={i}>{part}</span>
+        ),
+      )}
+    </>
+  )
 }
 
 export function fmtVnd(value: number) {

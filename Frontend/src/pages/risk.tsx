@@ -6,6 +6,8 @@ import { useOrg } from '@/lib/auth'
 import { useOrgTimezone } from '@/lib/dates'
 import { useLang, type Lang } from '@/lib/i18n'
 import { categoryLabel, maximLabels } from '@/lib/findingLabels'
+import { activityLabel } from '@/lib/activityLabels'
+import { fmtDuration as fmtDurationLang } from '@/lib/duration'
 import type { RiskAssessment } from '@/lib/types'
 import {
   EmptyState,
@@ -13,6 +15,7 @@ import {
   LoadingState,
   PageHeader,
   WebsitePicker,
+  BoldPremium,
   fmtDate,
   statusVariant,
   useWebsites,
@@ -99,8 +102,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     bandMedium: 'trung bình',
     bandHigh: 'cao',
     bandCritical: 'rất cao',
-    durMinute: 'phút',
-    durSecond: 'giây',
     secFindings: 'Phát hiện mẫu gây hiểu lầm',
     secJourney: 'Hành trình khách hàng',
     secMining: 'Khai phá quy trình',
@@ -240,8 +241,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     bandMedium: 'medium',
     bandHigh: 'high',
     bandCritical: 'very high',
-    durMinute: 'min',
-    durSecond: 's',
     secFindings: 'Dark-pattern findings',
     secJourney: 'Customer journey',
     secMining: 'Process mining',
@@ -392,9 +391,8 @@ function fmtPct(v: unknown): string {
   return n === null ? '—' : `${fmt1(n * 100)}%`
 }
 
-function fmtDuration(seconds: number, minute: string, second: string): string {
-  if (seconds >= 60) return `${fmt1(seconds / 60)} ${minute}`
-  return `${fmt1(seconds)} ${second}`
+function fmtDuration(seconds: number, lang: Lang): string {
+  return fmtDurationLang(seconds, lang)
 }
 
 /** "{key}: {value} · ..." for a by_severity / by_category map; null when empty.
@@ -433,24 +431,6 @@ function statusLabel(status: string | null | undefined, s: Record<string, string
   return status ?? '—'
 }
 
-const ACTIVITY_LABELS_VI: Record<string, string> = {
-  'Product Viewed': 'Xem sản phẩm',
-  'Added to Cart': 'Thêm vào giỏ hàng',
-  'Checkout Started': 'Bắt đầu thanh toán',
-  'Payment Initiated': 'Khởi tạo thanh toán',
-  'Order Completed': 'Hoàn tất đơn hàng',
-  'Payment Failed': 'Thanh toán thất bại',
-  page_view: 'Xem sản phẩm',
-  add_to_cart: 'Thêm vào giỏ hàng',
-  begin_checkout: 'Bắt đầu thanh toán',
-  add_payment_info: 'Nhập thông tin thanh toán',
-  purchase: 'Hoàn tất đơn hàng',
-}
-
-function activityLabel(activity: string, lang: Lang): string {
-  if (lang === 'vi') return ACTIVITY_LABELS_VI[activity] ?? activity
-  return activity
-}
 
 /** Level word for a 0-100 component value. */
 function levelWord(value: number, s: Record<string, string>): string {
@@ -540,7 +520,7 @@ function SnapshotDetail({
   const slowMed = asNum(slowest.median_seconds)
   const slowestText =
     slowFrom !== null && slowTo !== null
-      ? `${activityLabel(slowFrom, lang)} → ${activityLabel(slowTo, lang)} (${slowMed !== null ? fmtDuration(slowMed, s.durMinute, s.durSecond) : '—'})`
+      ? `${activityLabel(slowFrom, lang)} → ${activityLabel(slowTo, lang)} (${slowMed !== null ? fmtDuration(slowMed, lang) : '—'})`
       : '—'
   const sevLabels: Record<string, string> = {
     high: s.sevHigh,
@@ -818,7 +798,7 @@ function plainExplanation(
       fill(s.plainNextSlowest, {
         from: activityLabel(slowFrom, lang),
         to: activityLabel(slowTo, lang),
-        dur: fmtDuration(slowMed, s.durMinute, s.durSecond),
+        dur: fmtDuration(slowMed, lang),
       }),
     )
   }
@@ -1130,7 +1110,7 @@ function AssessmentCard({
 
         {premiumSupplementary(a) ? (
           <div className="rounded-md border p-4">
-            <h3 className="mb-1 font-medium">{s.premiumTitle}</h3>
+            <h3 className="mb-1 font-medium"><BoldPremium text={s.premiumTitle} /></h3>
             <p className="mb-3 text-sm text-muted-foreground">{s.premiumNote}</p>
             {asStr(premiumSupplementary(a)?.status) !== 'ready' ? (
               <p className="text-sm">{s.premiumMissing}</p>
