@@ -63,7 +63,7 @@ _TEXT = {
         "no_issue": (
             "Chưa thấy khác biệt đáng kể giữa quy trình chuẩn và thực tế trong dữ liệu hiện có."
         ),
-        "top_issue": "Vấn đề ưu tiên cao nhất: {title}.",
+        "top_issue": "Vấn đề ưu tiên cao nhất: {title}. Đây là đánh giá bổ sung Cao cấp, không tính vào điểm TRS; khuyến nghị Cao cấp trong báo cáo được chấm BPS như các khuyến nghị khác.",
         "owner_unassigned": "Chưa phân công",
         "owner_configured": "Đã cấu hình trong quy trình chuẩn",
         "impact_none": "Chưa đủ dữ liệu chi phí/doanh thu để ước tính tác động bằng số.",
@@ -98,7 +98,7 @@ _TEXT = {
             "No significant difference between the standard and actual process "
             "was found in the current data."
         ),
-        "top_issue": "Highest-priority issue: {title}.",
+        "top_issue": "Highest-priority issue: {title}. This is the Premium supplementary assessment and is not included in the TRS score; Premium recommendations in this report carry BPS like other recommendations.",
         "owner_unassigned": "Unassigned",
         "owner_configured": "Configured in the standard process",
         "impact_none": "Not enough cost/revenue data to estimate the impact in numbers yet.",

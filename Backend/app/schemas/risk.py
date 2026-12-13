@@ -48,6 +48,10 @@ class RiskAssessmentResponse(BaseModel):
     # (inputs.findings.imt), surfaced top-level for the risk card.
     # None for assessments computed before batch #25.
     imt: dict | None = None
+    # Batch 26.78: Premium supplementary process-deviation summary.
+    # Display-only, never part of the TRS score; None for
+    # non-Premium organizations and older assessments.
+    premium_supplementary: dict | None = None
     scope: dict
     computed_by_id: str | None
     # Batch 26.30: resolved so the UI shows a person, not a UUID.

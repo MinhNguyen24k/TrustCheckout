@@ -328,6 +328,7 @@ export interface RiskAssessment {
   // Batch #25: IMT profile (most_violated, dominant_category, ...),
   // None for assessments computed before batch #25.
   imt?: Record<string, unknown> | null
+  premium_supplementary?: Record<string, unknown> | null
   scope?: Record<string, unknown>
   computed_at?: string
   computed_by_id?: string | null

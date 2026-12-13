@@ -314,3 +314,13 @@ exactly as in TRS-1.0.
   that schema is a one-line follow-up for whoever owns the API
   schema; the frontend risk card should read the profile from
   the snapshot until then.
+
+## Batch 26.78: Premium supplementary assessment (not in TRS)
+
+- Premium organizations get a supplementary process-deviation
+  summary (issue count, SLA-breaching steps, skipped/unexpected/
+  backward/repeat counts, top issue) stored beside the assessment
+  and shown on the Risk page as “Đánh giá bổ sung Cao cấp”.
+- It is deliberately NOT folded into TRS-1.1: the score stays
+  comparable across plans and historical assessments stay
+  reproducible. `included_in_trs` is stored as false.

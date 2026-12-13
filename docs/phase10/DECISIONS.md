@@ -355,3 +355,25 @@ flagged that generation would crash on a new-category finding
   note is a warning, not an excuse: habituation lowers
   sensitivity, it does not make an unverified scarcity claim
   acceptable.
+
+## Batch 26.78: Premium issues as a fourth source (Premium only)
+
+- Organizations with Premium active additionally generate Draft
+  recommendations from the top 5 Thực trạng hiện tại issues with
+  priority_score >= 40 (`source_type = premium_issue`, dedupe key
+  `premium_issue:<issue id>`). Free generation is unchanged.
+- BPS-1.0 formula unchanged. Premium mapping (new design
+  judgement): I = 0.7·priority_score + 0.3·money_score when a
+  20%-scenario money value and average order value exist
+  (money_score = scenario money / average order value, capped at
+  100), else I = priority_score; R = latest TRS;
+  F = 100·affected cases / all cases; C fixed by issue type
+  (dark-pattern drop 70, skipped/unexpected/backward 60,
+  SLA/bottleneck 50).
+- Evidence stores the whole issue snapshot, the 20% scenario
+  impact (labelled, never summed across nested steps), preliminary
+  finding counts, and the standard-process owner becomes assignee
+  when still a member. An open Premium remediation task for the
+  same bottleneck transition blocks a duplicate premium row.
+- Missing standard process / event data: normal sources still
+  generate; the result summary says why no Premium rows were made.

@@ -615,6 +615,8 @@ def localise_recommendation_texts(rec: Recommendation, lang: str = "en") -> dict
         rendered = _bottleneck_texts_vi(evidence)
     elif source == RecommendationSource.FINDING:
         rendered = _finding_texts_vi(evidence, rec.title)
+    elif source == RecommendationSource.PREMIUM_ISSUE:
+        rendered = _premium_texts_vi(evidence)
     else:
         rendered = None
     if rendered is None:
@@ -779,6 +781,40 @@ async def _collect_inputs(
     )
     traces = process_mining_service.build_traces(events, None)
 
+    # Batch 26.78: Premium Thực trạng issues join generation only
+    # for Premium organizations and only for the unscoped (whole
+    # website) generation the UI uses; a dataset/date-scoped run
+    # says so instead of silently mixing scopes. Free organizations
+    # never reach the comparison, so their generation is unchanged.
+    from app.services import process_premium_service
+
+    if not await process_premium_service.premium_enabled(db, organization_id):
+        premium: dict = {"status": "not_premium", "comparison": None}
+    elif dataset_id is not None or audit_job_id is not None or start is not None or end is not None:
+        premium = {"status": "scoped_out", "comparison": None}
+    else:
+        comparison = await process_premium_service.process_comparison(
+            db, organization_id, website_id
+        )
+        if not comparison.get("has_standard_process"):
+            premium = {"status": "missing_standard", "comparison": comparison}
+        elif not comparison.get("has_event_data"):
+            premium = {"status": "missing_data", "comparison": comparison}
+        else:
+            premium = {"status": "included", "comparison": comparison}
+            # Owner assignment only to current members; a standard
+            # process owner who left the organization stays evidence,
+            # not an assignee.
+            member_rows = await db.execute(
+                select(OrganizationMember.user_id).where(
+                    OrganizationMember.organization_id == organization_id
+                )
+            )
+            member_ids = {str(row[0]) for row in member_rows.all()}
+            for issue in comparison.get("issues") or []:
+                if issue.get("owner_user_id") not in member_ids:
+                    issue["owner_user_id"] = None
+
     return {
         "confirmed_findings": confirmed,
         "counted_findings": counted,
@@ -787,6 +823,7 @@ async def _collect_inputs(
         "journey": journey_body,
         "mining": mining_body,
         "traces": traces,
+        "premium": premium,
         "scope": {
             "dataset_id": str(dataset_id) if dataset_id is not None else None,
             "audit_job_id": str(audit_job_id) if audit_job_id is not None else None,
@@ -997,6 +1034,287 @@ def _bottleneck_candidate(
     }
 
 
+# --- Batch 26.78: Premium issue candidates -------------------------------
+#
+# Premium organizations additionally get Draft recommendations from the
+# top Thực trạng hiện tại issues. Free behaviour is untouched: these
+# candidates only exist when inputs["premium"] was collected, which
+# only happens when the organization's plan has Premium active.
+# Cap: top 5 issues with priority_score >= 40 (medium or above), so a
+# 23-issue analysis never floods the list. BPS mapping (new design
+# judgement, BPS-1.0 formula unchanged): I = 0.7 * premium
+# priority_score + 0.3 * money_score when a 20%-scenario money value
+# and an average order value both exist (money_score = scenario money
+# / average order value, capped at 100), else I = priority_score;
+# R = latest TRS; F = 100 * affected cases / all cases;
+# C = fixed feasibility by issue type below.
+
+PREMIUM_ISSUE_CAP = 5
+PREMIUM_ISSUE_MIN_PRIORITY = 40.0
+PREMIUM_FEASIBILITY: dict[str, float] = {
+    "dark_pattern_drop": 70.0,
+    "dark_pattern_unmapped": 60.0,
+    "skipped_standard_step": 60.0,
+    "unexpected_step": 60.0,
+    "backward_or_repeat": 60.0,
+    "sla_breach": 50.0,
+    "bottleneck": 50.0,
+}
+
+_PREMIUM_TITLES_EN: dict[str, str] = {
+    "skipped_standard_step": "Premium: cases skip the standard step “{step}”",
+    "unexpected_step": "Premium: step outside the standard process: “{step}”",
+    "backward_or_repeat": "Premium: customers go backward or repeat steps: {from} → {to}",
+    "sla_breach": "Premium: step “{step}” breaches the waiting SLA",
+    "bottleneck": "Premium: long-wait bottleneck: {from} → {to}",
+    "dark_pattern_drop": "Premium: dark pattern at the drop-off step: “{step}”",
+    "dark_pattern_unmapped": "Premium: dark pattern not mapped to a process step yet",
+}
+_PREMIUM_TITLES_VI: dict[str, str] = {
+    "skipped_standard_step": "Cao cấp: đơn bỏ qua bước chuẩn “{step}”",
+    "unexpected_step": "Cao cấp: bước ngoài quy trình chuẩn: “{step}”",
+    "backward_or_repeat": "Cao cấp: khách đi ngược hoặc lặp bước: {from} → {to}",
+    "sla_breach": "Cao cấp: bước “{step}” vượt SLA chờ",
+    "bottleneck": "Cao cấp: điểm nghẽn chờ lâu: {from} → {to}",
+    "dark_pattern_drop": "Cao cấp: dark pattern trùng bước khách không tiếp tục: “{step}”",
+    "dark_pattern_unmapped": "Cao cấp: dark pattern chưa gắn được bước quy trình",
+}
+_PREMIUM_ACTIONS_EN: dict[str, str] = {
+    "skipped_standard_step": (
+        "Check whether the standard step is realistic; simplify or merge it, or "
+        "train/enforce the step, then re-run the Premium comparison."
+    ),
+    "unexpected_step": (
+        "Review this non-standard step: add it to the standard process if it is "
+        "legitimate, or remove/merge it, then re-run the Premium comparison."
+    ),
+    "backward_or_repeat": (
+        "Fix navigation and unclear information that send customers backward, "
+        "then re-run the Premium comparison."
+    ),
+    "sla_breach": (
+        "Increase capacity or automate the handoff into this step, or revise an "
+        "unrealistic SLA, then re-measure the breach rate."
+    ),
+    "bottleneck": (
+        "Increase capacity or automate this handoff to cut the waiting time, "
+        "then re-run the Premium comparison."
+    ),
+    "dark_pattern_drop": (
+        "Remove or correct the dark pattern at this step, confirm the findings, "
+        "then re-measure drop-off after the step."
+    ),
+    "dark_pattern_unmapped": (
+        "Map these findings to their process step, confirm or dismiss them, "
+        "then remove any confirmed pattern."
+    ),
+}
+_PREMIUM_ACTIONS_VI: dict[str, str] = {
+    "skipped_standard_step": (
+        "Kiểm tra bước chuẩn có thực tế không; đơn giản hóa hoặc gộp bước, hoặc "
+        "đào tạo/siết việc thực hiện, rồi chạy lại so sánh Cao cấp."
+    ),
+    "unexpected_step": (
+        "Rà soát bước ngoài chuẩn này: đưa vào quy trình chuẩn nếu hợp lệ, hoặc "
+        "bỏ/gộp lại, rồi chạy lại so sánh Cao cấp."
+    ),
+    "backward_or_repeat": (
+        "Sửa điều hướng và thông tin chưa rõ khiến khách đi ngược, rồi chạy lại "
+        "so sánh Cao cấp."
+    ),
+    "sla_breach": (
+        "Tăng năng lực hoặc tự động hóa bàn giao vào bước này, hoặc sửa SLA "
+        "chưa thực tế, rồi đo lại tỷ lệ vượt SLA."
+    ),
+    "bottleneck": (
+        "Tăng năng lực hoặc tự động hóa khâu bàn giao này để giảm thời gian "
+        "chờ, rồi chạy lại so sánh Cao cấp."
+    ),
+    "dark_pattern_drop": (
+        "Bỏ hoặc sửa dark pattern ở bước này, xác nhận các phát hiện, rồi đo "
+        "lại tỷ lệ khách không tiếp tục sau bước."
+    ),
+    "dark_pattern_unmapped": (
+        "Gắn các phát hiện này vào bước quy trình tương ứng, xác nhận hoặc bác "
+        "bỏ, rồi bỏ mẫu đã xác nhận."
+    ),
+}
+
+
+def _premium_step_label(issue: dict, lang: str) -> str:
+    activity = issue.get("activity")
+    if activity:
+        return _activity_vi(activity) if lang == "vi" else str(activity)
+    return "—"
+
+
+def _premium_title(issue: dict, lang: str) -> str:
+    table = _PREMIUM_TITLES_VI if lang == "vi" else _PREMIUM_TITLES_EN
+    template = table.get(str(issue.get("type")), table["unexpected_step"])
+    from_activity = issue.get("from_activity")
+    to_activity = issue.get("to_activity")
+    return template.format(
+        step=_premium_step_label(issue, lang),
+        **{
+            "from": (_activity_vi(from_activity) if lang == "vi" else from_activity) or "—",
+            "to": (_activity_vi(to_activity) if lang == "vi" else to_activity) or "—",
+        },
+    )
+
+
+def _premium_texts(issue: dict, lang: str) -> dict[str, str]:
+    """Problem / action / outcome for a premium issue, EN or VI.
+
+    Every number comes from the stored issue evidence; the 20%
+    figure is always labelled a scenario, causes are hypotheses,
+    and unreviewed findings are labelled preliminary.
+    """
+    evidence = issue.get("evidence") or {}
+    impact = issue.get("predicted_impact") or {}
+    affected = evidence.get("affected_cases")
+    denominator = evidence.get("denominator_cases")
+    preliminary = int(issue.get("preliminary_finding_count") or 0)
+    confirmed = int(issue.get("confirmed_finding_count") or 0)
+    money = impact.get("estimated_recovered_revenue")
+    if money is None:
+        money = impact.get("estimated_cost_saved")
+    saved_seconds = impact.get("estimated_saved_seconds")
+    if lang == "vi":
+        problem = (
+            f"Phân tích Cao cấp (Thực trạng hiện tại) ghi nhận vấn đề này "
+            f"với điểm ưu tiên {issue.get('priority_score')} trên 100"
+        )
+        if affected is not None and denominator:
+            problem += f", ảnh hưởng {affected} trong {denominator} đơn"
+        problem += ". Nguyên nhân khả thi chỉ là giả thuyết cần kiểm chứng."
+        if preliminary:
+            problem += (
+                f" Có {preliminary} phát hiện chưa xem xét (sơ bộ, chờ xác nhận)"
+                f" và {confirmed} phát hiện đã xác nhận."
+            )
+        outcome = (
+            "Đo lại bằng tab Thực trạng hiện tại sau khi sửa: vấn đề giảm "
+            "về tần suất hoặc mức độ. Kịch bản giả định giảm 20% vấn đề"
+        )
+        if money is not None:
+            outcome += f" tương ứng khoảng {money:,.0f} ₫"
+        if saved_seconds is not None:
+            outcome += f" và {saved_seconds / 3600:,.1f} giờ chờ cộng dồn"
+        outcome += (
+            " — đây là kịch bản ước tính để ưu tiên, không phải cam kết, "
+            "và không cộng dồn với các bước lồng nhau."
+        )
+        action = _PREMIUM_ACTIONS_VI.get(
+            str(issue.get("type")), _PREMIUM_ACTIONS_VI["unexpected_step"]
+        )
+    else:
+        problem = (
+            f"Premium analysis (current state) found this issue with "
+            f"priority score {issue.get('priority_score')} of 100"
+        )
+        if affected is not None and denominator:
+            problem += f", affecting {affected} of {denominator} cases"
+        problem += ". Possible causes are hypotheses to verify."
+        if preliminary:
+            problem += (
+                f" It includes {preliminary} unreviewed findings "
+                f"(preliminary, awaiting confirmation) and {confirmed} confirmed."
+            )
+        outcome = (
+            "Re-measure with the Premium current-state tab after the fix: "
+            "the issue should fall in frequency or severity. The scenario "
+            "assuming a 20% reduction of the issue"
+        )
+        if money is not None:
+            outcome += f" corresponds to about {money:,.0f} VND"
+        if saved_seconds is not None:
+            outcome += f" and {saved_seconds / 3600:,.1f} cumulative waiting hours"
+        outcome += (
+            " — a prioritisation estimate, not a guarantee, and never summed across nested steps."
+        )
+        action = _PREMIUM_ACTIONS_EN.get(
+            str(issue.get("type")), _PREMIUM_ACTIONS_EN["unexpected_step"]
+        )
+    return {
+        "title": _premium_title(issue, lang),
+        "problem_description": problem,
+        "suggested_action": action,
+        "expected_outcome": outcome,
+    }
+
+
+def _premium_texts_vi(evidence: dict) -> dict[str, str] | None:
+    issue = evidence.get("premium_issue")
+    if not isinstance(issue, dict) or not issue.get("type"):
+        return None
+    return _premium_texts(issue, "vi")
+
+
+def _premium_candidates(
+    premium: dict | None,
+    trs_score: float | None,
+    risk_assessment_id: str | None,
+) -> list[dict]:
+    if not premium or premium.get("status") != "included":
+        return []
+    comparison = premium.get("comparison") or {}
+    case_count = comparison.get("case_count") or 0
+    average_order_value = comparison.get("average_order_value")
+    issues = [
+        issue
+        for issue in comparison.get("issues") or []
+        if float(issue.get("priority_score") or 0) >= PREMIUM_ISSUE_MIN_PRIORITY
+    ][:PREMIUM_ISSUE_CAP]
+    candidates: list[dict] = []
+    for issue in issues:
+        evidence = issue.get("evidence") or {}
+        impact = issue.get("predicted_impact") or {}
+        priority = float(issue.get("priority_score") or 0)
+        money = impact.get("estimated_recovered_revenue")
+        if money is None:
+            money = impact.get("estimated_cost_saved")
+        money_score = None
+        if money is not None and average_order_value:
+            money_score = min(100.0, 100.0 * float(money) / float(average_order_value))
+        impact_value = 0.7 * priority + 0.3 * money_score if money_score is not None else priority
+        affected = evidence.get("affected_cases")
+        frequency = (
+            100.0 * float(affected) / case_count if affected is not None and case_count else None
+        )
+        result = _bps_result(
+            impact_value,
+            trs_score,
+            frequency,
+            PREMIUM_FEASIBILITY.get(str(issue.get("type")), 50.0),
+        )
+        texts = _premium_texts(issue, "en")
+        owner_user_id = issue.get("owner_user_id")
+        candidates.append(
+            {
+                "source_type": RecommendationSource.PREMIUM_ISSUE,
+                "source_key": f"premium_issue:{issue.get('id')}",
+                "title": texts["title"],
+                "problem_description": texts["problem_description"],
+                "suggested_action": texts["suggested_action"],
+                "expected_outcome": texts["expected_outcome"],
+                "bps": result,
+                "risk_assessment_id": risk_assessment_id,
+                "assignee_id": owner_user_id,
+                "evidence": {
+                    "premium_issue": issue,
+                    "premium_priority_score": priority,
+                    "premium_money_score": money_score,
+                    "case_count": case_count,
+                    "average_order_value": average_order_value,
+                    "scenario_reduction_rate": impact.get("scenario_reduction_rate"),
+                    "risk_assessment_id": risk_assessment_id,
+                    "trs_score": trs_score,
+                },
+            }
+        )
+    return candidates
+
+
 def build_candidates(inputs: dict) -> list[dict]:
     """All recommendation candidates for the collected inputs, in a
     deterministic order: confirmed findings (fix-first rank, then
@@ -1021,12 +1339,41 @@ def build_candidates(inputs: dict) -> list[dict]:
     bottleneck = _bottleneck_candidate(inputs["mining"], inputs["traces"], trs_score, risk_id)
     if bottleneck is not None:
         candidates.append(bottleneck)
+    candidates.extend(_premium_candidates(inputs.get("premium"), trs_score, risk_id))
     return candidates
 
 
 # ---------------------------------------------------------------------------
 # Generation + CRUD + lifecycle
 # ---------------------------------------------------------------------------
+
+
+def _premium_inputs_summary(
+    premium: dict | None,
+    created: list[Recommendation],
+    skipped: list[Recommendation],
+) -> dict:
+    """Generation-result summary for the Premium layer (26.78)."""
+    premium = premium or {"status": "not_premium", "comparison": None}
+    comparison = premium.get("comparison") or {}
+    issues = comparison.get("issues") or []
+    qualifying = [
+        issue
+        for issue in issues
+        if float(issue.get("priority_score") or 0) >= PREMIUM_ISSUE_MIN_PRIORITY
+    ]
+    return {
+        "status": premium.get("status", "not_premium"),
+        "issue_count": len(issues),
+        "qualifying_issue_count": len(qualifying),
+        "candidate_cap": PREMIUM_ISSUE_CAP,
+        "created": sum(
+            1 for rec in created if rec.source_type == RecommendationSource.PREMIUM_ISSUE
+        ),
+        "skipped": sum(
+            1 for rec in skipped if rec.source_type == RecommendationSource.PREMIUM_ISSUE
+        ),
+    }
 
 
 async def generate_recommendations(
@@ -1071,6 +1418,27 @@ async def generate_recommendations(
         if open_rec is not None:
             skipped.append(open_rec)
             continue
+        # Batch 26.78: an open Premium remediation task for the same
+        # bottleneck transition already covers a premium bottleneck
+        # issue — skip instead of duplicating the work item.
+        if candidate["source_type"] == RecommendationSource.PREMIUM_ISSUE:
+            issue = candidate["evidence"].get("premium_issue") or {}
+            if issue.get("type") == "bottleneck":
+                remediation_key = (
+                    f"process_bottleneck:{issue.get('from_activity')}->{issue.get('to_activity')}"
+                )
+                remediation_rows = await db.execute(
+                    select(Recommendation).where(
+                        Recommendation.organization_id == organization_id,
+                        Recommendation.website_id == website_id,
+                        Recommendation.source_key == remediation_key,
+                        Recommendation.status.not_in(TERMINAL_STATUSES),
+                    )
+                )
+                remediation = remediation_rows.scalar_one_or_none()
+                if remediation is not None:
+                    skipped.append(remediation)
+                    continue
         bps = candidate["bps"]
         rec = Recommendation(
             organization_id=organization_id,
@@ -1092,6 +1460,9 @@ async def generate_recommendations(
             formula_version=FORMULA_VERSION,
             components=bps["components"],
             evidence=candidate["evidence"],
+            assignee_id=(
+                uuid.UUID(candidate["assignee_id"]) if candidate.get("assignee_id") else None
+            ),
             created_by_id=created_by_id,
         )
         db.add(rec)
@@ -1127,6 +1498,7 @@ async def generate_recommendations(
             "slowest_transition": slowest,
             "total_traces": inputs["mining"]["totals"]["total_traces"],
             "overall_fitness": inputs["mining"]["conformance"]["overall_fitness"],
+            "premium": _premium_inputs_summary(inputs.get("premium"), created, skipped),
             "scope": inputs["scope"],
         },
     }

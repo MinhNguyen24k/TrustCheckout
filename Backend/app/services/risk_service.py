@@ -568,6 +568,63 @@ async def compute_risk_assessment(
     }
 
     result = compute_trs(findings_summary, journey_summary, process_summary)
+
+    # Batch 26.78: Premium supplementary evaluation. The TRS-1.1
+    # score above is identical for every organization; Premium
+    # organizations additionally get a process-deviation summary
+    # from the Thực trạng hiện tại comparison, stored beside the
+    # score and explicitly NOT folded into it, so scores stay
+    # comparable across plans and history stays reproducible.
+    premium_supplementary = None
+    from app.services import process_premium_service
+
+    if await process_premium_service.premium_enabled(db, organization_id):
+        comparison = await process_premium_service.process_comparison(
+            db, organization_id, website_id
+        )
+        summary = comparison.get("summary") or {}
+        issues = comparison.get("issues") or []
+        top_issue = issues[0] if issues else None
+        premium_supplementary = {
+            "status": (
+                "ready"
+                if comparison.get("has_standard_process")
+                and comparison.get("has_event_data")
+                else "missing_inputs"
+            ),
+            "included_in_trs": False,
+            "case_count": comparison.get("case_count"),
+            "event_count": comparison.get("event_count"),
+            "issue_count": summary.get("issue_count"),
+            "sla_breach_step_count": summary.get("sla_breach_step_count"),
+            "skipped_standard_rate": summary.get("skipped_standard_rate"),
+            "skipped_standard_cases": summary.get("skipped_standard_cases"),
+            "unexpected_step_count": summary.get("unexpected_step_count"),
+            "backward_transition_count": summary.get("backward_transition_count"),
+            "repeat_transition_count": summary.get("repeat_transition_count"),
+            "average_order_value": comparison.get("average_order_value"),
+            "top_issue": (
+                {
+                    "id": top_issue.get("id"),
+                    "type": top_issue.get("type"),
+                    "activity": top_issue.get("activity"),
+                    "from_activity": top_issue.get("from_activity"),
+                    "to_activity": top_issue.get("to_activity"),
+                    "severity": top_issue.get("severity"),
+                    "priority_score": top_issue.get("priority_score"),
+                    "evidence": top_issue.get("evidence"),
+                    "predicted_impact": top_issue.get("predicted_impact"),
+                    "preliminary_finding_count": top_issue.get(
+                        "preliminary_finding_count"
+                    ),
+                    "confirmed_finding_count": top_issue.get(
+                        "confirmed_finding_count"
+                    ),
+                }
+                if top_issue
+                else None
+            ),
+        }
     # Batch #25: the IMT profile is display-only — it is stored in
     # the findings input snapshot, never fed into the TRS above.
     findings_raw["imt"] = compute_imt_profile(findings_summary["counted"])
@@ -585,6 +642,7 @@ async def compute_risk_assessment(
             "findings": findings_raw,
             "journey": journey_raw,
             "process_mining": process_raw,
+            "premium_supplementary": premium_supplementary,
             "formula": FORMULA,
         },
         scope={
@@ -641,6 +699,7 @@ def assessment_response(
         # risk card. Rows computed before Batch #25 have no
         # ``inputs.findings.imt`` and report ``None`` here.
         "imt": findings_inputs.get("imt"),
+        "premium_supplementary": inputs.get("premium_supplementary"),
         "scope": assessment.scope,
         "computed_by_id": (str(assessment.computed_by_id) if assessment.computed_by_id else None),
         "computed_by_name": computed_by_name,

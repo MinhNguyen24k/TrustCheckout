@@ -104,6 +104,16 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     secFindings: 'Phát hiện mẫu gây hiểu lầm',
     secJourney: 'Hành trình khách hàng',
     secMining: 'Khai phá quy trình',
+    premiumTitle: 'Đánh giá bổ sung Cao cấp',
+    premiumNote: 'Phần này chỉ dành cho tổ chức có Cao cấp, lấy từ so sánh quy trình chuẩn với thực tế. Nó không được tính vào điểm TRS ở trên, để điểm vẫn so sánh được giữa mọi gói.',
+    premiumMissing: 'Cao cấp đang bật nhưng chưa đủ quy trình chuẩn hoặc dữ liệu sự kiện để đánh giá bổ sung.',
+    premiumIssues: 'Vấn đề lệch quy trình',
+    premiumSla: 'Bước vượt SLA',
+    premiumSkipped: 'Đơn bỏ qua bước chuẩn',
+    premiumUnexpected: 'Bước ngoài chuẩn',
+    premiumBackwardRepeat: 'Chuyển đổi ngược / lặp',
+    premiumTop: 'Vấn đề ưu tiên nhất',
+    premiumTopScore: 'điểm ưu tiên {score} trên 100',
     secFormula: 'Công thức',
     rawJson: 'Dữ liệu gốc dạng JSON đã lưu',
     totalFindings: 'Tổng số phát hiện',
@@ -234,7 +244,17 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     durSecond: 's',
     secFindings: 'Dark-pattern findings',
     secJourney: 'Customer journey',
-    secMining: 'Khai phá quy trình',
+    secMining: 'Process mining',
+    premiumTitle: 'Premium supplementary assessment',
+    premiumNote: 'Premium organizations only, from the standard-vs-actual process comparison. It is not included in the TRS score above, so scores stay comparable across plans.',
+    premiumMissing: 'Premium is active but the standard process or event data is not ready for the supplementary assessment.',
+    premiumIssues: 'Process-deviation issues',
+    premiumSla: 'Steps breaching SLA',
+    premiumSkipped: 'Cases skipping a standard step',
+    premiumUnexpected: 'Steps outside the standard',
+    premiumBackwardRepeat: 'Backward / repeat transitions',
+    premiumTop: 'Highest-priority issue',
+    premiumTopScore: 'priority score {score} of 100',
     secFormula: 'Formula',
     rawJson: 'Raw JSON (snapshot)',
     totalFindings: 'Total findings',
@@ -959,6 +979,30 @@ export function RiskPage() {
   )
 }
 
+function premiumSupplementary(a: RiskAssessment): Record<string, unknown> | null {
+  const direct = asRecord(a.premium_supplementary)
+  if (Object.keys(direct).length > 0) return direct
+  const inputs = asRecord(a.inputs)
+  const nested = asRecord(inputs.premium_supplementary)
+  return Object.keys(nested).length > 0 ? nested : null
+}
+
+function premiumTopLabel(a: RiskAssessment, s: Record<string, string>, lang: Lang): string {
+  const top = asRecord(premiumSupplementary(a)?.top_issue)
+  if (Object.keys(top).length === 0) return '—'
+  const activity = asStr(top.activity)
+  const from = asStr(top.from_activity)
+  const to = asStr(top.to_activity)
+  const step = activity
+    ? activityLabel(activity, lang)
+    : from && to
+      ? `${activityLabel(from, lang)} → ${activityLabel(to, lang)}`
+      : '—'
+  const score = asNum(top.priority_score)
+  return score === null ? step : `${step} (${fill(s.premiumTopScore, { score })})`
+}
+
+
 function AssessmentCard({
   assessment: a,
   s,
@@ -1083,6 +1127,25 @@ function AssessmentCard({
               : (a.computed_by_email ?? '—')}
           </div>
         </div>
+
+        {premiumSupplementary(a) ? (
+          <div className="rounded-md border p-4">
+            <h3 className="mb-1 font-medium">{s.premiumTitle}</h3>
+            <p className="mb-3 text-sm text-muted-foreground">{s.premiumNote}</p>
+            {asStr(premiumSupplementary(a)?.status) !== 'ready' ? (
+              <p className="text-sm">{s.premiumMissing}</p>
+            ) : (
+              <div className="grid gap-2 text-sm md:grid-cols-2">
+                <div>{s.premiumIssues}: <strong>{cell(premiumSupplementary(a)?.issue_count)}</strong></div>
+                <div>{s.premiumSla}: <strong>{cell(premiumSupplementary(a)?.sla_breach_step_count)}</strong></div>
+                <div>{s.premiumSkipped}: <strong>{cell(premiumSupplementary(a)?.skipped_standard_cases)}</strong></div>
+                <div>{s.premiumUnexpected}: <strong>{cell(premiumSupplementary(a)?.unexpected_step_count)}</strong></div>
+                <div>{s.premiumBackwardRepeat}: <strong>{cell(premiumSupplementary(a)?.backward_transition_count)} / {cell(premiumSupplementary(a)?.repeat_transition_count)}</strong></div>
+                <div>{s.premiumTop}: <strong>{premiumTopLabel(a, s, lang)}</strong></div>
+              </div>
+            )}
+          </div>
+        ) : null}
 
         <div>
           <h3 className="mb-2 font-medium">{s.inputs}</h3>

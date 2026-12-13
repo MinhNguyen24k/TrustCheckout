@@ -40,7 +40,7 @@ import {
 const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
   vi: {
     title: 'Khuyến nghị',
-    desc: 'Khuyến nghị cải thiện được tạo từ phát hiện đã xác nhận, phễu hành trình và điểm nghẽn — chấm điểm bằng BPS.',
+    desc: 'Khuyến nghị cải thiện được tạo từ phát hiện đã xác nhận, phễu hành trình và điểm nghẽn — chấm điểm bằng BPS. Tổ chức có Cao cấp còn được thêm tối đa 5 khuyến nghị từ vấn đề Thực trạng hiện tại ưu tiên nhất.',
     formula: 'BPS = 0.40·I + 0.30·R + 0.20·F + 0.10·C',
     formulaNote:
       'BPS là thang điểm ưu tiên riêng của TrustCheckout: tác động kinh doanh (I), rủi ro (R), tần suất (F) và tính khả thi (C) — tất cả tính từ dữ liệu thật trên website của bạn. Phiên bản BPS-1.0 được ghi lại cùng mỗi khuyến nghị nên thứ tự ưu tiên luôn tái tạo được; thành phần nào chưa có dữ liệu thì trọng số được chia lại cho các thành phần còn lại.',
@@ -95,6 +95,19 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     srcFinding: 'Phát hiện dark pattern',
     srcJourney: 'Hành trình khách hàng',
     srcBottleneck: 'Điểm nghẽn quy trình',
+    srcPremium: 'Cao cấp',
+    premiumIncluded: 'Đã gồm {count} khuyến nghị Cao cấp từ {issues} vấn đề Thực trạng hiện tại.',
+    premiumMissingStandard: 'Cao cấp chưa khai báo quy trình chuẩn nên chưa tạo khuyến nghị Cao cấp.',
+    premiumMissingData: 'Cao cấp chưa có dữ liệu sự kiện nên chưa tạo khuyến nghị Cao cấp.',
+    premiumNone: 'Không có vấn đề Cao cấp nào đạt ngưỡng ưu tiên trung bình để tạo khuyến nghị.',
+    plainOverallPremium: 'Khuyến nghị Cao cấp này xử lý một vấn đề lệch quy trình chuẩn. Mức ưu tiên {priority} — điểm BPS {score} trên 100.',
+    plainPremiumNumbers: 'Vấn đề ảnh hưởng {affected} trong {total} đơn; điểm ưu tiên Cao cấp {score} trên 100.',
+    plainNextPremium: 'Sửa theo hành động đề xuất rồi chạy lại tab Thực trạng hiện tại để đo lại.',
+    evPremiumPriority: 'Điểm ưu tiên Cao cấp',
+    evPremiumAffected: 'Đơn bị ảnh hưởng',
+    evPremiumCases: 'Tổng số đơn',
+    evPremiumScenario: 'Kịch bản giả định',
+    evPremiumPreliminary: 'Phát hiện sơ bộ / đã xác nhận',
     stDraft: 'Bản nháp',
     stPendingReview: 'Chờ duyệt',
     stApproved: 'Đã duyệt',
@@ -200,7 +213,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
   },
   en: {
     title: 'Recommendations',
-    desc: 'Improvement recommendations generated from confirmed findings, funnel drop-offs and bottlenecks — scored with BPS.',
+    desc: 'Improvement recommendations generated from confirmed findings, funnel drop-offs and bottlenecks — scored with BPS. Premium organizations also get up to 5 recommendations from the highest-priority current-state issues.',
     formula: 'BPS = 0.40·I + 0.30·R + 0.20·F + 0.10·C',
     formulaNote:
       'BPS is TrustCheckout\u2019s own priority scale: business impact (I), risk (R), frequency (F) and feasibility (C) \u2014 all computed from real data on your website. Version BPS-1.0 is recorded with every recommendation, so the priority order can always be reproduced; any component without data has its weight shared among the remaining components.',
@@ -255,6 +268,19 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     srcFinding: 'Dark-pattern finding',
     srcJourney: 'Customer journey',
     srcBottleneck: 'Process bottleneck',
+    srcPremium: 'Premium',
+    premiumIncluded: 'Included {count} Premium recommendations from {issues} current-state issues.',
+    premiumMissingStandard: 'Premium has no declared standard process yet, so no Premium recommendations were created.',
+    premiumMissingData: 'Premium has no event data yet, so no Premium recommendations were created.',
+    premiumNone: 'No Premium issue reached the medium-priority threshold for a recommendation.',
+    plainOverallPremium: 'This Premium recommendation addresses a standard-process deviation. Priority {priority} — BPS {score} of 100.',
+    plainPremiumNumbers: 'The issue affects {affected} of {total} cases; Premium priority score {score} of 100.',
+    plainNextPremium: 'Apply the suggested action, then re-run the current-state tab to re-measure.',
+    evPremiumPriority: 'Premium priority score',
+    evPremiumAffected: 'Affected cases',
+    evPremiumCases: 'Total cases',
+    evPremiumScenario: 'Assumed scenario',
+    evPremiumPreliminary: 'Preliminary / confirmed findings',
     stDraft: 'Draft',
     stPendingReview: 'Pending review',
     stApproved: 'Approved',
@@ -435,6 +461,7 @@ function sourceLabel(src: string, s: Record<string, string>): string {
   if (src === 'finding') return s.srcFinding
   if (src === 'journey') return s.srcJourney
   if (src === 'bottleneck') return s.srcBottleneck
+  if (src === 'premium_issue') return s.srcPremium
   return src
 }
 
@@ -624,7 +651,9 @@ function EvidenceDetail({
     return <p className="text-sm text-muted-foreground">—</p>
   }
   const kind =
-    sourceType === 'journey' || 'funnel_step' in evidence
+    sourceType === 'premium_issue' || 'premium_issue' in evidence
+      ? 'premium'
+      : sourceType === 'journey' || 'funnel_step' in evidence
       ? 'journey'
       : sourceType === 'bottleneck' || 'median_seconds' in evidence
         ? 'bottleneck'
@@ -633,7 +662,21 @@ function EvidenceDetail({
           : 'generic'
 
   let rows: [string, string][] = []
-  if (kind === 'journey') {
+  if (kind === 'premium') {
+    const issue = asRecord(evidence.premium_issue)
+    const issueEvidence = asRecord(issue.evidence)
+    rows = [
+      [s.evPremiumPriority, cell(evidence.premium_priority_score)],
+      [s.evPremiumAffected, cell(issueEvidence.affected_cases)],
+      [s.evPremiumCases, cell(evidence.case_count)],
+      [
+        s.evPremiumPreliminary,
+        `${cell(issue.preliminary_finding_count)} / ${cell(issue.confirmed_finding_count)}`,
+      ],
+      [s.evPremiumScenario, fmtPct(evidence.scenario_reduction_rate)],
+      [s.evTrs, cell(evidence.trs_score)],
+    ]
+  } else if (kind === 'journey') {
     rows = [
       [s.evStep, activityLabel(asStr(evidence.funnel_step), lang)],
       [s.evFrom, activityLabel(asStr(evidence.from_activity), lang)],
@@ -757,6 +800,8 @@ function plainExplanation(
   let intro: string
   if (score === null) {
     intro = s.plainNoScore
+  } else if (rec.source_type === 'premium_issue') {
+    intro = fill(s.plainOverallPremium, { priority: priorityWord, score })
   } else if (rec.source_type === 'journey' || 'funnel_step' in ev) {
     intro = fill(s.plainOverallJourney, {
       step: activityLabel(asStr(ev.funnel_step), lang),
@@ -784,6 +829,16 @@ function plainExplanation(
   const bullets: string[] = []
   if (emptyEv) {
     bullets.push(s.plainNoEvidence)
+  } else if (rec.source_type === 'premium_issue') {
+    const issue = asRecord(ev.premium_issue)
+    const issueEvidence = asRecord(issue.evidence)
+    bullets.push(
+      fill(s.plainPremiumNumbers, {
+        affected: asNum(issueEvidence.affected_cases) ?? '—',
+        total: asNum(ev.case_count) ?? '—',
+        score: asNum(ev.premium_priority_score) ?? '—',
+      }),
+    )
   } else if (rec.source_type === 'journey' || 'funnel_step' in ev) {
     const dropoff = asNum(ev.dropoff_sessions)
     const before = asNum(ev.sessions_reached_before)
@@ -870,7 +925,9 @@ function plainExplanation(
 
   // Next step, only from data actually in the evidence.
   const next: string[] = []
-  if (rec.source_type === 'journey' || 'funnel_step' in ev) {
+  if (rec.source_type === 'premium_issue') {
+    next.push(s.plainNextPremium)
+  } else if (rec.source_type === 'journey' || 'funnel_step' in ev) {
     const step = asStr(ev.funnel_step)
     const from = asStr(ev.from_activity)
     if (step !== null && from !== null) {
@@ -901,13 +958,23 @@ const DELETABLE_STATUSES = new Set(['draft', 'cancelled', 'rejected'])
 /** Success notices are stored as data, not finished sentences, so
  * switching VI/EN re-renders a notice that is already on screen. */
 type Notice =
-  | { kind: 'generated'; created: number; skipped: number }
+  | { kind: 'generated'; created: number; skipped: number; premiumStatus?: string; premiumCreated?: number; premiumIssues?: number }
   | { kind: 'deleted'; title: string }
   | { kind: 'cleanup'; count: number; cancelled: number; rejected: number }
 
 function noticeText(notice: Notice, s: Record<string, string>): string {
   if (notice.kind === 'generated') {
-    return `${notice.created} ${s.generated} · ${notice.skipped} ${s.skipped}`
+    let text = `${notice.created} ${s.generated} · ${notice.skipped} ${s.skipped}`
+    if (notice.premiumStatus === 'included' && (notice.premiumCreated ?? 0) > 0) {
+      text += ` ${fill(s.premiumIncluded, { count: notice.premiumCreated ?? 0, issues: notice.premiumIssues ?? 0 })}`
+    } else if (notice.premiumStatus === 'included') {
+      text += ` ${s.premiumNone}`
+    } else if (notice.premiumStatus === 'missing_standard') {
+      text += ` ${s.premiumMissingStandard}`
+    } else if (notice.premiumStatus === 'missing_data') {
+      text += ` ${s.premiumMissingData}`
+    }
+    return text
   }
   if (notice.kind === 'deleted') return fill(s.deletedOk, { title: notice.title })
   return fill(s.cleanupOk, {
@@ -952,7 +1019,15 @@ export function RecommendationsPage() {
     onSuccess: (res) => {
       const created = Array.isArray(res.created) ? res.created.length : 0
       const skipped = Array.isArray(res.skipped) ? res.skipped.length : 0
-      setNotice({ kind: 'generated', created, skipped })
+      const premium = asRecord(asRecord(res.inputs).premium)
+      setNotice({
+        kind: 'generated',
+        created,
+        skipped,
+        premiumStatus: asStr(premium.status) ?? undefined,
+        premiumCreated: asNum(premium.created) ?? undefined,
+        premiumIssues: asNum(premium.issue_count) ?? undefined,
+      })
       setActionError(null)
       void queryClient.invalidateQueries({ queryKey: ['recommendations'] })
     },
@@ -1146,7 +1221,13 @@ export function RecommendationsPage() {
                       </Badge>
                     </TableCell>
                     <TableCell className="max-w-xs">{r.title}</TableCell>
-                    <TableCell>{sourceLabel(r.source_type, s)}</TableCell>
+                    <TableCell>
+                        {r.source_type === 'premium_issue' ? (
+                          <Badge>{s.srcPremium}</Badge>
+                        ) : (
+                          sourceLabel(r.source_type, s)
+                        )}
+                      </TableCell>
                     <TableCell>
                       <Badge variant={statusVariant(r.status)}>{statusLabel(r.status, s)}</Badge>
                     </TableCell>

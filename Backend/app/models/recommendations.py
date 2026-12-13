@@ -54,6 +54,7 @@ class RecommendationSource(enum.StrEnum):
     FINDING = "finding"
     JOURNEY = "journey"
     BOTTLENECK = "bottleneck"
+    PREMIUM_ISSUE = "premium_issue"
 
 
 # Statuses a recommendation may leave through a new generation: a

@@ -79,6 +79,9 @@ class GenerateInputsResponse(BaseModel):
     slowest_transition: dict | None
     total_traces: int
     overall_fitness: float | None
+    # Batch 26.78 Premium layer summary; default keeps older
+    # payloads/clients valid.
+    premium: dict = {}
     scope: dict
 
 
