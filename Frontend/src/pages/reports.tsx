@@ -701,11 +701,19 @@ type NullableSectionProps = SectionProps & {
   section: Record<string, unknown> | null
 }
 
-function AuditSection({ section: audit, s, noData }: RecordSectionProps) {
+function AuditSection({ section: audit, s }: RecordSectionProps) {
   const { lang } = useLang()
   const jobs = asArr(audit.jobs)
   if (jobs.length === 0) {
-    return <p className="text-sm text-muted-foreground">{noData}</p>
+    /* Batch 26.90: page scans are detection runs, not audit jobs —
+     * say exactly that instead of a bare "no data". */
+    return (
+      <p className="text-sm text-muted-foreground">
+        {lang === 'vi'
+          ? 'Chưa có job kiểm toán toàn website; kết quả quét trang nằm ở phần Phát hiện Dark Pattern bên dưới.'
+          : 'No full-website audit job yet; page-scan results are in the Dark Pattern findings section below.'}
+      </p>
+    )
   }
   const shown = jobs.slice(0, MAX_ROWS)
   return (
@@ -1109,7 +1117,7 @@ function RiskSection({ section: risk, s, noData }: RecordSectionProps) {
             [lang === 'vi' ? 'V — Mức hiển thị' : 'V — Visibility', fmtScore(components.visibility)],
             [lang === 'vi' ? 'U — Quyền kiểm soát của người dùng' : 'U — User control', fmtScore(components.user_control)],
             [lang === 'vi' ? 'E — Độ tin cậy bằng chứng' : 'E — Evidence confidence', fmtScore(components.evidence_confidence)],
-            [s.colComputedAt, str(latest.computed_at)?.slice(0, 19) ?? null],
+            [s.colComputedAt, fmtDate(str(latest.computed_at) ?? undefined)],
           ]}
           yes={s.yes}
           no={s.no}
@@ -1136,7 +1144,7 @@ function RiskSection({ section: risk, s, noData }: RecordSectionProps) {
                     <TableCell>{enumLabel(row.band, lang)}</TableCell>
                     <TableCell>{enumLabel(row.status, lang)}</TableCell>
                     <TableCell>{fmtVal(row.formula_version, s.yes, s.no)}</TableCell>
-                    <TableCell>{fmtVal(str(row.computed_at)?.slice(0, 19) ?? null, s.yes, s.no)}</TableCell>
+                    <TableCell>{fmtDate(str(row.computed_at) ?? undefined)}</TableCell>
                   </TableRow>
                 )
               })}
@@ -1184,7 +1192,7 @@ function RecommendationsSection({ section: recs, s, noData }: RecordSectionProps
               const row = asRecord(r)
               return (
                 <TableRow key={str(row.id) ?? String(row.title)}>
-                  <TableCell className="font-medium">{enumLabel(row.title, lang)}</TableCell>
+                  <TableCell className="font-medium">{str(lang === 'vi' ? row.title_vi : row.title_en) ?? enumLabel(row.title, lang)}</TableCell>
                   <TableCell>{enumLabel(row.source_type, lang)}</TableCell>
                   <TableCell>{enumLabel(row.status, lang)}</TableCell>
                   <TableCell>{enumLabel(row.priority, lang)}</TableCell>
@@ -1234,7 +1242,7 @@ function RiskTrendSection({ section: trend, s, noData }: RecordSectionProps) {
                 <TableRow key={str(row.assessment_id) ?? i}>
                   <TableCell>{fmtScore(row.score)}</TableCell>
                   <TableCell>{enumLabel(row.band, lang)}</TableCell>
-                  <TableCell>{fmtVal(str(row.computed_at)?.slice(0, 19) ?? null, s.yes, s.no)}</TableCell>
+                  <TableCell>{fmtDate(str(row.computed_at) ?? undefined)}</TableCell>
                 </TableRow>
               )
             })}

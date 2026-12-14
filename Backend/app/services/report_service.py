@@ -356,7 +356,14 @@ async def _recommendations_section(
         by_status[rec.status.value] = by_status.get(rec.status.value, 0) + 1
         key = rec.priority or "unscored"
         by_priority[key] = by_priority.get(key, 0) + 1
-        items.append(recommendation_service.recommendation_response(rec))
+        item = recommendation_service.recommendation_response(rec)
+        # Batch 26.90: staff report table renders the title in the
+        # UI language; the canonical English title stays in "title".
+        item["title_vi"] = recommendation_service.localise_recommendation_texts(
+            rec, "vi"
+        )["title"]
+        item["title_en"] = item["title"]
+        items.append(item)
     open_count = sum(
         1
         for rec in rows
@@ -906,7 +913,8 @@ _NARRATIVE_SYSTEM_PROMPT = {
         '"text": "nguyên nhân là gì"}], '
         '"actions": [{"recommendation_id": "id khuyến nghị trong gói bằng chứng", '
         '"expected_impact": "kết quả kỳ vọng nếu làm theo"}]} '
-        "Viết bằng tiếng Việt."
+        "Viết bằng tiếng Việt, dùng tên bước tiếng Việt và cụm không tiếp tục, "
+        "không dùng tên bước tiếng Anh hay từ rơi rớt."
     ),
     "en": (
         "You write the narrative part of a TrustCheckout unified report. "
@@ -1510,12 +1518,40 @@ def _evidence_refs_ok(text: str, *, allowed_rule_ids: set[str]) -> bool:
     return ids <= allowed_rule_ids
 
 
+_VI_NARRATIVE_REPLACEMENTS = (
+    ("rơi rớt", "không tiếp tục"),
+    ("rớt", "không tiếp tục"),
+    ("drop-off", "không tiếp tục"),
+    ("traces", "chuỗi hành trình"),
+    ("trace", "chuỗi hành trình"),
+    ("sessions", "phiên"),
+    ("session", "phiên"),
+)
+
+
+def _clean_vi_narrative(text: str) -> str:
+    """Batch 26.89: Gemini sometimes leaves English activity names,
+    category codes and "rơi rớt" wording in the Vietnamese narrative.
+    Normalise the known terms deterministically; numbers and rule
+    IDs are untouched, so grounding validation still applies."""
+    cleaned = text
+    for english, vietnamese in report_assessment.ACTIVITY_VI.items():
+        cleaned = cleaned.replace(english, vietnamese)
+    for code, labels in _CATEGORY_LABEL.items():
+        cleaned = cleaned.replace(code, labels.get("vi", code))
+    for english, vietnamese in _VI_NARRATIVE_REPLACEMENTS:
+        cleaned = cleaned.replace(english, vietnamese)
+        cleaned = cleaned.replace(english.capitalize(), vietnamese.capitalize())
+    return cleaned
+
+
 def _validate_ai_narrative(
     parsed: object,
     *,
     allowed_rule_ids: set[str],
     allowed_numbers: list[float],
     rec_ids: set[str],
+    language: str = "en",
 ) -> dict | None:
     """Validate a Gemini narrative: JSON shape, then grounding.
     Bad items are dropped; the meaning itself must be clean or the
@@ -1527,6 +1563,8 @@ def _validate_ai_narrative(
     if not isinstance(meaning, str) or not meaning.strip():
         return None
     meaning = meaning.strip()
+    if language == "vi":
+        meaning = _clean_vi_narrative(meaning)
     if not _numbers_grounded(meaning, allowed_numbers):
         return None
     if not _evidence_refs_ok(meaning, allowed_rule_ids=allowed_rule_ids):
@@ -1547,6 +1585,9 @@ def _validate_ai_narrative(
             continue
         if not isinstance(evidence, list) or not all(isinstance(e, str) for e in evidence):
             continue
+        if language == "vi":
+            where = _clean_vi_narrative(where)
+            text = _clean_vi_narrative(text)
         if not _numbers_grounded(text, allowed_numbers):
             continue
         if not _evidence_refs_ok(text + " " + where, allowed_rule_ids=allowed_rule_ids):
@@ -1569,6 +1610,9 @@ def _validate_ai_narrative(
             continue
         if not isinstance(text, str) or not text.strip():
             continue
+        if language == "vi":
+            evidence = _clean_vi_narrative(evidence)
+            text = _clean_vi_narrative(text)
         if not _numbers_grounded(text, allowed_numbers):
             continue
         if not _evidence_refs_ok(text + " " + evidence, allowed_rule_ids=allowed_rule_ids):
@@ -1584,6 +1628,8 @@ def _validate_ai_narrative(
             continue
         if not isinstance(impact, str) or not impact.strip():
             continue
+        if language == "vi":
+            impact = _clean_vi_narrative(impact)
         if not _numbers_grounded(impact, allowed_numbers):
             continue
         actions.append({"recommendation_id": rid, "expected_impact": impact.strip()})
@@ -1637,6 +1683,7 @@ async def _ai_narrative(
         allowed_rule_ids=set(rule_ids),
         allowed_numbers=_allowed_numbers(pack),
         rec_ids={rec["id"] for rec in top_recs},
+        language=language,
     )
     if validated is None:
         logger.warning("Unified narrative: Gemini reply failed grounding validation")

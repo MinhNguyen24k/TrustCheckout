@@ -1,14 +1,13 @@
-# Batch 26.88 — Sửa kết luận kiểm toán + lỗi dính chữ trong báo cáo
+# Batch 26.89–26.90 — Việt hóa báo cáo
 
-Giải nén đè vào trustcheckout-git2, commit, push. Chỉ backend, không
-migration.
+Giải nén đè vào trustcheckout-git2, commit, push. Không migration.
 
-- Báo cáo không có kiểm toán toàn website nhưng đã có lượt quét
-  trang (tiện ích trình duyệt / dán HTML) ghi nhận phát hiện thì kết
-  luận nói đúng là phạm vi còn giới hạn ở các trang đã quét, thay vì
-  nói sai "Chưa quét trang nào".
-- Các câu kết luận không còn dính chữ kiểu "đượcwebsite",
-  "nhậpsự kiện", "hoặcgỡ bỏ".
+26.89: phần diễn giải AI tiếng Việt không còn lọt Added to Cart,
+Checkout Started, scarcity, traces/sessions hay rơi rớt.
+26.90: báo cáo nhân viên — phần Kiểm toán website nói rõ chưa có
+job kiểm toán toàn website thay vì "Chưa có dữ liệu", tiêu đề
+khuyến nghị hiện tiếng Việt theo ngôn ngữ giao diện, ngày tính rủi
+ro hiện dd/MM/yyyy, HH:mm:ss thay vì chuỗi ISO.
 
-Báo cáo đã lưu trước đó là bản chụp cố định nên vẫn giữ nguyên chữ
-cũ; muốn sạch thì xóa báo cáo cũ và tạo lại sau khi deploy.
+Báo cáo đã lưu giữ nguyên bản chụp cũ; muốn sạch thì xóa và tạo lại
+sau khi deploy xong cả Render và Vercel.
