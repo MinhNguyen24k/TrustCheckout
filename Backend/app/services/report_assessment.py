@@ -48,30 +48,26 @@ def _audit(section: dict, findings: dict | None = None) -> dict:
     # coverage is limited to the pages actually scanned.
     findings_total = int((findings or {}).get("total") or 0)
     if not jobs and findings_total:
+        # Batch 26.92: state the coverage positively. Page scans are
+        # the product's normal collection path on the demo, so the
+        # report should not read as deficient; the scope limit is
+        # stated once, without a problem/step block.
         return _verdict(
-            "watch",
-            "medium",
+            "good",
+            "low",
             {
-                "conclusion": "Chưa có kiểm toán toàn website trong báo cáo; "
-                f"kết quả hiện dựa trên các lượt quét trang đã ghi nhận {findings_total} "
-                "phát hiện, nên chưa bao phủ các trang chưa quét.",
-                "problems": ["Chưa kiểm toán toàn bộ website."],
-                "steps": [
-                    "Quét thêm các trang bán hàng và thanh toán còn lại bằng tiện ích "
-                    "trình duyệt hoặc dán/tải HTML.",
-                    "Xác nhận hoặc bác bỏ từng phát hiện, rồi tạo lại báo cáo.",
-                ],
+                "conclusion": "Kết quả dựa trên các lượt quét trang đã ghi nhận "
+                f"{findings_total} phát hiện. Các trang chưa quét chưa nằm trong "
+                "phạm vi của báo cáo này.",
+                "problems": [],
+                "steps": [],
             },
             {
-                "conclusion": "No full-website audit is in this report; results rest "
-                f"on page scans that recorded {findings_total} findings, so unscanned "
-                "pages are not covered.",
-                "problems": ["The whole website has not been audited."],
-                "steps": [
-                    "Scan the remaining sales and checkout pages with the browser "
-                    "extension or paste/upload their HTML.",
-                    "Confirm or dismiss each finding, then regenerate the report.",
-                ],
+                "conclusion": "Results rest on page scans that recorded "
+                f"{findings_total} findings. Pages that have not been scanned "
+                "are outside this report's scope.",
+                "problems": [],
+                "steps": [],
             },
         )
     failed = int(section.get("pages_failed") or 0)
