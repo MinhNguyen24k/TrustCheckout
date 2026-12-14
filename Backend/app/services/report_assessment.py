@@ -49,7 +49,7 @@ def _audit(section: dict) -> dict:
             "no_data",
             "none",
             {
-                "conclusion": "Chưa có lần kiểm toán nào trong báo cáo, nên chưa kết luận được"
+                "conclusion": "Chưa có lần kiểm toán nào trong báo cáo, nên chưa kết luận được "
                 "website sạch hay có vấn đề.",
                 "problems": ["Chưa quét trang nào."],
                 "steps": [
@@ -71,7 +71,7 @@ def _audit(section: dict) -> dict:
             "watch",
             "medium",
             {
-                "conclusion": f"Đã quét {pages} trang nhưng {failed} trang lỗi — kết quả chưa"
+                "conclusion": f"Đã quét {pages} trang nhưng {failed} trang lỗi — kết quả chưa "
                 "bao phủ toàn bộ.",
                 "problems": [f"{failed} trang không quét được."],
                 "steps": [
@@ -140,7 +140,8 @@ def _findings(section: dict) -> dict:
                 + ([f"{unreviewed} phát hiện chưa xem xét."] if unreviewed else []),
                 "steps": [
                     "Mở từng phát hiện đã xác nhận, xem trang và nội dung bị gắn cờ.",
-                    "Sửa nội dung cho minh bạch (số liệu thật, bỏ ép buộc/gây hiểu lầm) hoặcgỡ bỏ.",
+                    "Sửa nội dung cho minh bạch (số liệu thật, bỏ ép buộc/gây hiểu lầm) "
+                    "hoặc gỡ bỏ.",
                     "Quét lại trang để xác nhận phát hiện không còn xuất hiện.",
                 ],
             },
@@ -151,7 +152,7 @@ def _findings(section: dict) -> dict:
                 + ([f"{unreviewed} findings are unreviewed."] if unreviewed else []),
                 "steps": [
                     "Open each confirmed finding and check the flagged page and wording.",
-                    "Make the wording transparent (real numbers, no pressure or misleading"
+                    "Make the wording transparent (real numbers, no pressure or misleading "
                     "claims) or remove it.",
                     "Rescan the page to confirm the finding is gone.",
                 ],
@@ -185,7 +186,7 @@ def _journey(section: dict | None) -> dict:
             "no_data",
             "none",
             {
-                "conclusion": "Chưa có dữ liệu hành trình (báo cáo toàn tổ chức hoặc chưa nhập"
+                "conclusion": "Chưa có dữ liệu hành trình (báo cáo toàn tổ chức hoặc chưa nhập "
                 "sự kiện).",
                 "problems": ["Không xác định được bước khách không tiếp tục."],
                 "steps": [
@@ -333,7 +334,7 @@ def _mining(section: dict | None) -> dict:
             f"chuẩn, {non} trường hợp lệch.{slow_vi}",
             "problems": [f"{non} trường hợp lệch luồng chuẩn."] if non else [],
             "steps": [
-                "Xem các biến thể lệch phổ biến nhất trong bảng chi tiết để biết khách bỏ qua"
+                "Xem các biến thể lệch phổ biến nhất trong bảng chi tiết để biết khách bỏ qua "
                 "bước nào.",
                 "Kiểm tra chuyển đổi chậm nhất: trang tải chậm, chờ xác nhận hay form dài.",
                 "Sửa nguyên nhân chính rồi đo lại ở kỳ dữ liệu tiếp theo.",
@@ -344,7 +345,7 @@ def _mining(section: dict | None) -> dict:
             f"flow, {non} deviate.{slow_en}",
             "problems": [f"{non} cases deviate from the standard flow."] if non else [],
             "steps": [
-                "Check the most common deviating variants in the detail table to see which"
+                "Check the most common deviating variants in the detail table to see which "
                 "step is skipped.",
                 "Inspect the slowest transition: slow page, confirmation wait or long form.",
                 "Fix the main cause and re-measure on the next data period.",
