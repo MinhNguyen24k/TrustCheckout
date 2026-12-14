@@ -50,6 +50,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     void refresh()
   }, [refresh])
 
+  /* Batch 26.86: a request whose silent refresh truly failed
+   * (session revoked/expired) broadcasts this event; clearing the
+   * user sends the app back to the login page instead of leaving
+   * "Authentication required" error cards on every page. */
+  useEffect(() => {
+    const onExpired = () => setUser(null)
+    window.addEventListener('tc-auth-expired', onExpired)
+    return () => window.removeEventListener('tc-auth-expired', onExpired)
+  }, [])
+
   /* Batch 26.84: renew the 15-minute access token proactively
    * every 12 minutes while signed in (and when the tab becomes
    * visible again after sleep), instead of discovering the
@@ -61,7 +71,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const renew = () => {
       refreshSessionProactively().catch((err) => {
         if (!cancelled && apiErrorStatus(err) === 401) {
-          setUser(null)
+          /* Another tab may already hold a fresh cookie; re-probe
+           * /auth/me (which itself recovers via refresh) before
+           * treating the session as gone. */
+          void refresh()
         }
       })
     }
@@ -77,7 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('focus', onVisible)
     }
-  }, [user])
+  }, [user, refresh])
 
   const logout = useCallback(async () => {
     try {

@@ -310,6 +310,12 @@ class Session(Base):
     refresh_token_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # Batch 26.86: why the session was revoked ("rotated", "logout",
+    # "logout_all", "password_reset"). Only a recently *rotated*
+    # token gets a short grace window on refresh, so a lost
+    # rotation response or a second tab cannot strand the user;
+    # an explicit logout is never resurrectable.
+    revoked_reason: Mapped[str | None] = mapped_column(String(20), nullable=True)
     user_agent: Mapped[str | None] = mapped_column(String(300), nullable=True)
     ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
 

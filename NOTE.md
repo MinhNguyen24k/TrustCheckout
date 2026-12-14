@@ -1,26 +1,27 @@
-# Batch 26.81–26.85 (gộp, đẩy một lần)
+# Batch 26.86 — Sửa phiên đăng nhập bị kẹt "Authentication required"
 
-Dùng zip này thay cho các zip 26.81–26.83 và 26.81–26.84 trước đó.
-Giải nén đè vào thư mục trustcheckout-git2, rồi git status, git add -A,
-commit, git push. Chờ cả Vercel và Render deploy xong rồi Ctrl+F5.
+Giải nén đè vào trustcheckout-git2, git status, git add -A, commit, push.
+Chờ Render deploy xong (có migration 0033 tự chạy khi khởi động như các
+batch trước) và Vercel deploy xong, rồi Ctrl+F5 mọi tab TrustCheckout
+đang mở và đăng nhập lại một lần.
 
-## 26.85 — Sửa điểm ưu tiên Cao cấp hiển thị sai
-Nguyên nhân: backend chấm priority_score trên thang 0–100, nhưng frontend
-nhân 100 với mọi điểm <= 1. Điểm thật 0,77 (1/91 đơn bỏ qua Đang giao
-hàng) hiển thị thành 77, 0,74 thành 74, 0,63 thành 63, trong khi nhãn
-Thấp của backend là đúng. Đã bỏ phép nhân 100; điểm dưới 10 hiển thị
-một chữ số thập phân (0,8 / 0,7 / 0,6). Chỉ frontend, không migration.
-Typecheck và build frontend đều passed.
+Nguyên nhân: refresh token xoay vòng — mỗi lần gia hạn, token cũ bị
+hủy và cookie mới được gửi về. Nếu phản hồi gia hạn bị mất (timeout,
+backend khởi động lại lúc deploy) hoặc một tab khác gia hạn trước,
+trình duyệt còn giữ token cũ đã bị hủy nên mọi trang báo
+Authentication required, bấm Thử lại cũng không qua được.
 
-## 26.84 — Sửa lỗi đăng nhập/đợi một lúc phải thử lại
-Access token 15 phút; backend Render Free thức dậy chậm hơn timeout
-15 giây cũ nên gia hạn phiên bị timeout. Đã sửa: đăng nhập/gia hạn chờ
-tối đa 60 giây, lỗi tạm thời tự thử lại tối đa 3 lần, gia hạn chủ động
-mỗi 12 phút và khi quay lại tab, khóa gia hạn giữa các tab, dữ liệu
-trang lỗi tạm thời tự thử lại, đăng nhập chậm hiện thông báo máy chủ
-đang khởi động lại. Chỉ frontend, không migration.
+Đã sửa:
+- Backend ghi lý do hủy phiên (migration 0033, cột revoked_reason).
+  Token vừa bị hủy do xoay vòng trong 120 giây được gia hạn tiếp
+  thay vì bị từ chối. Đăng xuất, đăng xuất mọi nơi và đặt lại mật
+  khẩu vẫn hủy ngay, không có thời gian ân hạn.
+- Frontend: gia hạn bị từ chối thì kiểm tra lại phiên một lần nữa
+  (tab khác có thể vừa gia hạn xong); phiên thật sự hết thì tự về
+  trang đăng nhập thay vì hiện thẻ lỗi ở mọi trang; thông báo hết
+  phiên hiển thị tiếng Việt.
 
-## 26.81–26.83
-- Ẩn mã kỹ thuật UUID/None trong chi tiết khuyến nghị.
-- Ô nhập ngày tiếng Việt dd/mm/yyyy.
-- Đổi nhãn Bản nháp thành Chờ xử lý (To do).
+Kiểm chứng local: 33 test auth passed (gồm test ân hạn 120 giây và
+test hết ân hạn bị từ chối, đăng xuất không ân hạn), Ruff sạch,
+migration render SQL PostgreSQL đúng, frontend typecheck/build passed.
+Chưa kiểm chứng live sau deploy.

@@ -96,7 +96,7 @@ def test_me_requires_auth_and_returns_user(client):
     assert response.json()["email"] == email
 
 
-def test_refresh_rotates_and_old_refresh_token_is_rejected(client):
+def test_refresh_rotates_and_old_refresh_token_is_rejected(client, tmp_path):
     email = unique_email()
     login_as(client, email)
     old_refresh = client.cookies.get("tc_refresh")
@@ -105,12 +105,37 @@ def test_refresh_rotates_and_old_refresh_token_is_rejected(client):
     assert response.status_code == 200
     new_refresh = client.cookies.get("tc_refresh")
     assert new_refresh and new_refresh != old_refresh
-    # Reusing the revoked token must fail. NOTE: do not pass the old
-    # token via the per-request ``cookies={...}`` argument — httpx
-    # 0.29 no longer lets a per-request cookie override the client's
-    # cookie jar (the jar holds the *new* token after rotation, so
-    # the request would send the new token and return 200). Clear
-    # the jar and set the old token on the client instance instead.
+    # Batch 26.86 grace window: presenting the just-rotated token
+    # again within 120 seconds succeeds, covering a lost rotation
+    # response or a second tab rotating first. NOTE: do not pass
+    # the old token via the per-request ``cookies={...}`` argument
+    # — httpx 0.29 no longer lets a per-request cookie override the
+    # client's cookie jar. Clear the jar and set the old token on
+    # the client instance instead.
+    client.cookies.clear()
+    client.cookies.set("tc_refresh", old_refresh)
+    response = client.post("/api/v1/auth/refresh")
+    assert response.status_code == 200
+    # After the grace window the same token is rejected for good.
+    from datetime import UTC, datetime, timedelta
+
+    from sqlalchemy import create_engine, select
+    from sqlalchemy.orm import Session as SyncSession
+
+    from app.core.security import hash_token
+    from app.models.identity import Session as SessionModel
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'test.db'}")
+    with SyncSession(engine) as db:
+        row = db.execute(
+            select(SessionModel).where(
+                SessionModel.refresh_token_hash == hash_token(old_refresh)
+            )
+        ).scalar_one()
+        assert row.revoked_reason == "rotated"
+        row.revoked_at = datetime.now(UTC) - timedelta(seconds=121)
+        db.commit()
+    engine.dispose()
     client.cookies.clear()
     client.cookies.set("tc_refresh", old_refresh)
     response = client.post("/api/v1/auth/refresh")

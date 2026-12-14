@@ -222,7 +222,7 @@ async def reset_password(db: AsyncSession, token: str, new_password: str) -> Use
         user.email_verified_at = datetime.now(UTC)
     # logout_all commits: the token use and the new password go
     # with it (same session). The commit below is a no-op guard.
-    await logout_all(db, user)
+    await logout_all(db, user, reason="password_reset")
     await db.commit()
     return user
 
@@ -265,21 +265,52 @@ async def login(
     return user, access, refresh
 
 
+REFRESH_ROTATION_GRACE = timedelta(seconds=120)
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
 async def refresh(
     db: AsyncSession, settings: Settings, refresh_token: str
 ) -> tuple[User, str, str]:
     """Rotate a refresh token. The old session is revoked; a new one is
-    created. A reused (already revoked) token is rejected."""
+    created.
+
+    Batch 26.86 grace window: if this token was revoked by a
+    rotation within the last 120 seconds, mint a fresh session
+    instead of rejecting. That covers the two ways a legitimate
+    browser ends up presenting the previous token — the rotation
+    response (with the new cookie) was lost to a timeout/restart,
+    or another tab rotated first while this request was in flight.
+    Without it the user was stranded on "Authentication required"
+    with a dead refresh cookie. Tokens revoked by logout,
+    logout-all or password reset never get grace, and neither do
+    rotations older than the window."""
     result = await db.execute(
-        select(Session).where(Session.refresh_token_hash == hash_token(refresh_token))
+        select(Session)
+        .where(Session.refresh_token_hash == hash_token(refresh_token))
+        .with_for_update()
     )
     session = result.scalar_one_or_none()
-    if session is None or not session.is_usable:
+    now = datetime.now(UTC)
+    if session is None:
+        raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
+    in_grace = (
+        session.revoked_at is not None
+        and session.revoked_reason == "rotated"
+        and _aware(session.expires_at) > now
+        and now - _aware(session.revoked_at) <= REFRESH_ROTATION_GRACE
+    )
+    if not session.is_usable and not in_grace:
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
     user = await db.get(User, session.user_id)
     if user is None or not user.is_active:
         raise HTTPException(status_code=401, detail="Invalid or expired refresh token")
-    session.revoked_at = datetime.now(UTC)
+    if session.revoked_at is None:
+        session.revoked_at = now
+        session.revoked_reason = "rotated"
     access, new_refresh = await _create_session(db, settings, user, None, None)
     await db.commit()
     return user, access, new_refresh
@@ -294,10 +325,11 @@ async def logout(db: AsyncSession, refresh_token: str | None) -> None:
     session = result.scalar_one_or_none()
     if session is not None and session.revoked_at is None:
         session.revoked_at = datetime.now(UTC)
+        session.revoked_reason = "logout"
         await db.commit()
 
 
-async def logout_all(db: AsyncSession, user: User) -> int:
+async def logout_all(db: AsyncSession, user: User, reason: str = "logout_all") -> int:
     """Revoke every session of a user (Workflow 1: sessions can be
     invalidated). Returns the number revoked."""
     result = await db.execute(
@@ -307,6 +339,7 @@ async def logout_all(db: AsyncSession, user: User) -> int:
     now = datetime.now(UTC)
     for session in sessions:
         session.revoked_at = now
+        session.revoked_reason = reason
     await db.commit()
     return len(sessions)
 

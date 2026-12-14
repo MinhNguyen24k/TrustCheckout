@@ -178,15 +178,32 @@ async function refreshUnderLock(mode: 'recover' | 'proactive'): Promise<void> {
        * /auth/me succeeds, there is nothing left to refresh. The
        * skip flag prevents this probe from recursing into the
        * interceptor that is waiting on this very refresh. */
-      try {
+      const probeMe = async () => {
         await api.get('/auth/me', {
           timeout: AUTH_TIMEOUT_MS,
           _skipAuthRefresh: true,
         } as RetryableConfig)
+      }
+      try {
+        await probeMe()
         return
       } catch {
         /* access token really is expired/invalid — refresh below */
       }
+      try {
+        await postRefreshWithRetry()
+      } catch (err) {
+        /* Batch 26.86: another tab may have rotated while our
+         * refresh was in flight, so the cookie jar now holds a
+         * fresh access token even though our refresh was rejected.
+         * Probe once more before giving up. */
+        if (apiErrorStatus(err) === 401) {
+          await probeMe()
+          return
+        }
+        throw err
+      }
+      return
     }
     await postRefreshWithRetry()
   }
@@ -247,7 +264,14 @@ api.interceptors.response.use(
        * up), surface that failure — not the original 401 — so
        * callers retry the request instead of logging the user
        * out over a cold start. */
-      return Promise.reject(isTransientApiError(refreshError) ? refreshError : error)
+      if (isTransientApiError(refreshError)) return Promise.reject(refreshError)
+      /* Batch 26.86: the session is really gone. Tell the auth
+       * provider so the app returns to the login page instead of
+       * leaving every page on an "Authentication required" card. */
+      if (typeof window !== 'undefined') {
+        window.dispatchEvent(new Event('tc-auth-expired'))
+      }
+      return Promise.reject(error)
     }
     return api.request(config)
   },
@@ -284,10 +308,24 @@ export function toApiError(err: unknown): ApiError {
       | undefined
     const detail = data?.detail
     const error = data?.error
-    const message =
+    let message =
       typeof detail === 'string'
         ? detail
         : detail?.message ?? error?.message ?? err.message
+    /* Batch 26.86: never show raw English auth errors in the
+     * Vietnamese UI. */
+    if (
+      message === 'Authentication required' ||
+      message === 'Invalid or expired refresh token' ||
+      message === 'No refresh token provided'
+    ) {
+      const lang =
+        typeof localStorage !== 'undefined' ? localStorage.getItem('tc-lang') : null
+      message =
+        lang === 'en'
+          ? 'Your session has expired. Please sign in again.'
+          : 'Phiên đăng nhập đã hết hạn. Bạn đăng nhập lại nhé.'
+    }
     const code =
       typeof detail === 'object' ? detail.code : error?.code
     return new ApiError(message, err.response?.status ?? 0, code)
