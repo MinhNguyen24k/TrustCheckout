@@ -40,8 +40,40 @@ def _verdict(verdict: str, severity: str, vi: dict, en: dict) -> dict:
     return {"verdict": verdict, "severity": severity, "vi": vi, "en": en}
 
 
-def _audit(section: dict) -> dict:
+def _audit(section: dict, findings: dict | None = None) -> dict:
     jobs = section.get("jobs") or []
+    # Batch 26.88: browser-extension / HTML scans are detection
+    # runs, not full audit jobs. Saying "no page has been scanned"
+    # while findings exist is wrong; the honest verdict is that
+    # coverage is limited to the pages actually scanned.
+    findings_total = int((findings or {}).get("total") or 0)
+    if not jobs and findings_total:
+        return _verdict(
+            "watch",
+            "medium",
+            {
+                "conclusion": "Chưa có kiểm toán toàn website trong báo cáo; "
+                f"kết quả hiện dựa trên các lượt quét trang đã ghi nhận {findings_total} "
+                "phát hiện, nên chưa bao phủ các trang chưa quét.",
+                "problems": ["Chưa kiểm toán toàn bộ website."],
+                "steps": [
+                    "Quét thêm các trang bán hàng và thanh toán còn lại bằng tiện ích "
+                    "trình duyệt hoặc dán/tải HTML.",
+                    "Xác nhận hoặc bác bỏ từng phát hiện, rồi tạo lại báo cáo.",
+                ],
+            },
+            {
+                "conclusion": "No full-website audit is in this report; results rest "
+                f"on page scans that recorded {findings_total} findings, so unscanned "
+                "pages are not covered.",
+                "problems": ["The whole website has not been audited."],
+                "steps": [
+                    "Scan the remaining sales and checkout pages with the browser "
+                    "extension or paste/upload their HTML.",
+                    "Confirm or dismiss each finding, then regenerate the report.",
+                ],
+            },
+        )
     failed = int(section.get("pages_failed") or 0)
     pages = int(section.get("pages_collected") or 0)
     if not jobs:
@@ -567,7 +599,7 @@ def section_assessments(content: dict) -> dict:
         sections = {}
     out: dict[str, dict] = {}
     if "audit" in sections:
-        out["audit"] = _audit(sections.get("audit") or {})
+        out["audit"] = _audit(sections.get("audit") or {}, sections.get("findings") or {})
     if "findings" in sections:
         out["findings"] = _findings(sections.get("findings") or {})
     if "journey" in sections:
