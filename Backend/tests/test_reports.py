@@ -1423,3 +1423,26 @@ def test_premium_report_missing_inputs_and_org_wide(client, tmp_path):
     assert section["comparison"] is None
     assert "không ghép dữ liệu" in section["presentation"]["vi"]["conclusion"]
     assert "not merged" in section["presentation"]["en"]["conclusion"]
+
+
+def test_delete_report_owner_only_and_logged(client):
+    """Batch 26.87: Owner deletes a stored report; it is gone from
+    list/detail afterwards and the deletion is activity-logged."""
+    _client, org, _email = authed_org(client)
+    created = _generate(client, org["id"], report_type="unified")
+    assert created.status_code == 201, created.text
+    report_id = created.json()["id"]
+
+    response = client.delete(f"{_reports_url(org['id'])}/{report_id}")
+    assert response.status_code == 204, response.text
+    assert client.get(f"{_reports_url(org['id'])}/{report_id}").status_code == 404
+    listed = client.get(_reports_url(org["id"]))
+    assert listed.status_code == 200
+    assert all(item["id"] != report_id for item in listed.json()["items"])
+    # Deleting again is a clean 404, not a 500.
+    assert client.delete(f"{_reports_url(org['id'])}/{report_id}").status_code == 404
+
+    log = client.get(f"/api/v1/organizations/{org['id']}/activity-log")
+    assert log.status_code == 200, log.text
+    actions = [item["action"] for item in log.json()["items"]]
+    assert "report.deleted" in actions

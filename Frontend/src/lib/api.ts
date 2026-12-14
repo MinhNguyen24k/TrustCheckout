@@ -922,6 +922,9 @@ export const reportApi = {
     req<Page<Report>>(() => api.get(`/organizations/${orgId}/reports`)),
   get: (orgId: string, reportId: string) =>
     req<Report>(() => api.get(`/organizations/${orgId}/reports/${reportId}`)),
+  /** Batch 26.87 — permanently delete one stored report. */
+  delete: (orgId: string, reportId: string) =>
+    req<void>(() => api.delete(`/organizations/${orgId}/reports/${reportId}`)),
   exportUrl: (orgId: string, reportId: string, format: string, audience?: string) =>
     `${API_URL}/api/v1/organizations/${orgId}/reports/${reportId}/export?format=${format}${audience ? `&audience=${audience}` : ''}`,
 }

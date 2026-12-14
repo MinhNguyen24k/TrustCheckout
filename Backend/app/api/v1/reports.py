@@ -7,6 +7,10 @@
   first, filtered by ``report_type`` / ``website_id``.
 - GET  /organizations/{org_id}/reports/{report_id} — one stored
   report, with its snapshot content.
+- DELETE /organizations/{org_id}/reports/{report_id} — permanently
+  delete one stored report (batch 26.87). Requires
+  ``report.delete`` (Owner / Admin only); the deletion is
+  activity-logged.
 - GET  /organizations/{org_id}/reports/{report_id}/export — the
   stored snapshot as JSON (``format=json``, the default), CSV
   (``format=csv``) or PDF (``format=pdf``, real reportlab output
@@ -126,6 +130,18 @@ async def get_report(
     org, _ = org_and_member
     report = await report_service.get_report(db, org.id, report_id)
     return (await _responses(db, [report]))[0]
+
+
+@router.delete("/{report_id}", status_code=204)
+async def delete_report(
+    org_id: uuid.UUID,
+    report_id: uuid.UUID,
+    org_and_member: Annotated[tuple, Depends(require_permission("report.delete"))],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    org, member = org_and_member
+    await report_service.delete_report(db, org.id, report_id, member.user_id)
+    return Response(status_code=204)
 
 
 @router.get("/{report_id}/export")

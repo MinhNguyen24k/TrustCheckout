@@ -2219,6 +2219,39 @@ async def get_report(db: AsyncSession, organization_id: uuid.UUID, report_id: uu
     return report
 
 
+async def delete_report(
+    db: AsyncSession,
+    organization_id: uuid.UUID,
+    report_id: uuid.UUID,
+    actor_id: uuid.UUID | None,
+) -> None:
+    """Batch 26.87: permanently delete one stored report snapshot.
+
+    The deletion itself is activity-logged in the same transaction
+    so the organization keeps a record that the report existed and
+    who removed it, even though the snapshot content is gone."""
+    report = await get_report(db, organization_id, report_id)
+    activity_log_service.record(
+        db,
+        organization_id,
+        actor_id,
+        activity_log_service.ACTION_REPORT_DELETED,
+        "report",
+        report.id,
+        detail={
+            "title": report.title,
+            "report_type": report.report_type.value
+            if hasattr(report.report_type, "value")
+            else str(report.report_type),
+            "generated_at": report.generated_at.isoformat()
+            if report.generated_at
+            else None,
+        },
+    )
+    await db.delete(report)
+    await db.commit()
+
+
 async def count_reports_for_org(db: AsyncSession, organization_id: uuid.UUID) -> int:
     row = await db.execute(
         select(func.count()).select_from(Report).where(Report.organization_id == organization_id)

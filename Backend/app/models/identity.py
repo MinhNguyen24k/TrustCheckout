@@ -79,7 +79,9 @@ class Role(enum.StrEnum):
 #   report.read and activity_log.read (Phase 11 — every role,
 #   including Viewer; both are read-only), report.generate
 #   (Phase 11 — Owner / Admin / Analyst; a Viewer may read reports
-#   but may not generate one).
+#   but may not generate one) and report.delete (batch 26.87 —
+#   Owner / Admin only; a stored report snapshot is an audit
+#   record, so removing one is a management action).
 #   billing.read (Phase B — every role, including Viewer; billing
 #   history and entitlements are read-only) and billing.purchase
 #   (Phase B — Owner / Admin only; spending the organization's
@@ -117,6 +119,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "recommendation.delete",
             "report.read",
             "report.generate",
+            "report.delete",
             "activity_log.read",
             "billing.read",
             "billing.purchase",
@@ -154,6 +157,7 @@ ROLE_PERMISSIONS: dict[Role, frozenset[str]] = {
             "recommendation.delete",
             "report.read",
             "report.generate",
+            "report.delete",
             "activity_log.read",
             "billing.read",
             "billing.purchase",

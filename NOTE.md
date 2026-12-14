@@ -1,27 +1,22 @@
-# Batch 26.86 — Sửa phiên đăng nhập bị kẹt "Authentication required"
+# Batch 26.86–26.87 — Sửa phiên đăng nhập + xóa báo cáo
 
 Giải nén đè vào trustcheckout-git2, git status, git add -A, commit, push.
-Chờ Render deploy xong (có migration 0033 tự chạy khi khởi động như các
-batch trước) và Vercel deploy xong, rồi Ctrl+F5 mọi tab TrustCheckout
-đang mở và đăng nhập lại một lần.
+Chờ Render deploy xong (migration 0033 tự chạy khi khởi động) và
+Vercel deploy xong, rồi Ctrl+F5 mọi tab TrustCheckout đang mở và
+đăng nhập lại một lần.
 
-Nguyên nhân: refresh token xoay vòng — mỗi lần gia hạn, token cũ bị
-hủy và cookie mới được gửi về. Nếu phản hồi gia hạn bị mất (timeout,
-backend khởi động lại lúc deploy) hoặc một tab khác gia hạn trước,
-trình duyệt còn giữ token cũ đã bị hủy nên mọi trang báo
-Authentication required, bấm Thử lại cũng không qua được.
+26.86 — Phiên đăng nhập bị kẹt "Authentication required": refresh
+token xoay vòng, phản hồi gia hạn bị mất hoặc tab khác gia hạn trước
+thì trình duyệt giữ token cũ đã bị hủy. Nay token vừa xoay vòng
+trong 120 giây được gia hạn tiếp (migration 0033 ghi lý do hủy
+phiên); đăng xuất / đăng xuất mọi nơi / đặt lại mật khẩu vẫn hủy
+ngay. Phiên thật sự hết thì tự về trang đăng nhập, thông báo tiếng
+Việt.
 
-Đã sửa:
-- Backend ghi lý do hủy phiên (migration 0033, cột revoked_reason).
-  Token vừa bị hủy do xoay vòng trong 120 giây được gia hạn tiếp
-  thay vì bị từ chối. Đăng xuất, đăng xuất mọi nơi và đặt lại mật
-  khẩu vẫn hủy ngay, không có thời gian ân hạn.
-- Frontend: gia hạn bị từ chối thì kiểm tra lại phiên một lần nữa
-  (tab khác có thể vừa gia hạn xong); phiên thật sự hết thì tự về
-  trang đăng nhập thay vì hiện thẻ lỗi ở mọi trang; thông báo hết
-  phiên hiển thị tiếng Việt.
+26.87 — Xóa báo cáo: mỗi dòng báo cáo có nút Xóa cạnh Xem chi tiết,
+có hộp xác nhận. Chỉ chủ sở hữu / quản trị viên tổ chức xóa được,
+backend kiểm tra quyền và ghi nhật ký hoạt động report.deleted.
+Xóa là vĩnh viễn, không khôi phục được nội dung bản lưu.
 
-Kiểm chứng local: 33 test auth passed (gồm test ân hạn 120 giây và
-test hết ân hạn bị từ chối, đăng xuất không ân hạn), Ruff sạch,
-migration render SQL PostgreSQL đúng, frontend typecheck/build passed.
-Chưa kiểm chứng live sau deploy.
+Kiểm chứng local: 33 test auth + test xóa báo cáo passed, Ruff sạch,
+frontend typecheck/build passed. Chưa kiểm chứng live sau deploy.

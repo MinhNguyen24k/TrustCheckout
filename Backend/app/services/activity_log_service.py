@@ -43,6 +43,7 @@ ACTION_RECOMMENDATION_STATUS_CHANGED = "recommendation.status_changed"
 ACTION_RECOMMENDATION_DELETED = "recommendation.deleted"
 ACTION_RECOMMENDATIONS_CLEANED_UP = "recommendation.cleanup"
 ACTION_REPORT_GENERATED = "report.generated"
+ACTION_REPORT_DELETED = "report.deleted"
 ACTION_SETTINGS_UPDATED = "settings.updated"
 ACTION_MEMBER_ADDED = "member.added"
 ACTION_MEMBER_ROLE_CHANGED = "member.role_changed"
@@ -60,6 +61,7 @@ ACTIONS: frozenset[str] = frozenset(
         ACTION_RECOMMENDATION_DELETED,
         ACTION_RECOMMENDATIONS_CLEANED_UP,
         ACTION_REPORT_GENERATED,
+        ACTION_REPORT_DELETED,
         ACTION_SETTINGS_UPDATED,
         ACTION_MEMBER_ADDED,
         ACTION_MEMBER_ROLE_CHANGED,

@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { reportApi, toApiError } from '@/lib/api'
-import { useOrg } from '@/lib/auth'
+import { orgApi, reportApi, toApiError } from '@/lib/api'
+import { useAuth, useOrg } from '@/lib/auth'
 import { useOrgTimezone } from '@/lib/dates'
 import {
   categoryLabel,
@@ -58,6 +58,8 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     website: 'Website',
     orgWide: 'Toàn tổ chức (không chọn website)',
     generate: 'Tạo báo cáo',
+    deleteReport: 'Xóa',
+    deleteConfirm: 'Xóa báo cáo này vĩnh viễn? Nội dung bản lưu sẽ không khôi phục được.',
     generating: 'Đang tạo…',
     list: 'Báo cáo đã tạo',
     noReports: 'Chưa có báo cáo nào. Chọn website (hoặc toàn tổ chức) và tạo báo cáo tổng hợp đầu tiên.',
@@ -239,6 +241,8 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     website: 'Website',
     orgWide: 'Org-wide (no website)',
     generate: 'Generate report',
+    deleteReport: 'Delete',
+    deleteConfirm: 'Permanently delete this report? The stored snapshot cannot be recovered.',
     generating: 'Generating…',
     list: 'Generated reports',
     noReports: 'No reports yet. Pick a website (or org-wide) and generate the first unified report.',
@@ -2020,6 +2024,7 @@ function ReportDetail({
 export function ReportsPage() {
   const { lang, t } = useLang()
   const s = STRINGS[lang]
+  const { user } = useAuth()
   const { org, orgsLoading } = useOrg()
   const timeZone = useOrgTimezone()
   const queryClient = useQueryClient()
@@ -2055,6 +2060,27 @@ export function ReportsPage() {
     onSuccess: (report) => {
       setFormError(null)
       setSelectedId(report.id)
+      void queryClient.invalidateQueries({ queryKey: ['reports'] })
+    },
+    onError: (err) => setFormError(toApiError(err).message),
+  })
+
+  /* Batch 26.87: Owner/Admin can permanently delete a stored
+   * report; the backend enforces the same rule and logs it. */
+  const membersQuery = useQuery({
+    queryKey: ['members', org?.id],
+    queryFn: () => orgApi.members(org!.id),
+    enabled: !!org,
+  })
+  const myRole = (membersQuery.data?.items ?? []).find(
+    (m) => m.user_id === user?.id,
+  )?.role
+  const canDeleteReports = myRole === 'owner' || myRole === 'admin'
+  const deleteReport = useMutation({
+    mutationFn: (reportId: string) => reportApi.delete(org!.id, reportId),
+    onSuccess: (_data, reportId) => {
+      setFormError(null)
+      if (selectedId === reportId) setSelectedId(null)
       void queryClient.invalidateQueries({ queryKey: ['reports'] })
     },
     onError: (err) => setFormError(toApiError(err).message),
@@ -2164,13 +2190,30 @@ export function ReportsPage() {
                         <Badge variant={statusVariant(r.status)}>{enumLabel(r.status, lang)}</Badge>
                       </TableCell>
                       <TableCell>
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => setSelectedId(r.id)}
-                        >
-                          {t.viewDetails}
-                        </Button>
+                        <div className="flex flex-wrap gap-2">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setSelectedId(r.id)}
+                          >
+                            {t.viewDetails}
+                          </Button>
+                          {canDeleteReports ? (
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              className="text-destructive hover:text-destructive"
+                              disabled={deleteReport.isPending}
+                              onClick={() => {
+                                if (window.confirm(s.deleteConfirm)) {
+                                  deleteReport.mutate(r.id)
+                                }
+                              }}
+                            >
+                              {s.deleteReport}
+                            </Button>
+                          ) : null}
+                        </div>
                       </TableCell>
                     </TableRow>
                   ))}
