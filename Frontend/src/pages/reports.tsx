@@ -99,8 +99,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     secCauses: 'Nguyên nhân / bằng chứng',
     secActions: 'Việc cần làm trước',
     secProgress: 'Tiến triển so với báo cáo trước',
-    aiLabel: 'Diễn giải bởi AI từ dữ liệu trong báo cáo',
-    ruleLabel: 'Diễn giải tự động từ dữ liệu trong báo cáo',
     colAction: 'Việc cần làm',
     noPrevious: 'Chưa có báo cáo tổng hợp trước đó để so sánh.',
     noIssues: 'Không có vấn đề nào được ghi nhận từ dữ liệu hiện có.',
@@ -282,8 +280,6 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     secCauses: 'Causes / evidence',
     secActions: 'Do first',
     secProgress: 'Progress vs previous report',
-    aiLabel: 'AI interpretation grounded in this report’s data',
-    ruleLabel: 'Automatic interpretation from this report’s data',
     colAction: 'Action',
     noPrevious: 'No previous unified report to compare with.',
     noIssues: 'No issues found in the current data.',
@@ -1269,8 +1265,6 @@ function NarrativeSection({
   lang: Lang
   management?: boolean
 }) {
-  const aiGenerated = asRecord(narrative.ai_generated)
-  const isAi = aiGenerated[lang] === true
   const meaning = asRecord(narrative.meaning)
   const meaningText = str(meaning[lang])?.replaceAll('%%', '%')
   const issues = asArr(asRecord(narrative.issues)[lang])
@@ -1278,7 +1272,6 @@ function NarrativeSection({
   const actions = asArr(narrative.actions)
   return (
     <div className="space-y-4">
-      <Badge variant="outline">{isAi ? s.aiLabel : s.ruleLabel}</Badge>
       {meaningText ? (
         <div>
           <h4 className="mb-2 text-sm font-semibold">{s.secMeaning}</h4>

@@ -130,8 +130,6 @@ _LABELS: dict[str, dict[str, str]] = {
         "generated_at": "Tạo lúc",
         "period": "Kỳ dữ liệu",
         "core": "Kết luận cốt lõi",
-        "ai": "Diễn giải bởi AI từ dữ liệu trong báo cáo",
-        "rule_based": "Diễn giải tự động từ dữ liệu trong báo cáo",
         "actions": "Việc cần làm trước",
         "do": "Việc cần làm",
         "expected": "Kỳ vọng",
@@ -274,8 +272,6 @@ _LABELS: dict[str, dict[str, str]] = {
         "generated_at": "Generated at",
         "period": "Data period",
         "core": "Core conclusion",
-        "ai": "AI interpretation grounded in this report's data",
-        "rule_based": "Automatic interpretation from this report's data",
         "actions": "Do first",
         "do": "Action",
         "expected": "Expected",
@@ -1617,10 +1613,7 @@ class _Builder:
         if not isinstance(narrative, dict):
             return
         lang = self.lang
-        ai_generated = narrative.get("ai_generated", {})
-        is_ai = bool(ai_generated.get(lang)) if isinstance(ai_generated, dict) else False
         story.append(Paragraph(escape(self.t("core")), self.h1))
-        story.append(self.p(self.t("ai") if is_ai else self.t("rule_based"), self.small))
         meaning = narrative.get("meaning", {})
         text = meaning.get(lang) if isinstance(meaning, dict) else None
         if text:
