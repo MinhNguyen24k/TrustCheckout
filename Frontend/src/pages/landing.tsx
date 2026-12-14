@@ -418,7 +418,7 @@ export function LandingPage() {
             </div>
             </div>
             <div className="relative z-[1] min-w-0">
-              <div className="tc-hero-visual lg:-ml-[11vw]">
+              <div className="tc-hero-visual lg:-ml-[14vw]">
                 <div aria-hidden="true" className="tc-hero-demo-glow" />
                 <HeroCarousel c={c} paused={heroPaused} />
               </div>
