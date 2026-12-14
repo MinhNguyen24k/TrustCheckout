@@ -1064,6 +1064,15 @@ export const adminApi = {
       previous_role: string | null
       changed: boolean
     }>(() => api.post(`/admin/organizations/${orgId}/owner`, { email })),
+  transferOrganizationCreator: (orgId: string, email: string) =>
+    req<{
+      organization_id: string
+      organization_name: string
+      user_id: string
+      name: string
+      email: string
+      changed: boolean
+    }>(() => api.post(`/admin/organizations/${orgId}/creator`, { email })),
   deleteOrganization: (orgId: string) =>
     req<{ id: string; name: string }>(() =>
       api.delete(`/admin/organizations/${orgId}`),

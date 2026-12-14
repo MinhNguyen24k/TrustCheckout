@@ -312,6 +312,23 @@ async def admin_grant_organization_owner(
     return granted
 
 
+@router.post("/organizations/{org_id}/creator")
+async def admin_transfer_organization_creator(
+    org_id: uuid.UUID,
+    payload: AdminGrantOrganizationOwnerRequest,
+    actor: Annotated[User, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Transfer the recorded creator to an existing account by email
+    (batch 26.97). Platform admin only; also ensures Owner role."""
+    transferred = await admin_service.transfer_organization_creator(
+        db, org_id, actor.id, payload.email
+    )
+    if transferred is None:
+        raise HTTPException(status_code=404, detail="Organization not found")
+    return transferred
+
+
 @router.delete("/organizations/{org_id}")
 async def admin_delete_organization(
     org_id: uuid.UUID,

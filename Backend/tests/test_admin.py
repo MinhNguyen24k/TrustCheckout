@@ -1235,3 +1235,32 @@ def test_admin_legacy_org_without_creator_snapshot_is_unknown(client, tmp_path):
     assert body["items"][0]["created_by"] is None
     detail = client.get(f"/api/v1/admin/organizations/{org['id']}").json()
     assert detail["created_by"] is None
+
+
+def test_admin_transfer_organization_creator(client, tmp_path):
+    """Batch 26.97: platform admin transfers recorded creator; org
+    groups under the new creator and that user becomes Owner."""
+    admin_email = make_admin(client, tmp_path)
+    _client, org, _owner_email = authed_org(client)
+    new_creator_email = unique_email("creator")
+    register_verified(client, new_creator_email)
+    login(client, admin_email)
+
+    response = client.post(
+        f"/api/v1/admin/organizations/{org['id']}/creator",
+        json={"email": new_creator_email.upper()},
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["email"] == new_creator_email
+    assert response.json()["changed"] is True
+
+    detail = client.get(f"/api/v1/admin/organizations/{org['id']}").json()
+    assert detail["created_by"]["email"] == new_creator_email
+    roles = {m["email"]: m["role"] for m in detail["member_list"]}
+    assert roles[new_creator_email] == "owner"
+
+    response = client.post(
+        f"/api/v1/admin/organizations/{org['id']}/creator",
+        json={"email": unique_email("ghost")},
+    )
+    assert response.status_code == 404, response.text

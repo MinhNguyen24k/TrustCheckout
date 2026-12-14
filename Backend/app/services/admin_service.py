@@ -129,6 +129,7 @@ ACTION_PLATFORM_ADMIN_GRANTED = "admin.platform_admin_granted"
 ACTION_PLATFORM_ADMIN_REVOKED = "admin.platform_admin_revoked"
 ACTION_ORGANIZATION_DELETED = "admin.organization_deleted"
 ACTION_ORGANIZATION_OWNER_GRANTED = "admin.organization_owner_granted"
+ACTION_ORGANIZATION_CREATOR_TRANSFERRED = "admin.organization_creator_transferred"
 
 ACTIONS: frozenset[str] = frozenset(
     {
@@ -149,6 +150,7 @@ ACTIONS: frozenset[str] = frozenset(
         ACTION_PLATFORM_ADMIN_REVOKED,
         ACTION_ORGANIZATION_DELETED,
         ACTION_ORGANIZATION_OWNER_GRANTED,
+        ACTION_ORGANIZATION_CREATOR_TRANSFERRED,
     }
 )
 
@@ -753,6 +755,79 @@ async def grant_organization_owner(
         "email": user.email,
         "role": Role.OWNER.value,
         "previous_role": previous_role,
+        "changed": changed,
+    }
+
+
+async def transfer_organization_creator(
+    db: AsyncSession, org_id: uuid.UUID, actor_id: uuid.UUID, email: str
+) -> dict | None:
+    """Transfer the recorded creator of an organization (batch 26.97).
+
+    Platform admin only. Sets created_by_id/name/email to an existing
+    account and ensures that account is an Owner, so a legacy
+    organization whose creator account was deleted before snapshots
+    existed leaves the unknown-creator group. Billing history and
+    organization data are untouched; the transfer is admin-logged
+    with the previous creator snapshot.
+    """
+    org = await db.get(Organization, org_id)
+    if org is None:
+        return None
+    target_email = normalize_email(email)
+    result = await db.execute(select(User).where(User.email == target_email))
+    user = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(
+            status_code=404,
+            detail=(
+                "No TrustCheckout account exists for this email; the person must register first."
+            ),
+        )
+    previous = {
+        "id": str(org.created_by_id) if org.created_by_id else None,
+        "name": org.created_by_name,
+        "email": org.created_by_email,
+    }
+    changed = org.created_by_id != user.id
+    member_result = await db.execute(
+        select(OrganizationMember).where(
+            OrganizationMember.organization_id == org.id,
+            OrganizationMember.user_id == user.id,
+        )
+    )
+    member = member_result.scalar_one_or_none()
+    if member is None:
+        db.add(OrganizationMember(organization_id=org.id, user_id=user.id, role=Role.OWNER))
+        changed = True
+    elif member.role != Role.OWNER:
+        member.role = Role.OWNER
+        changed = True
+    if changed:
+        org.created_by_id = user.id
+        org.created_by_name = user.name
+        org.created_by_email = user.email
+        record_admin_action(
+            db,
+            actor_id,
+            ACTION_ORGANIZATION_CREATOR_TRANSFERRED,
+            "organization",
+            org.id,
+            organization_id=org.id,
+            detail={
+                "name": org.name,
+                "email": user.email,
+                "user_id": str(user.id),
+                "previous_creator": previous,
+            },
+        )
+        await db.commit()
+    return {
+        "organization_id": str(org.id),
+        "organization_name": org.name,
+        "user_id": str(user.id),
+        "name": user.name,
+        "email": user.email,
         "changed": changed,
     }
 

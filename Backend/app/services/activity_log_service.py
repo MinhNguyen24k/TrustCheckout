@@ -199,6 +199,29 @@ _FINDING_STATUS_LABELS: dict[str, dict[str, str]] = {
     },
 }
 
+_PLAN_LABELS: dict[str, str] = {
+    "free": "Free",
+    "starter": "Starter",
+    "growth": "Growth",
+    "enterprise": "Enterprise",
+}
+
+_SUB_STATUS_LABELS: dict[str, dict[str, str]] = {
+    "vi": {
+        "active": "đang hoạt động",
+        "superseded": "đã bị thay thế",
+        "expired": "đã hết hạn",
+        "cancelled": "đã hủy",
+    },
+    "en": {
+        "active": "active",
+        "superseded": "superseded",
+        "expired": "expired",
+        "cancelled": "cancelled",
+    },
+}
+
+
 _SETTINGS_FIELD_LABELS: dict[str, dict[str, str]] = {
     "vi": {
         "timezone": "múi giờ",
@@ -367,7 +390,8 @@ def _summary(action: str, detail: dict) -> dict[str, str] | None:
         amount_text = (
             f"{amount:,}".replace(",", ".") + " ₫" if isinstance(amount, (int, float)) else "—"
         )
-        plan = detail.get("plan_code") or "—"
+        plan_code = str(detail.get("plan_code") or "")
+        plan = _PLAN_LABELS.get(plan_code, plan_code or "—")
         txn = detail.get("txn_ref") or "—"
         return {
             "vi": f"Thanh toán {amount_text} gói {plan} ({txn})",
@@ -379,12 +403,15 @@ def _summary(action: str, detail: dict) -> dict[str, str] | None:
                 "vi": "Hủy gia hạn gói",
                 "en": "Cancelled subscription renewal",
             }
-        plan = detail.get("plan_code") or "—"
-        status = detail.get("status")
+        plan_code = str(detail.get("plan_code") or "")
+        plan = _PLAN_LABELS.get(plan_code, plan_code or "—")
+        status = str(detail.get("status") or "")
         if status:
+            vi_status = _SUB_STATUS_LABELS["vi"].get(status, status)
+            en_status = _SUB_STATUS_LABELS["en"].get(status, status)
             return {
-                "vi": f"Gói đổi thành {plan} ({status})",
-                "en": f"Subscription changed to {plan} ({status})",
+                "vi": f"Gói đổi thành {plan} ({vi_status})",
+                "en": f"Subscription changed to {plan} ({en_status})",
             }
         return {
             "vi": f"Gói đổi thành {plan}",

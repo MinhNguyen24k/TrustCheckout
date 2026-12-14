@@ -282,6 +282,43 @@ function roleLabel(lang: 'vi' | 'en', role: string): string {
   return ROLE_LABELS[lang][role] ?? role
 }
 
+/** Batch 26.95: the backend object_label for a report entry is the
+ *  stored report type (e.g. "unified"); show the localized report
+ *  name instead of the raw code. Other labels (website URL, member
+ *  email, recommendation title, transaction ref) are already human
+ *  readable and pass through unchanged. */
+const OBJECT_LABELS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: {
+    audit: 'Báo cáo kiểm toán',
+    dark_pattern_findings: 'Báo cáo phát hiện dark pattern',
+    customer_journey: 'Báo cáo hành trình khách hàng',
+    process_mining: 'Báo cáo khai phá quy trình',
+    risk_assessment: 'Báo cáo đánh giá rủi ro',
+    management_summary: 'Báo cáo tổng hợp quản lý',
+    improvement_progress: 'Báo cáo tiến triển cải thiện',
+    unified: 'Báo cáo tổng hợp',
+  },
+  en: {
+    audit: 'Website audit report',
+    dark_pattern_findings: 'Dark-pattern findings report',
+    customer_journey: 'Customer journey report',
+    process_mining: 'Process mining report',
+    risk_assessment: 'Risk assessment report',
+    management_summary: 'Management summary',
+    improvement_progress: 'Improvement progress report',
+    unified: 'Unified report',
+  },
+}
+
+function objectLabel(
+  lang: 'vi' | 'en',
+  label: string | null | undefined,
+  entityType: string | null | undefined,
+): string {
+  if (!label) return entityLabel(lang, entityType) || '—'
+  return OBJECT_LABELS[lang][label] ?? label
+}
+
 /** Localize known backend member-management errors instead of
  *  leaking their English API detail into the Vietnamese UI. */
 function localizeMemberError(
@@ -910,7 +947,7 @@ export function SettingsPage() {
                     <TableRow key={e.id}>
                       <TableCell>{actionLabel(lang, e.action)}</TableCell>
                       <TableCell title={e.entity_id ?? ''}>
-                        <div className="font-medium">{e.object_label ?? e.entity_type ?? '—'}</div>
+                        <div className="font-medium">{objectLabel(lang, e.object_label, e.entity_type)}</div>
                         <div className="text-xs text-muted-foreground">
                           {entityLabel(lang, e.entity_type)}
                         </div>

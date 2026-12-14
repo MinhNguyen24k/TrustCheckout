@@ -5,6 +5,7 @@ import { adminApi, api, toApiError } from '@/lib/api'
 import { useAuth } from '@/lib/auth'
 import { useLang } from '@/lib/i18n'
 import { processMiningPremiumLabel } from '@/lib/processMiningLevel'
+import { categoryLabel, severityLabel } from '@/lib/findingLabels'
 import type {
   AdminActionLogEntry,
   AdminCustomerDetail,
@@ -98,7 +99,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
       'tổ chức chưa từng đăng ký gói trả phí, đang dùng gói Free mặc định.',
     createdBy: 'Người tạo',
     organizationsCreated: 'Tổ chức đã tạo',
-    unknownCreator: 'Không rõ người tạo',
+    unknownCreator: 'Tổ chức cũ',
     creatorAccountDeleted: 'đã xóa tài khoản',
     expandUser: 'Xem tổ chức người dùng đã tạo',
     collapseUser: 'Thu gọn tổ chức người dùng đã tạo',
@@ -111,6 +112,10 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     deleteOrgActivePaidSub:
       'Không thể xóa tổ chức “{name}” vì tổ chức đang có gói trả phí còn hiệu lực. Lịch sử thanh toán phải được giữ lại. Nếu cần xóa người dùng là Chủ tổ chức duy nhất, hãy cấp thêm một Chủ tổ chức ở phần Thành viên bên dưới trước.',
     grantOwner: 'Cấp quyền Chủ tổ chức',
+    transferCreator: 'Chuyển quyền người tạo',
+    transferCreatorConfirm:
+      'Chuyển quyền người tạo của tổ chức "{org}" cho {email}? Tổ chức sẽ được gom dưới người này và người này thành Chủ tổ chức.',
+    transferCreatorSaved: 'Đã chuyển quyền người tạo cho {email}.',
     grantOwnerNote:
       'Cấp vai trò Chủ tổ chức cho một tài khoản đã có trên TrustCheckout bằng email. Nếu người đó chưa là thành viên, hệ thống sẽ thêm họ vào tổ chức với vai trò Chủ tổ chức; nếu đã là thành viên, vai trò của họ sẽ được nâng lên Chủ tổ chức.',
     grantOwnerEmail: 'Email người nhận quyền Chủ tổ chức',
@@ -202,6 +207,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     logPlatformAdminRevoked: 'Đã thu hồi quyền quản trị nền tảng',
     logOrganizationDeleted: 'Đã xóa tổ chức',
     logOrganizationOwnerGranted: 'Đã cấp quyền Chủ tổ chức',
+    logOrganizationCreatorTransferred: 'Đã chuyển quyền người tạo tổ chức',
     logResult: 'Kết quả',
     logNoChanges: 'Không có trường nào thay đổi trong lần lưu này.',
     logEmptyValue: '(trống)',
@@ -411,7 +417,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
       'organizations never had a paid subscription (currently on implicit Free).',
     createdBy: 'Created by',
     organizationsCreated: 'Organizations created',
-    unknownCreator: 'Unknown creator',
+    unknownCreator: 'Legacy organizations',
     creatorAccountDeleted: 'account deleted',
     expandUser: 'Expand organizations created by user',
     collapseUser: 'Collapse organizations created by user',
@@ -424,6 +430,10 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     deleteOrgActivePaidSub:
       'Cannot delete organization "{name}" because it has an active paid subscription. Billing history must be preserved. To delete a sole-Owner user, grant another Owner in the Members section below first.',
     grantOwner: 'Grant Owner',
+    transferCreator: 'Transfer creator',
+    transferCreatorConfirm:
+      'Transfer the recorded creator of "{org}" to {email}? The organization will be grouped under this person and they become an Owner.',
+    transferCreatorSaved: 'Transferred creator to {email}.',
     grantOwnerNote:
       'Grant the Owner role to an existing TrustCheckout account by email. If the person is not a member yet, they are added to the organization as Owner; if they already are a member, their role is promoted to Owner.',
     grantOwnerEmail: 'Email of the new Owner',
@@ -514,6 +524,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     logPlatformAdminRevoked: 'Revoked platform admin',
     logOrganizationDeleted: 'Deleted an organization',
     logOrganizationOwnerGranted: 'Granted organization Owner',
+    logOrganizationCreatorTransferred: 'Transferred organization creator',
     logResult: 'Result',
     logNoChanges: 'No fields changed in this save.',
     logEmptyValue: '(empty)',
@@ -753,9 +764,11 @@ function Pager({
 function CustomerActivity({
   activity,
   s,
+  lang,
 }: {
   activity: AdminOrgActivity
   s: Record<string, string>
+  lang: 'vi' | 'en'
 }) {
   return (
     <div className="space-y-3 text-sm">
@@ -779,7 +792,7 @@ function CustomerActivity({
             <span className="font-semibold">
               {activity.latest_trs.score ?? '—'}
             </span>
-            {activity.latest_trs.band ? ` (${activity.latest_trs.band})` : ''}
+            {activity.latest_trs.band ? ` (${riskBandLabel(activity.latest_trs.band, lang)})` : ''}
             {' · '}
             {fmtDate(activity.latest_trs.computed_at)}
           </>
@@ -793,7 +806,7 @@ function CustomerActivity({
           <ul className="space-y-1 text-muted-foreground">
             {activity.audits.latest.map((a) => (
               <li key={a.id}>
-                <Badge variant={statusVariant(a.status)}>{a.status}</Badge>{' '}
+                <Badge variant={statusVariant(a.status)}>{adminStatusLabel(a.status, lang)}</Badge>{' '}
                 <span className="break-all">{a.start_url}</span>
                 {' · '}
                 {fmtDate(a.created_at)}
@@ -808,8 +821,8 @@ function CustomerActivity({
           <ul className="space-y-1 text-muted-foreground">
             {activity.findings.latest.map((f) => (
               <li key={f.id}>
-                <Badge variant={statusVariant(f.severity)}>{f.severity}</Badge>{' '}
-                {f.category} — {f.title}
+                <Badge variant={statusVariant(f.severity)}>{severityLabel(f.severity, lang)}</Badge>{' '}
+                {categoryLabel(f.category, lang)} — {f.title}
               </li>
             ))}
           </ul>
@@ -836,7 +849,7 @@ function CustomerActivity({
           <ul className="space-y-1 text-muted-foreground">
             {activity.reports.latest.map((r) => (
               <li key={r.id}>
-                {r.title} ({r.report_type}) · {fmtDate(r.generated_at)}
+                {r.title} ({reportTypeLabel(r.report_type, lang)}) · {fmtDate(r.generated_at)}
               </li>
             ))}
           </ul>
@@ -995,6 +1008,8 @@ function localizeAdminNotice(
       return strings.grantOwnerSaved.replace('{email}', params[0])
     case 'ownerAlready':
       return strings.grantOwnerAlready.replace('{email}', params[0])
+    case 'creatorTransferred':
+      return strings.transferCreatorSaved.replace('{email}', params[0])
     case 'userDeleted':
       return `${strings.userDeleted} ${params[0]}`
     case 'orgWithPlanCreated':
@@ -1015,6 +1030,104 @@ function memberRoleLabel(
   if (role === 'viewer') return strings.roleViewer
   if (role === 'analyst') return strings.roleAnalyst
   return role
+}
+
+/** Batch 26.95: stored status / provider / report-type codes are
+ *  internal values; every Admin tab shows localized labels instead
+ *  of raw codes such as enterprise, pending, active or
+ *  pending_verification. Unknown values get a generic localized
+ *  label, never the raw code. */
+const ADMIN_STATUS_LABELS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: {
+    active: 'Đang hoạt động',
+    pending: 'Chờ thanh toán',
+    paid: 'Đã thanh toán',
+    failed: 'Thất bại',
+    superseded: 'Đã bị thay thế',
+    expired: 'Đã hết hạn',
+    cancelled: 'Đã hủy',
+    queued: 'Đang chờ chạy',
+    running: 'Đang chạy',
+    completed: 'Đã hoàn thành',
+    partially_completed: 'Hoàn thành một phần',
+    pending_verification: 'Chờ xác minh',
+    verified: 'Đã xác minh',
+    verification_failed: 'Xác minh thất bại',
+    suspended: 'Đã tạm ngưng',
+    archived: 'Đã lưu trữ',
+  },
+  en: {
+    active: 'Active',
+    pending: 'Awaiting payment',
+    paid: 'Paid',
+    failed: 'Failed',
+    superseded: 'Superseded',
+    expired: 'Expired',
+    cancelled: 'Cancelled',
+    queued: 'Queued',
+    running: 'Running',
+    completed: 'Completed',
+    partially_completed: 'Partially completed',
+    pending_verification: 'Pending verification',
+    verified: 'Verified',
+    verification_failed: 'Verification failed',
+    suspended: 'Suspended',
+    archived: 'Archived',
+  },
+}
+
+function adminStatusLabel(
+  status: string | null | undefined,
+  lang: 'vi' | 'en',
+): string {
+  if (!status) return '—'
+  return (
+    ADMIN_STATUS_LABELS[lang][status] ??
+    (lang === 'vi' ? 'Chưa rõ trạng thái' : 'Unknown status')
+  )
+}
+
+function providerLabel(provider: string, lang: 'vi' | 'en'): string {
+  if (provider === 'google') return 'Google'
+  if (provider === 'email')
+    return lang === 'vi' ? 'Email và mật khẩu' : 'Email and password'
+  return lang === 'vi' ? 'Cách khác' : 'Other'
+}
+
+const REPORT_TYPE_LABELS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: {
+    audit: 'Báo cáo kiểm toán',
+    dark_pattern_findings: 'Báo cáo phát hiện dark pattern',
+    customer_journey: 'Báo cáo hành trình khách hàng',
+    process_mining: 'Báo cáo khai phá quy trình',
+    risk_assessment: 'Báo cáo đánh giá rủi ro',
+    management_summary: 'Báo cáo tổng hợp quản lý',
+    improvement_progress: 'Báo cáo tiến triển cải thiện',
+    unified: 'Báo cáo tổng hợp',
+  },
+  en: {
+    audit: 'Website audit report',
+    dark_pattern_findings: 'Dark-pattern findings report',
+    customer_journey: 'Customer journey report',
+    process_mining: 'Process mining report',
+    risk_assessment: 'Risk assessment report',
+    management_summary: 'Management summary',
+    improvement_progress: 'Improvement progress report',
+    unified: 'Unified report',
+  },
+}
+
+function reportTypeLabel(type: string, lang: 'vi' | 'en'): string {
+  return REPORT_TYPE_LABELS[lang][type] ?? (lang === 'vi' ? 'Báo cáo' : 'Report')
+}
+
+const RISK_BAND_LABELS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: { low: 'thấp', medium: 'trung bình', high: 'cao', critical: 'nghiêm trọng' },
+  en: { low: 'low', medium: 'medium', high: 'high', critical: 'critical' },
+}
+
+function riskBandLabel(band: string, lang: 'vi' | 'en'): string {
+  return RISK_BAND_LABELS[lang][band] ?? band
 }
 
 /** Batch 26.75: the admin action log speaks human language. Every
@@ -1040,6 +1153,7 @@ const LOG_ACTION_KEYS: Record<string, string> = {
   'admin.platform_admin_revoked': 'logPlatformAdminRevoked',
   'admin.organization_deleted': 'logOrganizationDeleted',
   'admin.organization_owner_granted': 'logOrganizationOwnerGranted',
+  'admin.organization_creator_transferred': 'logOrganizationCreatorTransferred',
 }
 
 function logActionLabel(action: string, s: Record<string, string>): string {
@@ -1074,7 +1188,13 @@ function logPlanLabel(
   s: Record<string, string>,
 ): string {
   if (!code || code === 'unknown') return s.logUnknownPlan
-  return planNames.get(code) ?? code
+  const known: Record<string, string> = {
+    free: 'Free',
+    starter: 'Starter',
+    growth: 'Growth',
+    enterprise: 'Enterprise',
+  }
+  return planNames.get(code) ?? known[code] ?? code
 }
 
 function logValue(
@@ -1665,7 +1785,7 @@ export function AdminPage() {
       setUserOrgAssignError(null)
       const plan = (plansQuery.data ?? []).find((pl) => pl.code === planCode)
       setUserOrgAssignSaved(
-        `notice:planAssignedToOrg\n${orgName}\n${plan ? `${plan.name} (${plan.code})` : planCode}`,
+        `notice:planAssignedToOrg\n${orgName}\n${plan ? plan.name : logPlanLabel(planCode, logPlanNames, s)}`,
       )
       setUserOrgPlan((prev) => ({ ...prev, [orgId]: '' }))
       invalidateSubs()
@@ -1768,6 +1888,22 @@ export function AdminPage() {
       setOwnerGrantSaved(
         `notice:${granted.changed ? 'ownerGranted' : 'ownerAlready'}\n${granted.email}`,
       )
+      setOwnerEmail('')
+      invalidateOrgs()
+      void queryClient.invalidateQueries({ queryKey: ['admin-activity'] })
+    },
+    onError: (err) => {
+      setOwnerGrantError(toApiError(err).message)
+      setOwnerGrantSaved(null)
+    },
+  })
+
+  const transferCreatorMut = useMutation({
+    mutationFn: ({ orgId, email }: { orgId: string; email: string }) =>
+      adminApi.transferOrganizationCreator(orgId, email),
+    onSuccess: (transferred) => {
+      setOwnerGrantError(null)
+      setOwnerGrantSaved(`notice:creatorTransferred\n${transferred.email}`)
       setOwnerEmail('')
       invalidateOrgs()
       void queryClient.invalidateQueries({ queryKey: ['admin-activity'] })
@@ -1887,7 +2023,7 @@ export function AdminPage() {
         (p) => p.code === newOrgPlanCode,
       )
       setOrgWithPlanSaved(
-        `notice:orgWithPlanCreated\n${created.organization.name}\n${plan ? `${plan.name} (${plan.code})` : newOrgPlanCode}`,
+        `notice:orgWithPlanCreated\n${created.organization.name}\n${plan ? plan.name : logPlanLabel(newOrgPlanCode, logPlanNames, s)}`,
       )
       setNewOrgPlanCode('')
       invalidateUsers()
@@ -2097,7 +2233,7 @@ export function AdminPage() {
                         overviewQuery.data.active_subscriptions_by_plan,
                       ).map(([code, count]) => (
                         <li key={code} className="flex justify-between">
-                          <span>{code}</span>
+                          <span>{logPlanLabel(code, logPlanNames, s)}</span>
                           <span className="font-semibold">{count}</span>
                         </li>
                       ))}
@@ -2120,7 +2256,7 @@ export function AdminPage() {
                       ).map(([status, count]) => (
                         <li key={status} className="flex justify-between">
                           <Badge variant={statusVariant(status)}>
-                            {status}
+                            {adminStatusLabel(status, lang)}
                           </Badge>
                           <span className="font-semibold">{count}</span>
                         </li>
@@ -2256,7 +2392,7 @@ export function AdminPage() {
                               ) : null}
                             </TableCell>
                             <TableCell>{u.email}</TableCell>
-                            <TableCell>{u.provider}</TableCell>
+                            <TableCell>{providerLabel(u.provider, lang)}</TableCell>
                             <TableCell>{u.email_verified ? '✓' : '—'}</TableCell>
                             <TableCell>
                               {u.is_platform_admin ? (
@@ -2421,13 +2557,13 @@ export function AdminPage() {
                           <TableRow key={o.organization_id}>
                             <TableCell>{o.organization_name}</TableCell>
                             <TableCell>{memberRoleLabel(o.role, s)}</TableCell>
-                            <TableCell>{o.plan_code}</TableCell>
+                            <TableCell>{logPlanLabel(o.plan_code, logPlanNames, s)}</TableCell>
                             <TableCell>
                               {o.subscription_status ? (
                                 <Badge
                                   variant={statusVariant(o.subscription_status)}
                                 >
-                                  {o.subscription_status}
+                                  {adminStatusLabel(o.subscription_status, lang)}
                                 </Badge>
                               ) : (
                                 '—'
@@ -2452,7 +2588,7 @@ export function AdminPage() {
                                       .filter((pl) => pl.code !== 'free' && !pl.is_hidden)
                                       .map((pl) => (
                                         <SelectItem key={pl.code} value={pl.code}>
-                                          {pl.name} ({pl.code})
+                                          {pl.name}
                                         </SelectItem>
                                       ))}
                                   </SelectContent>
@@ -2550,7 +2686,7 @@ export function AdminPage() {
                               .filter((p) => p.code !== 'free' && !p.is_hidden)
                               .map((p) => (
                                 <SelectItem key={p.code} value={p.code}>
-                                  {p.name} ({p.code})
+                                  {p.name}
                                 </SelectItem>
                               ))}
                           </SelectContent>
@@ -2640,14 +2776,16 @@ export function AdminPage() {
                                 className="space-y-2 rounded-md border p-3"
                               >
                                 <h4 className="font-semibold">
-                                  {o.organization_name} — {o.plan_code}
+                                  {o.organization_name} —{' '}
+                                  {logPlanLabel(o.plan_code, logPlanNames, s)}
                                   {o.subscription_status
-                                    ? ` (${o.subscription_status})`
+                                    ? ` (${adminStatusLabel(o.subscription_status, lang)})`
                                     : ''}
                                 </h4>
                                 <CustomerActivity
                                   activity={o.activity}
                                   s={s}
+                                  lang={lang}
                                 />
                               </div>
                             ))
@@ -2710,7 +2848,6 @@ export function AdminPage() {
                                 <TableHeader>
                                   <TableRow>
                                     <TableHead>{s.organizations}</TableHead>
-                                    <TableHead>{s.slug}</TableHead>
                                     <TableHead>{s.members}</TableHead>
                                     <TableHead>{s.websitesCount}</TableHead>
                                     <TableHead>{s.plan}</TableHead>
@@ -2765,16 +2902,15 @@ export function AdminPage() {
                               {o.name}
                             </span>
                           </TableCell>
-                          <TableCell>{o.slug}</TableCell>
                           <TableCell>{o.members}</TableCell>
                           <TableCell>{o.websites}</TableCell>
-                          <TableCell>{o.plan_code}</TableCell>
+                          <TableCell>{logPlanLabel(o.plan_code, logPlanNames, s)}</TableCell>
                           <TableCell>
                             {o.subscription_status ? (
                               <Badge
                                 variant={statusVariant(o.subscription_status)}
                               >
-                                {o.subscription_status}
+                                {adminStatusLabel(o.subscription_status, lang)}
                               </Badge>
                             ) : (
                               '—'
@@ -2849,13 +2985,13 @@ export function AdminPage() {
                     </h3>
                     {orgDetailQuery.data.subscription_status ? (
                       <p className="text-sm text-muted-foreground">
-                        {orgDetailQuery.data.plan_code} ·{' '}
+                        {logPlanLabel(orgDetailQuery.data.plan_code, logPlanNames, s)} ·{' '}
                         <Badge
                           variant={statusVariant(
                             orgDetailQuery.data.subscription_status,
                           )}
                         >
-                          {orgDetailQuery.data.subscription_status}
+                          {adminStatusLabel(orgDetailQuery.data.subscription_status, lang)}
                         </Badge>{' '}
                         {orgDetailQuery.data.subscription_billing_period
                           ? orgDetailQuery.data.subscription_billing_period ===
@@ -2906,7 +3042,7 @@ export function AdminPage() {
                               .filter((p) => p.code !== 'free' && !p.is_hidden)
                               .map((p) => (
                                 <SelectItem key={p.code} value={p.code}>
-                                  {p.name} ({p.code})
+                                  {p.name}
                                 </SelectItem>
                               ))}
                           </SelectContent>
@@ -3015,6 +3151,28 @@ export function AdminPage() {
                       >
                         {grantOwnerMut.isPending ? s.saving : s.grantOwner}
                       </Button>
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={!ownerEmail.trim() || transferCreatorMut.isPending}
+                        onClick={() => {
+                          const email = ownerEmail.trim()
+                          if (
+                            window.confirm(
+                              s.transferCreatorConfirm
+                                .replace('{org}', orgDetailQuery.data.name)
+                                .replace('{email}', email),
+                            )
+                          ) {
+                            transferCreatorMut.mutate({
+                              orgId: orgDetailQuery.data.id,
+                              email,
+                            })
+                          }
+                        }}
+                      >
+                        {transferCreatorMut.isPending ? s.saving : s.transferCreator}
+                      </Button>
                     </div>
                     {ownerGrantError ? (
                       <p className="mt-2 text-sm text-destructive">
@@ -3049,7 +3207,7 @@ export function AdminPage() {
                               <TableCell className="break-all">{w.url}</TableCell>
                               <TableCell>
                                 <Badge variant={statusVariant(w.status)}>
-                                  {w.status}
+                                  {adminStatusLabel(w.status, lang)}
                                 </Badge>
                               </TableCell>
                             </TableRow>
@@ -3113,7 +3271,7 @@ export function AdminPage() {
                     <SelectItem value="all">{s.all}</SelectItem>
                     {(plansQuery.data ?? []).map((p) => (
                       <SelectItem key={p.code} value={p.code}>
-                        {p.code}
+                        {p.name}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -3207,13 +3365,13 @@ export function AdminPage() {
                               {sub.organization_name}
                             </span>
                           </TableCell>
-                          <TableCell>{sub.plan.code}</TableCell>
+                          <TableCell>{sub.plan.name}</TableCell>
                           <TableCell>
                             {sub.billing_period === 'yearly' ? s.yearly : s.monthly}
                           </TableCell>
                           <TableCell>
                             <Badge variant={statusVariant(sub.status)}>
-                              {sub.status}
+                              {adminStatusLabel(sub.status, lang)}
                             </Badge>
                           </TableCell>
                           <TableCell>{fmtDate(sub.created_at)}</TableCell>
@@ -3325,7 +3483,7 @@ export function AdminPage() {
                                               <TableCell>{w.name}</TableCell>
                                               <TableCell className="break-all">{w.url}</TableCell>
                                               <TableCell>
-                                                <Badge variant={statusVariant(w.status)}>{w.status}</Badge>
+                                                <Badge variant={statusVariant(w.status)}>{adminStatusLabel(w.status, lang)}</Badge>
                                               </TableCell>
                                             </TableRow>
                                           ))}
@@ -3380,7 +3538,7 @@ export function AdminPage() {
                                 )
                                 .map((p) => (
                                   <SelectItem key={p.code} value={p.code}>
-                                    {p.name} ({p.code})
+                                    {p.name}
                                   </SelectItem>
                                 ))}
                               </SelectContent>
@@ -3475,7 +3633,7 @@ export function AdminPage() {
                     <SelectItem value="all">{s.all}</SelectItem>
                     {['pending', 'paid', 'failed'].map((st) => (
                       <SelectItem key={st} value={st}>
-                        {st}
+                        {adminStatusLabel(st, lang)}
                       </SelectItem>
                     ))}
                   </SelectContent>
@@ -3507,11 +3665,11 @@ export function AdminPage() {
                             {o.txn_ref}
                           </TableCell>
                           <TableCell>{o.organization_name}</TableCell>
-                          <TableCell>{o.plan_code}</TableCell>
+                          <TableCell>{logPlanLabel(o.plan_code, logPlanNames, s)}</TableCell>
                           <TableCell>{fmtVnd(o.amount_vnd)}</TableCell>
                           <TableCell>
                             <Badge variant={statusVariant(o.status)}>
-                              {o.status}
+                              {adminStatusLabel(o.status, lang)}
                             </Badge>
                           </TableCell>
                           <TableCell>{fmtDate(o.paid_at)}</TableCell>
@@ -3720,7 +3878,7 @@ export function AdminPage() {
                     {plansQuery.data.map((p) => (
                       <TableRow key={p.id}>
                         <TableCell className="font-medium">
-                          {p.name} ({p.code})
+                          {p.name}
                           {p.is_featured ? (
                             <span className="ml-2 rounded-md bg-primary/10 px-2 py-0.5 text-[11px] font-bold text-primary">
                               {s.featuredPlan}
