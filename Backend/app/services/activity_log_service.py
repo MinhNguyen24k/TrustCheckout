@@ -142,6 +142,83 @@ _REC_STATUS_LABELS: dict[str, dict[str, str]] = {
 }
 
 
+
+# Batch 26.93: localized labels for values that used to leak into
+# the activity-log summary as raw codes (report types, roles,
+# finding statuses, settings field names).
+_REPORT_TYPE_LABELS: dict[str, dict[str, str]] = {
+    "vi": {
+        "audit": "kiểm toán",
+        "dark_pattern_findings": "phát hiện dark pattern",
+        "customer_journey": "hành trình khách hàng",
+        "process_mining": "khai phá quy trình",
+        "risk_assessment": "đánh giá rủi ro",
+        "management_summary": "tổng hợp quản lý",
+        "improvement_progress": "tiến triển cải thiện",
+        "unified": "tổng hợp",
+    },
+    "en": {
+        "audit": "audit",
+        "dark_pattern_findings": "dark pattern findings",
+        "customer_journey": "customer journey",
+        "process_mining": "process mining",
+        "risk_assessment": "risk assessment",
+        "management_summary": "management summary",
+        "improvement_progress": "improvement progress",
+        "unified": "unified",
+    },
+}
+
+_ROLE_LABELS: dict[str, dict[str, str]] = {
+    "vi": {
+        "owner": "Chủ tổ chức",
+        "admin": "Quản trị viên",
+        "viewer": "Chỉ xem",
+        "analyst": "Phân tích (cũ)",
+    },
+    "en": {
+        "owner": "Owner",
+        "admin": "Administrator",
+        "viewer": "Viewer",
+        "analyst": "Analyst (legacy)",
+    },
+}
+
+_FINDING_STATUS_LABELS: dict[str, dict[str, str]] = {
+    "vi": {
+        "unreviewed": "chưa xem xét",
+        "confirmed": "đã xác nhận",
+        "dismissed": "đã bác bỏ",
+        "false_positive": "báo sai",
+    },
+    "en": {
+        "unreviewed": "unreviewed",
+        "confirmed": "confirmed",
+        "dismissed": "dismissed",
+        "false_positive": "false positive",
+    },
+}
+
+_SETTINGS_FIELD_LABELS: dict[str, dict[str, str]] = {
+    "vi": {
+        "timezone": "múi giờ",
+        "session_timeout_minutes": "khoảng ngắt phiên hành trình",
+        "default_language": "ngôn ngữ mặc định",
+        "notify_audit_completed": "thông báo kiểm toán hoàn thành",
+        "notify_risk_computed": "thông báo đã tính điểm rủi ro",
+        "notify_recommendation_approved": "thông báo khuyến nghị được phê duyệt",
+    },
+    "en": {
+        "timezone": "timezone",
+        "session_timeout_minutes": "journey session gap",
+        "default_language": "default language",
+        "notify_audit_completed": "audit-completed notification",
+        "notify_risk_computed": "risk-computed notification",
+        "notify_recommendation_approved": "recommendation-approved notification",
+    },
+}
+
+
 def _short_id(value: uuid.UUID | None) -> str:
     return str(value)[:8] if value is not None else "—"
 
@@ -222,48 +299,68 @@ def _summary(action: str, detail: dict) -> dict[str, str] | None:
                 f"({cancelled} cancelled, {rejected} rejected)"
             ),
         }
-    if action == ACTION_REPORT_GENERATED:
-        report_type = detail.get("report_type") or "—"
-        return {
-            "vi": f"Đã tạo báo cáo {report_type}",
-            "en": f"Generated report {report_type}",
-        }
+    if action in (ACTION_REPORT_GENERATED, ACTION_REPORT_DELETED):
+        report_type = str(detail.get("report_type") or "")
+        title = str(detail.get("title") or "")
+        out = {}
+        for lang in ("vi", "en"):
+            type_label = _REPORT_TYPE_LABELS[lang].get(report_type, report_type)
+            if action == ACTION_REPORT_DELETED:
+                text = (
+                    f"Đã xóa báo cáo {type_label}"
+                    if lang == "vi"
+                    else f"Deleted {type_label} report"
+                )
+                if title:
+                    text = f"{text}: {title}"
+            else:
+                text = (
+                    f"Đã tạo báo cáo {type_label}"
+                    if lang == "vi"
+                    else f"Generated {type_label} report"
+                )
+            out[lang] = text
+        return out
     if action == ACTION_MEMBER_ADDED:
         email = detail.get("email") or "—"
-        role = detail.get("role") or "—"
+        role = str(detail.get("role") or "")
         return {
-            "vi": f"Thêm thành viên {email} ({role})",
-            "en": f"Added member {email} ({role})",
+            "vi": f"Thêm thành viên {email} ({_ROLE_LABELS['vi'].get(role, role)})",
+            "en": f"Added member {email} ({_ROLE_LABELS['en'].get(role, role)})",
         }
     if action == ACTION_MEMBER_ROLE_CHANGED:
-        role = detail.get("role") or "—"
+        role = str(detail.get("role") or "")
         return {
-            "vi": f"Đổi vai trò thành {role}",
-            "en": f"Changed role to {role}",
+            "vi": f"Đổi vai trò thành {_ROLE_LABELS['vi'].get(role, role)}",
+            "en": f"Changed role to {_ROLE_LABELS['en'].get(role, role)}",
         }
     if action == ACTION_MEMBER_REMOVED:
-        role = detail.get("role")
+        role = str(detail.get("role") or "")
         if role:
             return {
-                "vi": f"Xóa thành viên (vai trò: {role})",
-                "en": f"Removed member (role: {role})",
+                "vi": f"Xóa thành viên (vai trò: {_ROLE_LABELS['vi'].get(role, role)})",
+                "en": f"Removed member (role: {_ROLE_LABELS['en'].get(role, role)})",
             }
         return {"vi": "Xóa thành viên", "en": "Removed member"}
     if action == ACTION_SETTINGS_UPDATED:
         changed = detail.get("changed") or {}
-        keys = ", ".join(sorted(str(k) for k in changed)) if isinstance(changed, dict) else ""
-        if keys:
+        fields = sorted(str(k) for k in changed) if isinstance(changed, dict) else []
+        if fields:
             return {
-                "vi": f"Cập nhật cài đặt: {keys}",
-                "en": f"Updated settings: {keys}",
+                "vi": "Cập nhật cài đặt: "
+                + ", ".join(_SETTINGS_FIELD_LABELS["vi"].get(f, f) for f in fields),
+                "en": "Updated settings: "
+                + ", ".join(_SETTINGS_FIELD_LABELS["en"].get(f, f) for f in fields),
             }
         return {"vi": "Cập nhật cài đặt", "en": "Updated settings"}
     if action == ACTION_FINDING_REVIEWED:
         rule_id = detail.get("rule_id") or "—"
-        status = detail.get("status") or "—"
+        status = str(detail.get("status") or "")
         return {
-            "vi": f"Đánh giá phát hiện {rule_id}: {status}",
-            "en": f"Reviewed finding {rule_id}: {status}",
+            "vi": f"Đánh giá phát hiện {rule_id}: "
+            f"{_FINDING_STATUS_LABELS['vi'].get(status, status)}",
+            "en": f"Reviewed finding {rule_id}: "
+            f"{_FINDING_STATUS_LABELS['en'].get(status, status)}",
         }
     if action == ACTION_PAYMENT_COMPLETED:
         amount = detail.get("amount_vnd")

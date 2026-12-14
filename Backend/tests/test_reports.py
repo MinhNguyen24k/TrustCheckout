@@ -1446,3 +1446,8 @@ def test_delete_report_owner_only_and_logged(client):
     assert log.status_code == 200, log.text
     actions = [item["action"] for item in log.json()["items"]]
     assert "report.deleted" in actions
+    # Batch 26.93: the deletion entry carries a readable summary,
+    # so the Settings page never falls back to raw detail JSON.
+    deleted = next(i for i in log.json()["items"] if i["action"] == "report.deleted")
+    assert deleted["summary"]["vi"].startswith("Đã xóa báo cáo tổng hợp")
+    assert deleted["summary"]["en"].startswith("Deleted unified report")

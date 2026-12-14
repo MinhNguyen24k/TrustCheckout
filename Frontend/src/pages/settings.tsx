@@ -51,14 +51,14 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
       'Khoảng cách tối đa giữa 2 sự kiện liên tiếp trong cùng một phiên khách hàng; vượt quá thì tính thành phiên mới. Không ảnh hưởng đến việc đăng nhập.',
     language: 'Ngôn ngữ mặc định',
     notifications: 'Thông báo qua email',
-    notifyAudit: 'Audit hoàn thành',
+    notifyAudit: 'Kiểm toán hoàn thành',
     notifyAuditDesc: 'Gửi email cho mọi thành viên khi một cuộc kiểm toán hoàn thành.',
     notifyRisk: 'Đã tính điểm rủi ro',
     notifyRiskDesc: 'Gửi email cho mọi thành viên khi tính xong điểm rủi ro.',
     notifyRec: 'Khuyến nghị được phê duyệt',
     notifyRecDesc: 'Gửi email cho mọi thành viên khi một khuyến nghị được phê duyệt.',
     noEmailNote:
-      'Email chỉ được gửi khi đã cấu hình SMTP; nếu chưa cấu hình thì lựa chọn chỉ được lưu lại.',
+      'Email được gửi ngay khi sự kiện xảy ra, nếu dịch vụ email đã được cấu hình trên máy chủ; nếu chưa, lựa chọn chỉ được lưu lại.',
     save: 'Lưu cài đặt',
     saved: 'Đã lưu cài đặt.',
     roles: 'Vai trò & quyền',
@@ -111,7 +111,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     notifyRec: 'Recommendation approved',
     notifyRecDesc: 'Email all members when a recommendation is approved.',
     noEmailNote:
-      'Emails are sent only when SMTP is configured; otherwise the choice is only saved.',
+      'Emails are sent as soon as the event happens, if the email service is configured on the server; otherwise the choice is only saved.',
     save: 'Save settings',
     saved: 'Settings saved.',
     roles: 'Roles & permissions',
@@ -194,6 +194,88 @@ const ROLE_DESCRIPTIONS: Record<'vi' | 'en', Record<string, string>> = {
     viewer: 'Read-only; cannot change data.',
     analyst: 'Legacy role, no longer assignable.',
   },
+}
+
+
+/** Batch 26.93: activity-log action / entity codes are internal
+ *  values; the Settings page shows localized labels instead of
+ *  raw codes such as report.generated. Filter values sent to the
+ *  API stay the stored codes. */
+const ACTION_LABELS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: {
+    'audit.created': 'Tạo kiểm toán',
+    'browser_scan.created': 'Quét bằng trình duyệt',
+    'finding.reviewed': 'Đánh giá phát hiện',
+    'risk.computed': 'Tính điểm rủi ro',
+    'recommendation.status_changed': 'Đổi trạng thái khuyến nghị',
+    'recommendation.deleted': 'Xóa khuyến nghị',
+    'recommendation.cleanup': 'Dọn khuyến nghị cũ',
+    'report.generated': 'Tạo báo cáo',
+    'report.deleted': 'Xóa báo cáo',
+    'settings.updated': 'Cập nhật cài đặt',
+    'member.added': 'Thêm thành viên',
+    'member.role_changed': 'Đổi vai trò thành viên',
+    'member.removed': 'Xóa thành viên',
+    'payment.completed': 'Thanh toán hoàn tất',
+    'subscription.changed': 'Đổi gói dịch vụ',
+  },
+  en: {
+    'audit.created': 'Audit created',
+    'browser_scan.created': 'Browser scan',
+    'finding.reviewed': 'Finding reviewed',
+    'risk.computed': 'Risk computed',
+    'recommendation.status_changed': 'Recommendation status changed',
+    'recommendation.deleted': 'Recommendation deleted',
+    'recommendation.cleanup': 'Old recommendations cleaned up',
+    'report.generated': 'Report generated',
+    'report.deleted': 'Report deleted',
+    'settings.updated': 'Settings updated',
+    'member.added': 'Member added',
+    'member.role_changed': 'Member role changed',
+    'member.removed': 'Member removed',
+    'payment.completed': 'Payment completed',
+    'subscription.changed': 'Subscription changed',
+  },
+}
+
+const ENTITY_LABELS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: {
+    audit_job: 'Kiểm toán',
+    detection_run: 'Lượt quét',
+    finding: 'Phát hiện',
+    risk_assessment: 'Đánh giá rủi ro',
+    recommendation: 'Khuyến nghị',
+    report: 'Báo cáo',
+    organization_settings: 'Cài đặt tổ chức',
+    organization: 'Tổ chức',
+    organization_member: 'Thành viên',
+    payment_order: 'Đơn thanh toán',
+    subscription: 'Gói dịch vụ',
+    website: 'Website',
+  },
+  en: {
+    audit_job: 'Audit',
+    detection_run: 'Scan',
+    finding: 'Finding',
+    risk_assessment: 'Risk assessment',
+    recommendation: 'Recommendation',
+    report: 'Report',
+    organization_settings: 'Organization settings',
+    organization: 'Organization',
+    organization_member: 'Member',
+    payment_order: 'Payment order',
+    subscription: 'Subscription',
+    website: 'Website',
+  },
+}
+
+function actionLabel(lang: 'vi' | 'en', action: string): string {
+  return ACTION_LABELS[lang][action] ?? action
+}
+
+function entityLabel(lang: 'vi' | 'en', entityType: string | null | undefined): string {
+  if (!entityType) return ''
+  return ENTITY_LABELS[lang][entityType] ?? entityType
 }
 
 function roleLabel(lang: 'vi' | 'en', role: string): string {
@@ -759,25 +841,47 @@ export function SettingsPage() {
           <div className="flex flex-wrap gap-3">
             <div className="w-56 max-w-full space-y-1">
               <Label>{s.actionFilter}</Label>
-              <Input
-                value={actionFilter}
-                onChange={(e) => {
-                  setActionFilter(e.target.value)
+              <Select
+                value={actionFilter || 'all'}
+                onValueChange={(v) => {
+                  setActionFilter(v === 'all' ? '' : v)
                   setLogPage(1)
                 }}
-                placeholder={s.all}
-              />
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{s.all}</SelectItem>
+                  {Object.keys(ACTION_LABELS[lang]).map((code) => (
+                    <SelectItem key={code} value={code}>
+                      {actionLabel(lang, code)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
             <div className="w-56 max-w-full space-y-1">
               <Label>{s.entityFilter}</Label>
-              <Input
-                value={entityFilter}
-                onChange={(e) => {
-                  setEntityFilter(e.target.value)
+              <Select
+                value={entityFilter || 'all'}
+                onValueChange={(v) => {
+                  setEntityFilter(v === 'all' ? '' : v)
                   setLogPage(1)
                 }}
-                placeholder={s.all}
-              />
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">{s.all}</SelectItem>
+                  {Object.keys(ENTITY_LABELS[lang]).map((code) => (
+                    <SelectItem key={code} value={code}>
+                      {entityLabel(lang, code)}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </div>
           </div>
           {logQuery.isLoading ? (
@@ -804,11 +908,11 @@ export function SettingsPage() {
                 <TableBody>
                   {logItems.map((e) => (
                     <TableRow key={e.id}>
-                      <TableCell className="font-mono text-xs">{e.action}</TableCell>
+                      <TableCell>{actionLabel(lang, e.action)}</TableCell>
                       <TableCell title={e.entity_id ?? ''}>
                         <div className="font-medium">{e.object_label ?? e.entity_type ?? '—'}</div>
                         <div className="text-xs text-muted-foreground">
-                          {e.entity_type ?? ''}
+                          {entityLabel(lang, e.entity_type)}
                         </div>
                       </TableCell>
                       <TableCell title={e.actor_id ?? ''}>
@@ -819,12 +923,8 @@ export function SettingsPage() {
                           <div className="text-xs text-muted-foreground">{e.actor_email}</div>
                         ) : null}
                       </TableCell>
-                      <TableCell
-                        className="max-w-xs truncate text-xs"
-                        title={e.detail ? JSON.stringify(e.detail) : ''}
-                      >
-                        {e.summary?.[lang] ??
-                          (e.detail ? JSON.stringify(e.detail) : '—')}
+                      <TableCell className="max-w-xs text-xs">
+                        {e.summary?.[lang] ?? '—'}
                       </TableCell>
                       <TableCell>{fmtDate(e.created_at, timeZone)}</TableCell>
                     </TableRow>

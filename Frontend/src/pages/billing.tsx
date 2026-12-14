@@ -66,18 +66,22 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     noOrders: 'Chưa có đơn hàng nào.',
     cancel: 'Hủy gói (hết chu kỳ)',
     cancelling: 'Đang hủy…',
-    cancelConfirm: 'Hủy gói sẽ có hiệu lực khi hết chu kỳ hiện tại (cancel_at_period_end). Bạn có chắc chắn?',
+    cancelConfirm: 'Hủy gói sẽ có hiệu lực khi hết chu kỳ hiện tại. Bạn có chắc chắn?',
+    cancelAtPeriodEnd: 'Sẽ hủy khi hết chu kỳ',
+    start: 'Bắt đầu',
+    end: 'Kết thúc',
+    price: 'Giá',
     confirmChangeTitle: 'Xác nhận đổi gói',
     confirmChangeBody:
-      'Đổi gói sẽ thay thế gói hiện tại; gói cũ chuyển thành Superseded. Mua lại cùng gói, cùng kỳ sẽ gia hạn theo kỳ đó (1 tháng hoặc 12 tháng).',
+      'Đổi gói sẽ thay thế gói hiện tại; gói cũ sẽ bị thay thế. Mua lại cùng gói, cùng kỳ sẽ gia hạn theo kỳ đó (1 tháng hoặc 12 tháng).',
     confirmPeriodBody:
-      'Đổi kỳ hạn sẽ thay thế gói hiện tại; gói cũ chuyển thành Superseded. Mua lại cùng gói, cùng kỳ sẽ gia hạn theo kỳ đó (1 tháng hoặc 12 tháng).',
+      'Đổi kỳ hạn sẽ thay thế gói hiện tại; gói cũ sẽ bị thay thế. Mua lại cùng gói, cùng kỳ sẽ gia hạn theo kỳ đó (1 tháng hoặc 12 tháng).',
     confirm: 'Xác nhận',
     sepayNotConfigured:
       'SePay chưa được cấu hình trên máy chủ (sepay_not_configured): cần đặt SEPAY_WEBHOOK_SECRET, SEPAY_BANK_CODE, SEPAY_BANK_NAME, SEPAY_ACCOUNT_NUMBER và SEPAY_ACCOUNT_HOLDER.',
     samePlan: 'Mua lại cùng gói, cùng kỳ = gia hạn theo kỳ đó (1 tháng hoặc 12 tháng).',
-    diffPlan: 'Đổi gói hoặc đổi kỳ = thay thế gói hiện tại (gói cũ thành Superseded).',
-    renewalNote: 'Một tài khoản chỉ có một gói đang hoạt động.',
+    diffPlan: 'Đổi gói hoặc đổi kỳ = thay thế gói hiện tại (gói cũ bị thay thế).',
+    renewalNote: 'Một tổ chức chỉ có một gói đang hoạt động.',
     txnRef: 'Mã giao dịch',
     provider: 'Cổng',
     amount: 'Số tiền',
@@ -114,7 +118,11 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     noOrders: 'No orders yet.',
     cancel: 'Cancel subscription (at period end)',
     cancelling: 'Cancelling…',
-    cancelConfirm: 'Cancelling takes effect at the end of the current period (cancel_at_period_end). Are you sure?',
+    cancelConfirm: 'Cancelling takes effect at the end of the current period. Are you sure?',
+    cancelAtPeriodEnd: 'Cancels at period end',
+    start: 'Start',
+    end: 'End',
+    price: 'Price',
     confirmChangeTitle: 'Confirm plan change',
     confirmChangeBody:
       'Changing plan replaces the current subscription; the old one becomes Superseded. Buying the same plan in the same period renews it for that period (1 month or 12 months).',
@@ -125,7 +133,7 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
       'SePay is not configured on the server (sepay_not_configured): SEPAY_WEBHOOK_SECRET, SEPAY_BANK_CODE, SEPAY_BANK_NAME, SEPAY_ACCOUNT_NUMBER and SEPAY_ACCOUNT_HOLDER must be set.',
     samePlan: 'Buying the same plan in the same period = renewal for that period (1 month or 12 months).',
     diffPlan: 'Switching plans or periods = replaces the current one (old becomes Superseded).',
-    renewalNote: 'One account has only one active subscription.',
+    renewalNote: 'One organization has only one active subscription.',
     txnRef: 'Transaction ref',
     provider: 'Provider',
     amount: 'Amount',
@@ -133,6 +141,28 @@ const STRINGS: Record<'vi' | 'en', Record<string, string>> = {
     subscriptionStatus: 'Subscription status',
     paidAt: 'Paid at',
   },
+}
+
+
+const SUBSCRIPTION_STATUS_LABELS: Record<'vi' | 'en', Record<string, string>> = {
+  vi: {
+    active: 'Đang hoạt động',
+    pending: 'Đang chờ',
+    cancelled: 'Đã hủy',
+    expired: 'Đã hết hạn',
+    superseded: 'Đã bị thay thế',
+  },
+  en: {
+    active: 'Active',
+    pending: 'Pending',
+    cancelled: 'Cancelled',
+    expired: 'Expired',
+    superseded: 'Superseded',
+  },
+}
+
+function subscriptionStatusLabel(lang: 'vi' | 'en', status: string): string {
+  return SUBSCRIPTION_STATUS_LABELS[lang][status] ?? status
 }
 
 export function BillingPage() {
@@ -287,10 +317,10 @@ export function BillingPage() {
                     {subscription.plan.name}
                   </span>
                   <Badge variant={statusVariant(subscription.status)}>
-                    {subscription.status}
+                    {subscriptionStatusLabel(lang, subscription.status)}
                   </Badge>
                   {subscription.cancel_at_period_end ? (
-                    <Badge variant="warning">cancel_at_period_end</Badge>
+                    <Badge variant="warning">{s.cancelAtPeriodEnd}</Badge>
                   ) : null}
                 </div>
                 <dl className="space-y-1 text-sm">
@@ -301,15 +331,15 @@ export function BillingPage() {
                     </dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-muted-foreground">Start</dt>
+                    <dt className="text-muted-foreground">{s.start}</dt>
                     <dd>{fmtDate(subscription.start_at, timeZone)}</dd>
                   </div>
                   <div className="flex justify-between gap-4">
-                    <dt className="text-muted-foreground">End</dt>
+                    <dt className="text-muted-foreground">{s.end}</dt>
                     <dd>{fmtDate(subscription.end_at, timeZone)}</dd>
                   </div>
                   <div className="flex flex-wrap justify-between gap-x-4 gap-y-1">
-                    <dt className="min-w-0 text-muted-foreground">Price</dt>
+                    <dt className="min-w-0 text-muted-foreground">{s.price}</dt>
                     <dd className="shrink-0 whitespace-nowrap text-right">
                       {fmtVnd(
                         subscription.billing_period === 'yearly'

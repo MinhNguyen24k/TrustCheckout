@@ -364,8 +364,8 @@ def test_activity_log_entries_carry_actor_object_label_and_summary(client, monke
     assert added["actor_name"] == "Test User"
     assert added["actor_email"] == owner_email
     assert member_email in (added["object_label"] or "")
-    assert added["summary"]["vi"] == f"Thêm thành viên {member_email} (viewer)"
-    assert added["summary"]["en"] == f"Added member {member_email} (viewer)"
+    assert added["summary"]["vi"] == f"Thêm thành viên {member_email} (Chỉ xem)"
+    assert added["summary"]["en"] == f"Added member {member_email} (Viewer)"
 
     computed = entries["risk.computed"]
     assert computed["actor_email"] == owner_email
