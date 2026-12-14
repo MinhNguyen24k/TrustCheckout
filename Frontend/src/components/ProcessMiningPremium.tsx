@@ -1076,6 +1076,16 @@ export function ProcessMiningPremium({
           : label === 'low'
             ? s.priorityLow
             : s.severityUnknown.replace(/^[^:]+: /, '')
+  /* Batch 26.85: priority_score is already on a 0-100 scale.
+   * The old display multiplied scores <= 1 by 100, so a genuinely
+   * tiny score such as 0.77 (1 of 91 cases skipping a step)
+   * rendered as "77" beside a Low label. Show small scores with
+   * one decimal instead of rescaling them. */
+  const formatPriorityScore = (score: number) =>
+    new Intl.NumberFormat(lang === 'en' ? 'en-US' : 'vi-VN', {
+      minimumFractionDigits: score < 10 ? 1 : 0,
+      maximumFractionDigits: score < 10 ? 1 : 0,
+    }).format(score)
   const evidenceRows = (
     evidence: Record<string, number | null>,
   ): { label: string; value: string }[] => {
@@ -1491,11 +1501,7 @@ export function ProcessMiningPremium({
           .replace('{label}', priorityLabel(issue.priority_label))
           .replace(
             '{score}',
-            String(
-              issue.priority_score <= 1
-                ? Math.round(issue.priority_score * 100)
-                : Math.round(issue.priority_score),
-            ),
+            formatPriorityScore(issue.priority_score),
           )}
       </Badge>
     </>

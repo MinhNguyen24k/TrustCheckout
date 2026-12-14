@@ -101,13 +101,110 @@ function isAuthEndpoint(url: string | undefined): boolean {
   return AUTH_ENDPOINTS.some((p) => path === p || path.endsWith(p))
 }
 
-type RetryableConfig = InternalAxiosRequestConfig & { _retried?: boolean }
+type RetryableConfig = InternalAxiosRequestConfig & {
+  _retried?: boolean
+  _skipAuthRefresh?: boolean
+}
+
+/* Batch 26.84 — Render's free instance can take far longer than
+ * the normal 15s request timeout to wake up. Auth calls therefore
+ * wait up to 60s, and a refresh that fails only because the
+ * server is waking / unreachable (no response, timeout, or a
+ * gateway 502/503/504) is retried with backoff instead of
+ * treating the user as logged out. A real 401 from the refresh
+ * endpoint (invalid/expired/revoked token) is never retried. */
+export const AUTH_TIMEOUT_MS = 60_000
+const AUTH_REFRESHED_AT_KEY = 'tc-auth-refreshed-at'
+
+const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+export function isTransientApiError(err: unknown): boolean {
+  if (err instanceof ApiError) {
+    return err.status === 0 || [502, 503, 504].includes(err.status)
+  }
+  if (err instanceof AxiosError) {
+    return !err.response || [502, 503, 504].includes(err.response.status)
+  }
+  return false
+}
+
+export function apiErrorStatus(err: unknown): number {
+  if (err instanceof ApiError) return err.status
+  if (err instanceof AxiosError) return err.response?.status ?? 0
+  return 0
+}
+
+function markAuthRefreshed() {
+  try {
+    localStorage.setItem(AUTH_REFRESHED_AT_KEY, String(Date.now()))
+  } catch {
+    /* storage unavailable — refresh still works per tab */
+  }
+}
+
+function lastAuthRefreshAt(): number {
+  try {
+    return Number(localStorage.getItem(AUTH_REFRESHED_AT_KEY) ?? 0) || 0
+  } catch {
+    return 0
+  }
+}
+
+async function postRefreshWithRetry(): Promise<void> {
+  let lastError: unknown
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    try {
+      await api.post('/auth/refresh', undefined, { timeout: AUTH_TIMEOUT_MS })
+      markAuthRefreshed()
+      return
+    } catch (err) {
+      lastError = err
+      if (!isTransientApiError(err) || attempt === 2) throw err
+      await delay(attempt === 0 ? 1_000 : 3_000)
+    }
+  }
+  throw lastError
+}
+
+async function refreshUnderLock(mode: 'recover' | 'proactive'): Promise<void> {
+  const run = async () => {
+    if (mode === 'proactive' && Date.now() - lastAuthRefreshAt() < 10 * 60_000) {
+      return
+    }
+    if (mode === 'recover') {
+      /* Another tab may have rotated the refresh token while this
+       * tab waited for the lock; the shared cookie is then already
+       * fresh, so rotating again would needlessly revoke it. If
+       * /auth/me succeeds, there is nothing left to refresh. The
+       * skip flag prevents this probe from recursing into the
+       * interceptor that is waiting on this very refresh. */
+      try {
+        await api.get('/auth/me', {
+          timeout: AUTH_TIMEOUT_MS,
+          _skipAuthRefresh: true,
+        } as RetryableConfig)
+        return
+      } catch {
+        /* access token really is expired/invalid — refresh below */
+      }
+    }
+    await postRefreshWithRetry()
+  }
+  /* Serialize refresh across tabs: refresh tokens rotate and the
+   * old one is revoked, so two tabs refreshing at once used to
+   * make one of them fail with 401 and bounce to the login page. */
+  if (typeof navigator !== 'undefined' && 'locks' in navigator) {
+    await navigator.locks.request('trustcheckout-auth-refresh', run)
+  } else {
+    await run()
+  }
+}
 
 let refreshPromise: Promise<void> | null = null
 
-function refreshAccessToken(): Promise<void> {
+function refreshAccessToken(mode: 'recover' | 'proactive' = 'recover'): Promise<void> {
   if (!refreshPromise) {
-    const attempt = api.post('/auth/refresh').then(() => undefined)
+    const attempt = refreshUnderLock(mode)
     refreshPromise = attempt
     // Clear the shared promise once it settles, so the next 401
     // starts a fresh refresh instead of reusing a stale one. The
@@ -121,6 +218,14 @@ function refreshAccessToken(): Promise<void> {
   return refreshPromise
 }
 
+/** Proactive session renewal (batch 26.84): called on a timer
+ * while the user is signed in, before the 15-minute access token
+ * expires, so an idle tab never discovers an expired session on
+ * its next click. Skips when another tab refreshed recently. */
+export function refreshSessionProactively(): Promise<void> {
+  return refreshAccessToken('proactive')
+}
+
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
@@ -128,6 +233,7 @@ api.interceptors.response.use(
     if (
       !config ||
       config._retried ||
+      config._skipAuthRefresh ||
       error.response?.status !== 401 ||
       isAuthEndpoint(config.url)
     ) {
@@ -136,8 +242,12 @@ api.interceptors.response.use(
     config._retried = true
     try {
       await refreshAccessToken()
-    } catch {
-      return Promise.reject(error)
+    } catch (refreshError) {
+      /* If the refresh itself failed transiently (server waking
+       * up), surface that failure — not the original 401 — so
+       * callers retry the request instead of logging the user
+       * out over a cold start. */
+      return Promise.reject(isTransientApiError(refreshError) ? refreshError : error)
     }
     return api.request(config)
   },
@@ -156,8 +266,12 @@ export class ApiError extends Error {
 export function toApiError(err: unknown): ApiError {
   if (err instanceof AxiosError) {
     if (err.code === 'ECONNABORTED') {
+      const lang =
+        typeof localStorage !== 'undefined' ? localStorage.getItem('tc-lang') : null
       return new ApiError(
-        'Request timed out — the server did not respond within 15 seconds',
+        lang === 'en'
+          ? 'The server is taking a long time to respond. Please try again in a moment.'
+          : 'Máy chủ phản hồi chậm. Bạn thử lại sau ít phút nhé.',
         0,
         'timeout',
       )
@@ -207,14 +321,24 @@ export const authApi = {
   resetPassword: (token: string, password: string) =>
     req<{ user: User }>(() => api.post('/auth/reset-password', { token, password })),
   login: (body: { email: string; password: string }) =>
-    req<{ user: User }>(() => api.post('/auth/login', body)),
+    req<{ user: User }>(async () => {
+      const res = await api.post('/auth/login', body, { timeout: AUTH_TIMEOUT_MS })
+      markAuthRefreshed()
+      return res
+    }),
   loginGoogle: (idToken: string) =>
-    req<{ user: User }>(() =>
-      api.post('/auth/google', { id_token: idToken }),
-    ),
+    req<{ user: User }>(async () => {
+      const res = await api.post(
+        '/auth/google',
+        { id_token: idToken },
+        { timeout: AUTH_TIMEOUT_MS },
+      )
+      markAuthRefreshed()
+      return res
+    }),
   logout: () => req(() => api.post('/auth/logout')),
   logoutAll: () => req(() => api.post('/auth/logout-all')),
-  me: () => req<User>(() => api.get('/auth/me')),
+  me: () => req<User>(() => api.get('/auth/me', { timeout: AUTH_TIMEOUT_MS })),
 }
 
 /* ---------------- Organizations ---------------- */

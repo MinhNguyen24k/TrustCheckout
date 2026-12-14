@@ -5,6 +5,7 @@ import { AppLayout } from './components/layout'
 import { LoadingState } from './components/common'
 import { ErrorBoundary } from './components/ErrorBoundary'
 import { AuthProvider, OrgProvider, useAuth } from './lib/auth'
+import { isTransientApiError } from './lib/api'
 import { LangProvider } from './lib/i18n'
 import { ThemeProvider } from './lib/theme'
 
@@ -73,7 +74,18 @@ const WebsitesPage = lazy(() =>
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { retry: 1, staleTime: 30_000 },
+    queries: {
+      /* Batch 26.84: a waking free-tier backend can outlast the
+       * 15s request timeout several times in a row. Transient
+       * failures (timeout / no response / gateway errors) retry
+       * up to 3 times with backoff so the page recovers by
+       * itself instead of showing a manual "Thử lại" error;
+       * real errors keep the previous single retry. */
+      retry: (failureCount, error) =>
+        isTransientApiError(error) ? failureCount < 3 : failureCount < 1,
+      retryDelay: (attempt) => Math.min(1_000 * 2 ** attempt, 8_000),
+      staleTime: 30_000,
+    },
   },
 })
 

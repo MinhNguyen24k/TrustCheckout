@@ -7,7 +7,7 @@ import {
   type ReactNode,
 } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { authApi, orgApi } from './api'
+import { apiErrorStatus, authApi, isTransientApiError, orgApi, refreshSessionProactively } from './api'
 import type { Organization, User } from './types'
 
 interface AuthCtx {
@@ -33,8 +33,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     try {
       const me = await authApi.me()
       setUser(me)
-    } catch {
-      setUser(null)
+    } catch (err) {
+      /* Batch 26.84: only a real auth rejection means logged out.
+       * A transient failure (backend waking up) must not bounce a
+       * signed-in user to the login page — keep the current user
+       * and let the next request / proactive renewal recover. On
+       * first load there is no user yet, so fall through to null. */
+      if (!isTransientApiError(err)) setUser(null)
+      else if (apiErrorStatus(err) === 401) setUser(null)
     } finally {
       setLoading(false)
     }
@@ -43,6 +49,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void refresh()
   }, [refresh])
+
+  /* Batch 26.84: renew the 15-minute access token proactively
+   * every 12 minutes while signed in (and when the tab becomes
+   * visible again after sleep), instead of discovering the
+   * expiry on the next click. Transient failures are ignored —
+   * the next tick retries; a real 401 ends the session. */
+  useEffect(() => {
+    if (!user) return
+    let cancelled = false
+    const renew = () => {
+      refreshSessionProactively().catch((err) => {
+        if (!cancelled && apiErrorStatus(err) === 401) {
+          setUser(null)
+        }
+      })
+    }
+    const timer = window.setInterval(renew, 12 * 60_000)
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') renew()
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+    }
+  }, [user])
 
   const logout = useCallback(async () => {
     try {

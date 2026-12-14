@@ -219,11 +219,17 @@ export function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [slow, setSlow] = useState(false)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError('')
     setBusy(true)
+    setSlow(false)
+    /* Batch 26.84: the free-tier backend may need a while to
+     * wake up; say so instead of leaving a silent spinner that
+     * looks like a hang. */
+    const slowTimer = window.setTimeout(() => setSlow(true), 4_000)
     try {
       await authApi.login({ email, password })
       await refresh()
@@ -231,7 +237,9 @@ export function LoginPage() {
     } catch (err) {
       setError(err instanceof ApiError ? err.message : String(err))
     } finally {
+      window.clearTimeout(slowTimer)
       setBusy(false)
+      setSlow(false)
     }
   }
 
@@ -261,8 +269,19 @@ export function LoginPage() {
           </Link>
         </div>
         {error ? <Alert>{error}</Alert> : null}
+        {busy && slow ? (
+          <p className="text-sm text-muted-foreground">
+            {lang === 'en'
+              ? 'The server is waking up — this can take up to a minute. Please keep this tab open.'
+              : 'Máy chủ đang khởi động lại, có thể mất tới một phút. Bạn giữ nguyên tab này nhé.'}
+          </p>
+        ) : null}
         <Button className="w-full bg-navy text-white hover:bg-navy-2" disabled={busy}>
-          {t.login}
+          {busy
+            ? lang === 'en'
+              ? 'Signing in…'
+              : 'Đang đăng nhập…'
+            : t.login}
         </Button>
       </form>
       <p className="mt-5 text-center text-sm text-muted-foreground">

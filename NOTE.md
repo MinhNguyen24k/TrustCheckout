@@ -1,9 +1,26 @@
-# Batch 26.81 + 26.82 + 26.83 (gộp, push một lần)
+# Batch 26.81–26.85 (gộp, đẩy một lần)
 
-- 26.81: ẩn mã UUID/None trong chi tiết khuyến nghị.
-- 26.82: ô ngày dd/mm/yyyy (VI) / mm/dd/yyyy (EN), cả ô sửa gói đăng ký ở Quản trị.
-- 26.83: đổi nhãn trạng thái khuyến nghị "Bản nháp" → "Chờ xử lý" (EN: Draft → To do) trên bảng, cửa sổ chi tiết, lịch sử, báo cáo web/PDF, nhật ký hoạt động, mô tả quyền ở Cài đặt, thông điệp xóa/dọn. "Chờ duyệt" giữ nguyên. Giá trị nội bộ `draft` không đổi, không migration, không đổi API/logic; báo cáo cũ hiển thị nhãn mới vì nhãn tra tại thời điểm vẽ/xuất. Email/thông báo không chứa nhãn này.
+Dùng zip này thay cho các zip 26.81–26.83 và 26.81–26.84 trước đó.
+Giải nén đè vào thư mục trustcheckout-git2, rồi git status, git add -A,
+commit, git push. Chờ cả Vercel và Render deploy xong rồi Ctrl+F5.
 
-Kiểm chứng: typecheck + build đạt; test xuất PDF 17 đạt; Ruff sạch; rà soát không còn "Bản nháp" trong mã giao diện/backend.
+## 26.85 — Sửa điểm ưu tiên Cao cấp hiển thị sai
+Nguyên nhân: backend chấm priority_score trên thang 0–100, nhưng frontend
+nhân 100 với mọi điểm <= 1. Điểm thật 0,77 (1/91 đơn bỏ qua Đang giao
+hàng) hiển thị thành 77, 0,74 thành 74, 0,63 thành 63, trong khi nhãn
+Thấp của backend là đúng. Đã bỏ phép nhân 100; điểm dưới 10 hiển thị
+một chữ số thập phân (0,8 / 0,7 / 0,6). Chỉ frontend, không migration.
+Typecheck và build frontend đều passed.
 
-Alan: giải nén đè trustcheckout-git2 → git status → git add -A → commit → git push → chờ Vercel và Render (backend chỉ đổi chữ trong PDF/nhật ký) → Ctrl+F5 → bảng Khuyến nghị hiện huy hiệu "Chờ xử lý", mở chi tiết kiểm tra lịch sử và ô hạn dd/mm/yyyy, thử tiếng Anh "To do", xuất thử PDF báo cáo.
+## 26.84 — Sửa lỗi đăng nhập/đợi một lúc phải thử lại
+Access token 15 phút; backend Render Free thức dậy chậm hơn timeout
+15 giây cũ nên gia hạn phiên bị timeout. Đã sửa: đăng nhập/gia hạn chờ
+tối đa 60 giây, lỗi tạm thời tự thử lại tối đa 3 lần, gia hạn chủ động
+mỗi 12 phút và khi quay lại tab, khóa gia hạn giữa các tab, dữ liệu
+trang lỗi tạm thời tự thử lại, đăng nhập chậm hiện thông báo máy chủ
+đang khởi động lại. Chỉ frontend, không migration.
+
+## 26.81–26.83
+- Ẩn mã kỹ thuật UUID/None trong chi tiết khuyến nghị.
+- Ô nhập ngày tiếng Việt dd/mm/yyyy.
+- Đổi nhãn Bản nháp thành Chờ xử lý (To do).
